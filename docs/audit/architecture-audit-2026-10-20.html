@@ -94,6 +94,7 @@
       <span class="pill">Backend + frontend + CI</span>
     </div>
     <h1 id="trackly-architecture-maintainability-audit">Trackly Architecture &amp; Maintainability Audit</h1>
+<p><strong>Historical snapshot:</strong> findings and verification below describe 2026-10-20. See <a href="2026-11-27-architecture-followup.md">the 2026-11-27 follow-up</a> for their current disposition.</p>
 <p><strong>Date:</strong> 2026-10-20<br>
 <strong>Scope:</strong> Rust/Axum backend, Vue frontend, database access layer, CI, and <code>docs/</code> intent artifacts.<br>
 <strong>Method:</strong> Three parallel read-only audits (backend, frontend, plans/docs/CI), followed by direct verification against the current source tree. Every finding below was reproduced in code before being changed.<br>
