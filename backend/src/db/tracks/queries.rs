@@ -24,7 +24,9 @@ pub fn build_track_filter_sql(
             qb.push(format!(" WHERE {col_prefix}user_id = "));
             qb.push_bind(user_id);
         } else if let Some(session_id) = filters.owner_session_id() {
-            qb.push(format!(" WHERE {col_prefix}session_id = "));
+            qb.push(format!(
+                " WHERE {col_prefix}user_id IS NULL AND {col_prefix}session_id = "
+            ));
             qb.push_bind(session_id);
         } else {
             // No ownership context, show public only
@@ -37,9 +39,11 @@ pub fn build_track_filter_sql(
         qb.push(format!(" OR {col_prefix}is_public = TRUE)"));
     } else if let Some(session_id) = filters.owner_session_id() {
         // Show session's tracks (private + public) + other public tracks
-        qb.push(format!(" WHERE ({col_prefix}session_id = "));
+        qb.push(format!(
+            " WHERE (({col_prefix}user_id IS NULL AND {col_prefix}session_id = "
+        ));
         qb.push_bind(session_id);
-        qb.push(format!(" OR {col_prefix}is_public = TRUE)"));
+        qb.push(format!(") OR {col_prefix}is_public = TRUE)"));
     } else {
         // Default: only public tracks
         qb.push(format!(" WHERE {col_prefix}is_public = TRUE"));

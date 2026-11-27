@@ -496,7 +496,7 @@ pub async fn update_track_visibility(
             r#"
                 UPDATE tracks
                 SET is_public = $1, updated_at = NOW()
-                WHERE id = $2 AND session_id = $3
+                WHERE id = $2 AND user_id IS NULL AND session_id = $3
                 "#,
         )
         .bind(is_public)
