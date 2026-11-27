@@ -5,6 +5,10 @@
 	auto_https off
 }
 :80 {
+	map {http.request.header.X-Forwarded-Proto} {site_scheme} {
+		default {http.request.scheme}
+		https https
+	}
 	# use real domain in production
 	tls internal
 
@@ -14,7 +18,7 @@
 		X-Frame-Options "DENY"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		Permissions-Policy "geolocation=(self), microphone=(), camera=()"
 		X-XSS-Protection "1; mode=block"
 		-Server
 	}
@@ -37,6 +41,19 @@
 	# Metrics endpoint (no /api prefix)
 	handle /metrics {
 		reverse_proxy backend:8080
+	}
+
+	handle /sitemap.xml {
+		reverse_proxy backend:8080
+	}
+
+	handle /robots.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "User-agent: *
+Allow: /
+Disallow: /admin
+Sitemap: {site_scheme}://{http.request.hostport}/sitemap.xml
+" 200
 	}
 
 	# Serve frontend static files

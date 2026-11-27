@@ -25,21 +25,6 @@ pub struct TrackListQuery {
 }
 
 #[derive(Debug, Serialize)]
-pub struct TrackListItem {
-    pub id: Uuid,
-    pub name: String,
-    pub categories: Vec<String>,
-    pub length_km: f64,
-    pub elevation_gain: Option<f32>,
-    pub elevation_loss: Option<f32>,
-    pub elevation_enriched: Option<bool>,
-    pub slope_min: Option<f32>,
-    pub slope_max: Option<f32>,
-    pub slope_avg: Option<f32>,
-    pub url: String,
-}
-
-#[derive(Debug, Serialize)]
 pub struct GapEndpoint {
     pub lat: f64,
     pub lon: f64,
@@ -620,7 +605,6 @@ pub struct Poi {
     pub description: Option<String>,
     pub category: Option<String>,
     pub elevation: Option<f32>,
-    #[sqlx(skip)]
     #[serde(skip_deserializing)]
     pub geom: serde_json::Value, // GeoJSON Point
     /// Anonymous owner id. Never serialized: it is an authorization secret.

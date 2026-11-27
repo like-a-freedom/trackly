@@ -16,7 +16,10 @@ pub struct PoiFilter<'a> {
     pub bbox: Option<[f64; 4]>,
     pub track_id: Option<Uuid>,
     pub categories: Option<&'a [String]>,
+    pub id: Option<i32>,
     pub search: Option<&'a str>,
+    pub viewer_user: Option<Uuid>,
+    pub viewer_session: Option<Uuid>,
 }
 
 /// Escape LIKE metacharacters so user input is matched literally.
@@ -41,6 +44,26 @@ fn push_poi_conditions(
     filter: &PoiFilter<'_>,
     first: &mut bool,
 ) {
+    if let Some(id) = filter.id {
+        begin_condition(builder, first);
+        builder.push("p.id = ");
+        builder.push_bind(id);
+    }
+    begin_condition(builder, first);
+    builder.push("(p.user_id = ");
+    builder.push_bind(filter.viewer_user);
+    builder.push(" OR (p.user_id IS NULL AND ");
+    builder.push_bind(filter.viewer_user);
+    builder.push("::uuid IS NULL AND p.session_id = ");
+    builder.push_bind(filter.viewer_session);
+    builder.push(") OR EXISTS (SELECT 1 FROM track_pois visible_tp JOIN tracks t ON t.id=visible_tp.track_id WHERE visible_tp.poi_id=p.id AND (t.is_public OR t.user_id = ");
+    builder.push_bind(filter.viewer_user);
+    builder.push(" OR (t.user_id IS NULL AND ");
+    builder.push_bind(filter.viewer_user);
+    builder.push("::uuid IS NULL AND t.session_id = ");
+    builder.push_bind(filter.viewer_session);
+    // Detached editor snapshots remain private; only legacy/global places are shared.
+    builder.push("))) OR (p.editor_scope_id IS NULL AND p.user_id IS NULL AND p.session_id IS NULL AND NOT EXISTS (SELECT 1 FROM track_pois hidden_tp WHERE hidden_tp.poi_id=p.id)))");
     if let Some([min_lon, min_lat, max_lon, max_lat]) = filter.bbox {
         begin_condition(builder, first);
         builder.push("ST_Intersects(p.geom::geometry, ST_MakeEnvelope(");
@@ -180,54 +203,6 @@ pub async fn find_by_bbox(
     .await
 }
 
-/// List POIs linked to a track.
-pub async fn find_by_track_id(
-    pool: &PgPool,
-    track_id: Uuid,
-    limit: i64,
-    offset: i64,
-) -> Result<Vec<Poi>, sqlx::Error> {
-    sqlx::query_as::<_, Poi>(
-        r#"
-        SELECT 
-            p.id, p.name, p.description, p.category, p.elevation,
-            ST_AsGeoJSON(p.geom::geometry)::jsonb as geom,
-            p.session_id, p.created_at, p.updated_at
-        FROM pois p
-        JOIN track_pois tp ON p.id = tp.poi_id
-        WHERE tp.track_id = $1
-        ORDER BY tp.sequence_order
-        LIMIT $2
-        OFFSET $3
-        "#,
-    )
-    .bind(track_id)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(pool)
-    .await
-}
-
-/// List all POIs (paginated).
-pub async fn list_all(pool: &PgPool, limit: i64, offset: i64) -> Result<Vec<Poi>, sqlx::Error> {
-    sqlx::query_as::<_, Poi>(
-        r#"
-        SELECT 
-            id, name, description, category, elevation,
-            ST_AsGeoJSON(geom::geometry)::jsonb as geom,
-            session_id, created_at, updated_at
-        FROM pois
-        ORDER BY created_at DESC
-        LIMIT $1
-        OFFSET $2
-        "#,
-    )
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(pool)
-    .await
-}
-
 /// Total POI count.
 pub async fn count_all(pool: &PgPool) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM pois")
@@ -252,21 +227,15 @@ pub async fn get(pool: &PgPool, id: i32) -> Result<Option<Poi>, sqlx::Error> {
     .await
 }
 
-/// Owner session id of a POI.
-///
-/// Returns `Ok(Some(Some(uuid)))` for an owned POI, `Ok(Some(None))` for a
-/// row with a NULL owner (auto-created), and `Ok(None)` when the row is absent.
-pub async fn owner_session_id(pool: &PgPool, id: i32) -> Result<Option<Option<Uuid>>, sqlx::Error> {
-    sqlx::query_scalar(
-        r#"
-        SELECT session_id
-        FROM pois
-        WHERE id = $1
-        "#,
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
+/// Account and anonymous ownership used by the shared authorization policy.
+pub async fn poi_ownership(
+    pool: &PgPool,
+    id: i32,
+) -> Result<Option<(Option<Uuid>, Option<Uuid>)>, sqlx::Error> {
+    sqlx::query_as("SELECT user_id, session_id FROM pois WHERE id=$1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Update a POI's name/description/category (only provided fields).
@@ -363,10 +332,19 @@ pub async fn find_by_track_with_distance(
 
 /// Create a manual POI.
 pub async fn create(pool: &PgPool, request: &CreatePoiRequest) -> Result<Poi, sqlx::Error> {
+    create_owned(pool, request, None).await
+}
+
+/// Create a POI belonging to an account, or the request's anonymous session.
+pub async fn create_owned(
+    pool: &PgPool,
+    request: &CreatePoiRequest,
+    user_id: Option<Uuid>,
+) -> Result<Poi, sqlx::Error> {
     sqlx::query_as::<_, Poi>(
         r#"
-        INSERT INTO pois (name, description, category, elevation, geom, session_id)
-        VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography, $7)
+        INSERT INTO pois (name, description, category, elevation, geom, session_id, user_id)
+        VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography, $7, $8)
         RETURNING 
             id, name, description, category, elevation,
             ST_AsGeoJSON(geom::geometry)::jsonb as geom,
@@ -379,7 +357,12 @@ pub async fn create(pool: &PgPool, request: &CreatePoiRequest) -> Result<Poi, sq
     .bind(request.elevation)
     .bind(request.lon)
     .bind(request.lat)
-    .bind(request.session_id)
+    .bind(if user_id.is_some() {
+        None
+    } else {
+        request.session_id
+    })
+    .bind(user_id)
     .fetch_one(pool)
     .await
 }
@@ -463,51 +446,69 @@ mod tests {
         assert!(empty.is_empty());
     }
 
-    // These require DATABASE_URL; gated so the default `cargo test` stays green.
-    async fn maybe_pool() -> Option<sqlx::PgPool> {
-        let url = std::env::var("DATABASE_URL").ok()?;
+    // Database tests are explicitly ignored locally and required by the CI database job.
+    async fn test_pool() -> sqlx::PgPool {
+        let url = std::env::var("DATABASE_URL")
+            .expect("DATABASE_URL must be configured for database tests");
         sqlx::postgres::PgPoolOptions::new()
             .max_connections(1)
             .connect(&url)
             .await
-            .ok()
+            .expect("database test connection must succeed")
     }
 
     #[tokio::test]
+    #[ignore = "requires migrated PostGIS; executed by the database CI job"]
     async fn find_by_bbox_roundtrip() {
-        let Some(pool) = maybe_pool().await else {
-            return; // no DATABASE_URL: skip
-        };
-        let pois = find_by_bbox(&pool, 0.0, 0.0, 1.0, 1.0, 10, 0)
-            .await
-            .expect("bbox query");
-        assert!(pois.is_empty() || !pois.is_empty());
+        let pool = test_pool().await;
+        let before = count_all(&pool).await.expect("initial count");
+        let poi = create(
+            &pool,
+            &CreatePoiRequest {
+                name: "BBox roundtrip fixture".into(),
+                description: None,
+                category: None,
+                elevation: None,
+                lon: 0.5,
+                lat: 0.5,
+                session_id: None,
+            },
+        )
+        .await
+        .expect("create fixture");
+        let inside = find_by_bbox(&pool, 0.4, 0.4, 0.6, 0.6, 100, 0).await;
+        let outside = find_by_bbox(&pool, 0.0, 0.0, 0.1, 0.1, 100, 0).await;
+        let after = count_all(&pool).await;
+        delete(&pool, poi.id).await.expect("remove fixture");
+        assert!(
+            inside
+                .expect("inside bbox")
+                .iter()
+                .any(|item| item.id == poi.id)
+        );
+        assert!(
+            !outside
+                .expect("outside bbox")
+                .iter()
+                .any(|item| item.id == poi.id)
+        );
+        assert_eq!(after.expect("count with fixture"), before + 1);
     }
 
     #[tokio::test]
+    #[ignore = "requires migrated PostGIS; executed by the database CI job"]
     async fn get_missing_returns_none() {
-        let Some(pool) = maybe_pool().await else {
-            return; // no DATABASE_URL: skip
-        };
+        let pool = test_pool().await;
         let poi = get(&pool, -1).await.expect("get query");
         assert!(poi.is_none());
-    }
-
-    #[tokio::test]
-    async fn count_all_works() {
-        let Some(pool) = maybe_pool().await else {
-            return; // no DATABASE_URL: skip
-        };
-        let _ = count_all(&pool).await.expect("count query");
     }
 
     /// `list_filtered`/`count_filtered` replaced the separate bbox and
     /// track-scoped queries; exercise every filter branch they now share.
     #[tokio::test]
+    #[ignore = "requires migrated PostGIS; executed by the database CI job"]
     async fn list_and_count_filtered_apply_search_bbox_and_categories() {
-        let Some(pool) = maybe_pool().await else {
-            return; // no DATABASE_URL: skip
-        };
+        let pool = test_pool().await;
         let session = Uuid::new_v4();
         // `pois.session_id` references `sessions`, so the owner must exist.
         sqlx::query("INSERT INTO sessions (id) VALUES ($1)")
@@ -546,6 +547,9 @@ mod tests {
 
         // Search: only the water POI matches, and count agrees with the list.
         let filter = PoiFilter {
+            id: None,
+            viewer_user: None,
+            viewer_session: Some(session),
             bbox: None,
             track_id: None,
             categories: None,
@@ -562,6 +566,9 @@ mod tests {
 
         // Bbox: only the viewpoint falls inside the window.
         let filter = PoiFilter {
+            id: None,
+            viewer_user: None,
+            viewer_session: Some(session),
             bbox: Some([37.4, 55.4, 37.6, 55.6]),
             track_id: None,
             categories: None,
@@ -580,6 +587,9 @@ mod tests {
         // Categories combined with search: narrowing, not widening.
         let categories = ["view".to_string()];
         let filter = PoiFilter {
+            id: None,
+            viewer_user: None,
+            viewer_session: Some(session),
             bbox: None,
             track_id: None,
             categories: Some(&categories),
@@ -606,10 +616,9 @@ mod tests {
     /// A POI linked to a track must be returned by the track-scoped filter and
     /// counted once, not once per query branch.
     #[tokio::test]
+    #[ignore = "requires migrated PostGIS; executed by the database CI job"]
     async fn list_and_count_filtered_follow_track_link() {
-        let Some(pool) = maybe_pool().await else {
-            return; // no DATABASE_URL: skip
-        };
+        let pool = test_pool().await;
         let track_id = Uuid::new_v4();
         let session = Uuid::new_v4();
         sqlx::query("INSERT INTO sessions (id) VALUES ($1)")
@@ -654,6 +663,9 @@ mod tests {
             .expect("link poi to track");
 
         let filter = PoiFilter {
+            id: None,
+            viewer_user: None,
+            viewer_session: Some(session),
             bbox: None,
             track_id: Some(track_id),
             categories: None,

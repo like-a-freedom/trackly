@@ -34,6 +34,19 @@ pub struct TrackVisibility {
     pub user_id: Option<Uuid>,
 }
 
+impl TrackVisibility {
+    /// Whether this request identity may read or discover the track.
+    pub fn visible_to(&self, user_id: Option<Uuid>, session_id: Option<Uuid>) -> bool {
+        self.is_public
+            || match user_id {
+                Some(user) => self.user_id == Some(user),
+                None => {
+                    self.user_id.is_none() && session_id.is_some() && self.session_id == session_id
+                }
+            }
+    }
+}
+
 /// Read visibility and ownership fields for a track.
 ///
 /// Returns `None` when the track does not exist. Handlers use this to gate
@@ -513,7 +526,8 @@ pub async fn update_track_distance_markers(
     Ok(())
 }
 
-/// Get track by ID for elevation enrichment
+/// Get track by ID for elevation enrichment. Preserve stored coordinate precision
+/// so the later compare-and-set checks the original geometry, not a rounded route.
 pub async fn get_track_by_id(
     pool: &PgPool,
     track_id: Uuid,
@@ -521,7 +535,7 @@ pub async fn get_track_by_id(
     let start = Instant::now();
     let row = sqlx::query(
         r#"
-        SELECT id, session_id, user_id, elevation_enriched, elevation_gain, elevation_loss, elevation_min, elevation_max, elevation_enriched_at, elevation_dataset, ST_AsGeoJSON(geom)::jsonb as geom_geojson
+        SELECT id, session_id, user_id, elevation_enriched, elevation_gain, elevation_loss, elevation_min, elevation_max, elevation_enriched_at, elevation_dataset, ST_AsGeoJSON(geom, 17)::jsonb as geom_geojson
         FROM tracks
         WHERE id = $1
         "#,
@@ -649,4 +663,44 @@ pub async fn update_track_slope(
     metrics::observe_db_query("update_track_slope", start.elapsed().as_secs_f64());
 
     Ok(())
+}
+
+/// Persist one enrichment result atomically, only while its sampled geometry is current.
+/// Capture the geometry version before calling the remote enrichment service.
+pub async fn track_geometry_revision(pool: &PgPool, track_id: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT geometry_revision FROM tracks WHERE id=$1")
+        .bind(track_id)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn update_track_enrichment(
+    pool: &PgPool,
+    track_id: Uuid,
+    coordinates: &[(f64, f64)],
+    revision: i64,
+    elevation: UpdateElevationParams,
+    slope: UpdateSlopeParams,
+) -> Result<bool, sqlx::Error> {
+    let expected = serde_json::json!(
+        coordinates
+            .iter()
+            .map(|(lat, lon)| vec![*lon, *lat])
+            .collect::<Vec<_>>()
+    );
+    let result = sqlx::query("UPDATE tracks SET
+        elevation_gain=$2,elevation_loss=$3,elevation_min=$4,elevation_max=$5,
+        elevation_enriched=$6,elevation_enriched_at=$7,elevation_dataset=$8,elevation_profile=$9,
+        elevation_api_calls=COALESCE(elevation_api_calls,0)+$10,
+        slope_min=$11,slope_max=$12,slope_avg=$13,slope_histogram=$14,slope_segments=$15,updated_at=NOW()
+        WHERE id=$1 AND geometry_revision=$17 AND (SELECT jsonb_agg(jsonb_build_array(ST_X(d.geom),ST_Y(d.geom)) ORDER BY d.path)
+        FROM ST_DumpPoints(tracks.geom) d)=$16")
+        .bind(track_id).bind(elevation.elevation_gain).bind(elevation.elevation_loss)
+        .bind(elevation.elevation_min).bind(elevation.elevation_max).bind(elevation.elevation_enriched)
+        .bind(elevation.elevation_enriched_at).bind(elevation.elevation_dataset)
+        .bind(elevation.elevation_profile.map(|profile| serde_json::json!(profile)))
+        .bind(i64::from(elevation.elevation_api_calls))
+        .bind(slope.slope_min).bind(slope.slope_max).bind(slope.slope_avg)
+        .bind(slope.slope_histogram).bind(slope.slope_segments).bind(expected).bind(revision).execute(pool).await?;
+    Ok(result.rows_affected() == 1)
 }

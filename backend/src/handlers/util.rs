@@ -50,6 +50,7 @@ pub fn check_track_ownership(
 
     // Anonymous session check
     if let Some(req_session) = request_session_id
+        && track_user_id.is_none()
         && track_session_id == Some(req_session)
     {
         return Ok(());
@@ -152,6 +153,20 @@ mod tests {
                 aud: "trackly-web".to_string(),
             },
         }))
+    }
+
+    #[test]
+    fn account_owned_track_rejects_the_previous_anonymous_session() {
+        let session_id = Uuid::new_v4();
+        assert_eq!(
+            check_track_ownership(
+                Some(Uuid::new_v4()),
+                Some(session_id),
+                &OptionalAuthUser(None),
+                Some(session_id),
+            ),
+            Err(StatusCode::FORBIDDEN)
+        );
     }
 
     #[test]

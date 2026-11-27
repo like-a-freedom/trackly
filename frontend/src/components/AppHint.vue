@@ -6,6 +6,8 @@ let closeActiveHint: (() => void) | undefined;
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 const props = defineProps<{target: HTMLElement; text: string}>();
 const tooltip = ref<HTMLElement>();
+// The module-scoped counter is read by the next mounted instance.
+// eslint-disable-next-line no-useless-assignment
 const id = `hint-${nextHintId++}`;
 const anchor = `--${id.replace(/[^a-zA-Z0-9-]/g, '-')}`;
 let timer: ReturnType<typeof setTimeout> | undefined;

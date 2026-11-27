@@ -61,9 +61,47 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - name: Check for orphan symbols
-        run: ../.github/scripts/check-orphans.sh
+        run: |
+          bash ../.github/scripts/tests/check-orphans.test.sh
+          bash ../.github/scripts/check-orphans.sh
       - run: cargo test
       - run: cargo build --release
+
+  database:
+    name: Database integration (PostGIS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:18-3.6-alpine
+        env:
+          POSTGRES_USER: trackly
+          POSTGRES_PASSWORD: trackly
+          POSTGRES_DB: trackly_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://trackly:trackly@localhost:5432/trackly_test
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./backend
+      - name: Install sqlx-cli
+        run: cargo install sqlx-cli --locked --no-default-features --features rustls,postgres
+      - name: Run database migrations
+        run: cargo sqlx migrate run
+      - name: Run database-backed assertions
+        run: cargo test -- --ignored --test-threads=1
 
   frontend:
     name: Frontend (Vue)
@@ -86,6 +124,8 @@ jobs:
       # are produced once — by the `docker` job's image build — instead of being
       # rebuilt here as well.
       - run: bun install --frozen-lockfile
+      - name: Verify E2E build prerequisites
+        run: bun test ../.github/scripts/tests/e2e-workflow.test.ts
       - run: bun run lint
       - run: bun run build
       - run: bun run check:seo
@@ -103,6 +143,8 @@ jobs:
           POSTGRES_USER: trackly
           POSTGRES_PASSWORD: trackly
           POSTGRES_DB: trackly_test
+        ports:
+          - 5432:5432
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -122,15 +164,55 @@ jobs:
       - name: Install frontend dependencies
         working-directory: ./frontend
         run: bun install --frozen-lockfile
+      - name: Build frontend browser fixtures
+        working-directory: ./frontend
+        run: bun run build
       - name: Run database migrations
         working-directory: ./backend
         run: cargo sqlx migrate run
       - name: Install Playwright browsers
         working-directory: ./frontend
         run: bunx playwright install --with-deps chromium
+      - name: Build backend
+        working-directory: ./backend
+        run: cargo build
+      - name: Start backend and wait for readiness
+        env:
+          FEATURE_EDITOR: "true"
+          HOST: 127.0.0.1
+          PORT: "8080"
+          CORS_ALLOWED_ORIGINS: http://localhost:81
+        run: |
+          ./backend/target/debug/backend > "$RUNNER_TEMP/backend-e2e.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/backend-e2e.pid"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/health; then exit 0; fi
+            kill -0 "$(cat "$RUNNER_TEMP/backend-e2e.pid")" || break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/backend-e2e.log"
+          exit 1
+      - name: Allow the frontend's configured development port
+        run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
       - name: Run E2E tests
         working-directory: ./frontend
         run: bun run test:e2e
+      - name: Stop backend
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/backend-e2e.pid"; then
+            kill "$(cat "$RUNNER_TEMP/backend-e2e.pid")" 2>/dev/null || true
+          fi
+      - name: Upload E2E diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-diagnostics
+          path: |
+            ${{ runner.temp }}/backend-e2e.log
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
 
   docker:
     name: Docker images
@@ -141,6 +223,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+      - name: Verify reverse proxy routing
+        run: |
+          bash frontend/tests/caddy-routing.test.sh
+          bash .github/scripts/tests/compose-auth.test.sh
       # QEMU is only needed for the arm64 leg, which runs on branches and
       # releases. Pull requests build amd64 alone: same Dockerfiles, same
       # cache, minutes cheaper.
@@ -210,18 +296,20 @@ jobs:
   passed:
     name: CI passed
     if: always()
-    needs: [backend, frontend, e2e, docker]
+    needs: [backend, database, frontend, e2e, docker]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every check this event runs
         env:
           BACKEND: ${{ needs.backend.result }}
+          DATABASE: ${{ needs.database.result }}
           FRONTEND: ${{ needs.frontend.result }}
           E2E: ${{ needs.e2e.result }}
           DOCKER: ${{ needs.docker.result }}
         run: |
           test "$BACKEND" = success || exit 1
+          test "$DATABASE" = success || exit 1
           test "$FRONTEND" = success || exit 1
           test "$DOCKER" = success || exit 1
           # E2E runs only for pull requests labelled `run-e2e`; a skip is the

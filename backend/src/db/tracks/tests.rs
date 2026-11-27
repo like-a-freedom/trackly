@@ -17,7 +17,8 @@ fn list_tracks_query_uses_binds_for_filters() {
         mine: None,
     };
 
-    let builder = build_list_tracks_query(&params);
+    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT * FROM tracks");
+    build_track_filter_sql(&mut builder, &params, "");
     let query = builder.sql();
     let sql = query.as_str();
 
@@ -98,9 +99,58 @@ fn compute_gap_metadata_detects_pause_on_single_segment() {
 #[tokio::test]
 #[ignore] // Requires database setup
 async fn test_update_track_elevation() {
-    // This test would verify that update_track_elevation correctly
-    // updates all elevation fields in the database
-    // Requires test database setup and transaction rollback
+    use sqlx::Row;
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for database tests");
+    let pool = sqlx::PgPool::connect(&url)
+        .await
+        .expect("connect test database");
+    let id = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO tracks (id, name, categories, geom, length_km, hash) VALUES ($1, 'elevation fixture', ARRAY['walking']::TEXT[], ST_GeomFromText('LINESTRING(37 55,37.01 55.01)',4326), 1, $2)")
+        .bind(id).bind(format!("elevation-fixture-{id}")).execute(&pool).await.expect("insert fixture");
+    let timestamp = chrono::Utc::now().naive_utc();
+    let result = update_track_elevation(
+        &pool,
+        id,
+        UpdateElevationParams {
+            elevation_gain: Some(30.0),
+            elevation_loss: Some(10.0),
+            elevation_min: Some(100.0),
+            elevation_max: Some(130.0),
+            elevation_enriched: true,
+            elevation_enriched_at: Some(timestamp),
+            elevation_dataset: Some("fixture-dataset".into()),
+            elevation_profile: Some(vec![100.0, 130.0, 120.0]),
+            elevation_api_calls: 2,
+        },
+    )
+    .await;
+    let row = sqlx::query("SELECT elevation_gain, elevation_loss, elevation_min, elevation_max, elevation_enriched, elevation_enriched_at, elevation_dataset, elevation_profile, elevation_api_calls FROM tracks WHERE id=$1")
+        .bind(id).fetch_one(&pool).await;
+    sqlx::query("DELETE FROM tracks WHERE id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .expect("remove fixture");
+    result.expect("update elevation");
+    let row = row.expect("read persisted elevation");
+    assert_eq!(row.get::<Option<f32>, _>("elevation_gain"), Some(30.0));
+    assert_eq!(row.get::<Option<f32>, _>("elevation_loss"), Some(10.0));
+    assert_eq!(row.get::<Option<f32>, _>("elevation_min"), Some(100.0));
+    assert_eq!(row.get::<Option<f32>, _>("elevation_max"), Some(130.0));
+    assert!(row.get::<bool, _>("elevation_enriched"));
+    assert_eq!(
+        row.get::<Option<chrono::NaiveDateTime>, _>("elevation_enriched_at"),
+        Some(timestamp)
+    );
+    assert_eq!(
+        row.get::<Option<String>, _>("elevation_dataset").as_deref(),
+        Some("fixture-dataset")
+    );
+    assert_eq!(
+        row.get::<serde_json::Value, _>("elevation_profile"),
+        json!([100.0, 130.0, 120.0])
+    );
+    assert_eq!(row.get::<i32, _>("elevation_api_calls"), 2);
 }
 
 #[tokio::test]

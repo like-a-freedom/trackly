@@ -46,6 +46,7 @@ async fn upload_discards_isolated_samples_and_rejects_unusable_routes() {
             if let Some(id) = data["id"].as_str() { created = Some(Uuid::parse_str(id)?); }
             anyhow::ensure!(status == expected_status, "expected {expected_status}, got {status}: {data}");
             if status == 201 {
+                anyhow::ensure!(data["url"] == format!("/track/{}", created.unwrap()), "upload URL must resolve to the track page");
                 let (valid, points, samples): (bool,i32,i32) = sqlx::query_as("SELECT ST_IsValid(geom), ST_NPoints(geom), jsonb_array_length(elevation_profile) FROM tracks WHERE id=$1")
                     .bind(created).fetch_one(&*pool).await?;
                 anyhow::ensure!(valid && points == 2 && samples == 2, "invalid geometry or misaligned samples");

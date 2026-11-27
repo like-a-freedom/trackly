@@ -43,6 +43,7 @@ pub async fn enrich_elevation(
     // any other edit: JWT identity or the anonymous session that created it.
     verify_track_owner(&pool, track_id, &auth_user, Some(request.session_id)).await?;
 
+    let revision = db::track_geometry_revision(&pool, track_id).await?;
     let track = db::get_track_by_id(&pool, track_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -71,7 +72,8 @@ pub async fn enrich_elevation(
     // Fired once the user has a valid track and enrichment is actually being attempted.
     metrics::record_session_activity(Some(request.session_id), "enrich");
 
-    let outcome = crate::services::enrichment::run_enrichment(&pool, track_id, coordinates).await;
+    let outcome =
+        crate::services::enrichment::run_enrichment(&pool, track_id, coordinates, revision).await;
 
     match outcome {
         crate::services::enrichment::EnrichmentOutcome::Success { gain, loss } => {
@@ -89,14 +91,6 @@ pub async fn enrich_elevation(
         crate::services::enrichment::EnrichmentOutcome::FailedUpdateDb => Err(AppError::Internal(
             anyhow::anyhow!("Failed to save elevation data"),
         )),
-        crate::services::enrichment::EnrichmentOutcome::FailedSlope => {
-            // Elevation saved but slope failed - partial success
-            info!(track_id = %track_id, "elevation saved but slope calculation failed");
-            Ok(Json(serde_json::json!({
-                "id": track_id.to_string(),
-                "message": "Elevation data saved but slope calculation failed",
-            })))
-        }
     }
 }
 

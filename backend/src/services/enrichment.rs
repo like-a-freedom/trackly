@@ -20,8 +20,6 @@ pub enum EnrichmentOutcome {
     FailedRemote,
     /// The DB write of elevation data failed.
     FailedUpdateDb,
-    /// The slope calculation or its DB write failed (elevation is still saved).
-    FailedSlope,
 }
 
 /// Unified enrichment pipeline: call remote API → persist → slope.
@@ -29,16 +27,16 @@ pub enum EnrichmentOutcome {
 /// This is the **single** place that does all three steps + records metrics.
 /// The HTTP handler (`handlers::tracks::enrich_elevation`) and the background
 /// queue (`services::enrichment_queue::run_enrichment_job`) both delegate here.
+/// Run work for the geometry version captured when it was requested.
 pub async fn run_enrichment(
     pool: &Arc<PgPool>,
     track_id: Uuid,
     coordinates: Vec<(f64, f64)>,
+    revision: i64,
 ) -> EnrichmentOutcome {
     let _task_guard = metrics::BackgroundTaskGuard::new();
     let enrich_start = Instant::now();
-
     debug!(track_id = %track_id, endpoint = "enrichment", "starting enrichment");
-
     // 1. Call remote API
     let enrichment_service = ElevationEnrichmentService::new();
     let enrichment_result = match enrichment_service
@@ -55,10 +53,36 @@ pub async fn run_enrichment(
         }
     };
 
-    // 2. Persist elevation
-    if let Err(e) = db::update_track_elevation(
+    let slope_start = Instant::now();
+    let has_slope = enrichment_result.elevation_profile.is_some();
+    let slope = enrichment_result.elevation_profile.as_ref().map(|profile| {
+        crate::track_utils::slope::recalculate_slope_metrics(
+            &coordinates,
+            profile,
+            &format!("Track {track_id}"),
+        )
+    });
+    let slope = match slope {
+        Some(s) => db::UpdateSlopeParams {
+            slope_min: s.slope_min,
+            slope_max: s.slope_max,
+            slope_avg: s.slope_avg,
+            slope_histogram: s.slope_histogram,
+            slope_segments: s.slope_segments,
+        },
+        None => db::UpdateSlopeParams {
+            slope_min: None,
+            slope_max: None,
+            slope_avg: None,
+            slope_histogram: None,
+            slope_segments: None,
+        },
+    };
+    match db::update_track_enrichment(
         pool,
         track_id,
+        &coordinates,
+        revision,
         db::UpdateElevationParams {
             elevation_gain: enrichment_result.metrics.elevation_gain,
             elevation_loss: enrichment_result.metrics.elevation_loss,
@@ -70,47 +94,20 @@ pub async fn run_enrichment(
             elevation_profile: enrichment_result.elevation_profile.clone(),
             elevation_api_calls: enrichment_result.api_calls_used,
         },
+        slope,
     )
     .await
     {
-        error!(track_id = %track_id, "failed to persist elevation: {e}");
-        let elapsed = enrich_start.elapsed().as_secs_f64();
-        metrics::record_track_enrich_status("failed_update_db");
-        metrics::observe_track_enrich_duration("failed_update_db", elapsed);
-        return EnrichmentOutcome::FailedUpdateDb;
-    }
-
-    // 3. Slope calculation
-    if let Some(profile) = &enrichment_result.elevation_profile {
-        let slope_start = Instant::now();
-        let slope_result = crate::track_utils::slope::recalculate_slope_metrics(
-            &coordinates,
-            profile,
-            &format!("Track {track_id}"),
-        );
-        let slope_duration = slope_start.elapsed().as_secs_f64();
-
-        if let Err(e) = db::update_track_slope(
-            pool,
-            track_id,
-            db::UpdateSlopeParams {
-                slope_min: slope_result.slope_min,
-                slope_max: slope_result.slope_max,
-                slope_avg: slope_result.slope_avg,
-                slope_histogram: slope_result.slope_histogram,
-                slope_segments: slope_result.slope_segments,
-            },
-        )
-        .await
-        {
-            metrics::observe_slope_recalc("db_error", slope_duration);
-            error!(track_id = %track_id, "slope persist failed: {e}");
-            let elapsed = enrich_start.elapsed().as_secs_f64();
-            metrics::record_track_enrich_status("failed_update_slope");
-            metrics::observe_track_enrich_duration("failed_update_slope", elapsed);
-            return EnrichmentOutcome::FailedSlope;
+        Ok(true) => {
+            if has_slope {
+                metrics::observe_slope_recalc("success", slope_start.elapsed().as_secs_f64());
+            }
         }
-        metrics::observe_slope_recalc("success", slope_duration);
+        outcome => {
+            error!(track_id=%track_id, ?outcome, "enrichment was not committed (stale geometry or database failure)");
+            metrics::record_track_enrich_status("failed_update_db");
+            return EnrichmentOutcome::FailedUpdateDb;
+        }
     }
 
     // 4. Record success
@@ -143,14 +140,10 @@ mod tests {
         };
         let b = EnrichmentOutcome::FailedRemote;
         let c = EnrichmentOutcome::FailedUpdateDb;
-        let d = EnrichmentOutcome::FailedSlope;
 
         assert_ne!(a, b);
         assert_ne!(a, c);
-        assert_ne!(a, d);
         assert_ne!(b, c);
-        assert_ne!(b, d);
-        assert_ne!(c, d);
     }
 
     #[test]

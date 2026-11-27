@@ -1,6 +1,5 @@
 import { ref, shallowRef, type Ref } from 'vue';
-import type { MapLayer, MapAdapter } from '../map/MapAdapter';
-import type { LatLngTuple } from '@/types';
+import type { HeatmapLayer, MapAdapter } from '../map/MapAdapter';
 
 export interface HeatmapPoint {
     lat: number;
@@ -28,7 +27,7 @@ export function useHeatmap(
     paneName: string = 'heatmapPane',
     options: HeatmapOptions = {}
 ) {
-    const heatLayer: Ref<MapLayer | null> = shallowRef(null);
+    const heatLayer: Ref<HeatmapLayer | null> = shallowRef(null);
     const heatmapMaxWeight: Ref<number> = ref(0);
 
     const mergedOptions = { ...DEFAULT_HEATMAP_OPTIONS, ...options };
@@ -113,8 +112,8 @@ export function useHeatmap(
                 heatLayer.value.addTo(adapter);
             }
             heatmapMaxWeight.value = maxWeight;
-        } else if (heatLayer.value.setLatLngs) {
-            heatLayer.value.setLatLngs(latlngs as unknown as LatLngTuple[]);
+        } else {
+            heatLayer.value.setPoints(latlngs);
         }
     }
 

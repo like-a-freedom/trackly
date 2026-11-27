@@ -21,6 +21,7 @@ import type {
     Bounds,
     GeoJsonStyle,
     MapLayer,
+    HeatmapLayer,
     FlyToOptions,
     FitBoundsOptions,
     PanOptions,
@@ -31,15 +32,22 @@ import type {
 
 // Type aliases for plugins
 type MarkerClusterGroup = L.MarkerClusterGroup;
-type HeatLayer = unknown;
+const NATIVE_LAYER = Symbol('nativeLeafletLayer');
+type LeafletLayerHandle = MapLayer & { [NATIVE_LAYER](): Layer };
+
+function nativeLayer(layer: MapLayer): Layer {
+    return (layer as Partial<LeafletLayerHandle>)[NATIVE_LAYER]?.() ?? layer as unknown as Layer;
+}
 type HeatLayerOptions = Record<string, unknown>;
 
 /**
  * Wrap a Leaflet layer to provide the MapLayer interface.
  * Leaflet layers have addTo(map: L.Map), but MapLayer expects addTo(map: MapAdapter).
  */
-function wrapLeafletLayer(leafletLayer: { addTo(map: unknown): unknown; remove?(): unknown }): MapLayer {
+function wrapLeafletLayer(leafletLayer: { addTo(map: unknown): unknown; remove?(): unknown }): LeafletLayerHandle {
     return {
+        // A function keeps the native layer raw when Vue proxies the handle.
+        [NATIVE_LAYER]: () => leafletLayer as unknown as Layer,
         addTo(map: MapAdapter) {
             const nativeMap = map.getMap();
             if (leafletLayer && nativeMap) {
@@ -59,17 +67,7 @@ function wrapLeafletLayer(leafletLayer: { addTo(map: unknown): unknown; remove?(
  */
 function wrapGeoJsonLayer(leafletLayer: { addTo(map: unknown): unknown; remove?(): unknown; setLatLngs?(latlngs: L.LatLngExpression[]): unknown; setStyle?(style: L.PathOptions): unknown }): MapLayer {
     return {
-        addTo(map: MapAdapter) {
-            const nativeMap = map.getMap();
-            if (leafletLayer && nativeMap) {
-                leafletLayer.addTo(nativeMap as L.Map);
-            }
-        },
-        remove() {
-            if (leafletLayer && leafletLayer.remove) {
-                leafletLayer.remove();
-            }
-        },
+        ...wrapLeafletLayer(leafletLayer),
         setLatLngs(latlngs: LatLngTuple[]) {
             if (leafletLayer.setLatLngs) {
                 leafletLayer.setLatLngs(latlngs as L.LatLngExpression[]);
@@ -161,14 +159,23 @@ export function createLeafletAdapter(): MapAdapter {
 
     // ----- heatmap -----
 
-    function createHeatLayer(latlngs: Array<[number, number, number]>, options: HeatLayerOptions = {}): MapLayer | null {
+    function createHeatLayer(latlngs: Array<[number, number, number]>, options: HeatLayerOptions = {}): HeatmapLayer | null {
         if (!_map) return null;
         if (typeof (L as unknown as { heatLayer?: unknown }).heatLayer !== 'function') return null;
-        const layer = (L as unknown as { heatLayer: (latlngs: L.LatLngExpression[], opts: Record<string, unknown>) => unknown }).heatLayer(latlngs, options);
+        const layer = (L as unknown as {
+            heatLayer: (points: Array<[number, number, number]>, opts: HeatLayerOptions) => {
+                addTo(map: unknown): unknown;
+                remove(): unknown;
+                setLatLngs(points: Array<[number, number, number]>): unknown;
+            };
+        }).heatLayer(latlngs, options);
         if (layer && _map) {
             (layer as unknown as { addTo(map: unknown): void }).addTo(_map);
         }
-        return wrapLeafletLayer(layer as unknown as { addTo(map: unknown): unknown });
+        return {
+            ...wrapLeafletLayer(layer),
+            setPoints(points) { layer.setLatLngs(points); },
+        };
     }
 
     // ----- polyline -----
@@ -234,12 +241,12 @@ export function createLeafletAdapter(): MapAdapter {
 
     function addLayer(layer: MapLayer): void {
         if (!_map) return;
-        _map.addLayer(layer as unknown as Layer);
+        _map.addLayer(nativeLayer(layer));
     }
 
     function removeLayer(layer: MapLayer): void {
         if (!_map) return;
-        try { _map.removeLayer(layer as unknown as Layer); } catch (_) { /* noop */ }
+        try { _map.removeLayer(nativeLayer(layer)); } catch (_) { /* noop */ }
     }
 
     function eachLayer(cb: (layer: MapLayer) => void): void {

@@ -107,9 +107,7 @@ async fn upload_inner(pool: &Arc<PgPool>, request: UploadRequest) -> Result<Trac
             let visibility = db::get_track_visibility(pool, id)
                 .await?
                 .ok_or(AppError::NotFound)?;
-            let visible_to_caller = visibility.is_public
-                || request.user_id.is_some() && request.user_id == visibility.user_id
-                || request.session_id.is_some() && request.session_id == visibility.session_id;
+            let visible_to_caller = visibility.visible_to(request.user_id, request.session_id);
             return Err(AppError::DuplicateTrack(visible_to_caller.then_some(id)));
         }
         result => result?,
@@ -216,7 +214,7 @@ async fn upload_inner(pool: &Arc<PgPool>, request: UploadRequest) -> Result<Trac
 
     Ok(TrackUploadResponse {
         id: track_id,
-        url: format!("/tracks/{track_id}"),
+        url: format!("/track/{track_id}"),
     })
 }
 
@@ -370,25 +368,21 @@ async fn maybe_start_elevation_enrichment(
     };
 
     let job = enrichment_queue::EnrichmentJob {
+        geometry_revision: 0,
         track_id,
         coordinates,
     };
 
-    match enrichment_queue::enqueue(job.clone()).await {
-        Ok(()) => {
-            metrics::record_track_enrich_status("queued");
-            return;
-        }
-        Err(enrichment_queue::EnqueueError::Full) => {
-            info!(%track_id, "enrichment queue is full; running inline fallback");
-            metrics::record_track_enrich_status("queue_full");
-        }
-        Err(enrichment_queue::EnqueueError::NotInitialized) => {
-            info!(%track_id, "enrichment queue not initialized; running inline fallback");
+    // Initialize lazily for embedded callers too. Every submission uses the same
+    // bounded queue; saturation applies backpressure instead of spawning bypasses.
+    enrichment_queue::init_enrichment_queue(Arc::clone(pool));
+    match enrichment_queue::enqueue(job).await {
+        Ok(()) => metrics::record_track_enrich_status("queued"),
+        Err(error) => {
+            warn!(%track_id, ?error, "enrichment queue unavailable");
+            metrics::record_track_enrich_status("queue_unavailable");
         }
     }
-
-    enrichment_queue::spawn_immediate_enrichment(Arc::clone(pool), job);
 }
 
 fn track_needs_enrichment(parsed_data: &ParsedTrackData) -> bool {

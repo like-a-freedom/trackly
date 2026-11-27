@@ -101,11 +101,6 @@ export interface TrackSimplified {
 }
 
 // API response types
-export interface OAuthConfig {
-  client_id: string;
-  redirect_uri: string;
-}
-
 export interface OAuthCallbackResult {
     accessToken: string;
     expiresAt: number | null;

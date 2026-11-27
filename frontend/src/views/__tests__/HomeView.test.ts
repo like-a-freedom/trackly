@@ -104,6 +104,7 @@ describe('HomeView', () => {
                 plugins: [],
                 stubs: {
                     TrackMap: {
+                        name: 'TrackMap',
                         template: `
                             <div data-testid="track-map-mock">
                                 <slot />
@@ -138,6 +139,7 @@ describe('HomeView', () => {
                         emits: ['open-search']
                     },
                     GeolocationButton: {
+                        name: 'GeolocationButton',
                         template: '<div class="geolocation-button-mock"></div>',
                         emits: ['location-found']
                     }
@@ -551,6 +553,13 @@ describe('HomeView', () => {
             });
             // Should not throw
             expect(wrapper.exists()).toBe(true);
+        });
+
+        it.each([[0, 37], [55, 0], [0, 0]])('centers the map at valid zero-valued coordinates %s, %s', async (latitude, longitude) => {
+            wrapper.findComponent({ name: 'GeolocationButton' }).vm.$emit('location-found', { latitude, longitude });
+            await wrapper.vm.$nextTick();
+            expect(wrapper.findComponent({ name: 'TrackMap' }).props('center')).toEqual([latitude, longitude]);
+            expect(wrapper.findComponent({ name: 'TrackMap' }).props('zoom')).toBe(15);
         });
 
         it('should handle location found with error', () => {

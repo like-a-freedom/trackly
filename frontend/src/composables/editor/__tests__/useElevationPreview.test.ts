@@ -4,7 +4,8 @@ import { createPinia, setActivePinia } from 'pinia';
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 
-import { scheduleElevationPreview, cancelElevationPreview } from '../useElevationPreview';
+import { useElevationPreview } from '../useElevationPreview';
+let { scheduleElevationPreview, cancelElevationPreview } = useElevationPreview();
 import type { LatLngTuple } from '@/types';
 
 interface ElevationStore {
@@ -36,6 +37,7 @@ function createTestStore(overrides: Partial<ElevationStore> = {}): ElevationStor
 
 describe('useElevationPreview', () => {
     beforeEach(() => {
+        ({ scheduleElevationPreview, cancelElevationPreview } = useElevationPreview());
         // http() resolves its token through useAuthStore(), which needs an active Pinia.
         setActivePinia(createPinia());
         vi.clearAllMocks();
@@ -43,6 +45,7 @@ describe('useElevationPreview', () => {
     });
 
     afterEach(() => {
+        cancelElevationPreview();
         vi.useRealTimers();
     });
 
@@ -194,8 +197,7 @@ describe('useElevationPreview', () => {
             cancelElevationPreview();
 
             vi.advanceTimersByTime(600);
-            // Fetch should not have been called because we cancelled
-            // Note: the abort controller logic is internal
+            expect(mockFetch).not.toHaveBeenCalled();
         });
     });
 });

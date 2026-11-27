@@ -220,7 +220,7 @@ function fitBoundsWithPadding(bounds, options = {}) {
     ) {
         options = { ...options, ...getDetailPanelFitBoundsOptions() };
     }
-    leafletAdapter.fitBounds(bounds, options);
+    leafletAdapter.fitBounds({ sw: bounds[0], ne: bounds[1] }, options);
 }
 
 const props = defineProps({

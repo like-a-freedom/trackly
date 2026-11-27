@@ -61,7 +61,13 @@ pub async fn update_track_geometry(
     // Ownership check - require authenticated user or valid session
     verify_track_owner(&pool, track_id, &auth_user, request.session_id).await?;
 
-    track_editor::update_track_geometry(&pool, track_id, request).await?;
+    track_editor::update_track_geometry(
+        &pool,
+        track_id,
+        request,
+        auth_user.user().map(|user| user.user_id),
+    )
+    .await?;
 
     Ok(Json(serde_json::json!({
         "id": track_id.to_string(),

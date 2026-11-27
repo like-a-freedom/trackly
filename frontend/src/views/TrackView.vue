@@ -241,9 +241,7 @@ const mapIsReady = ref(false); // Track if map is ready for POI clustering
 const fetchingTrack = ref(false); // Prevent duplicate track fetches
 
 // Site URL for SEO
-const SITE_URL = (
-  import.meta.env.VITE_SITE_URL || "https://your-domain.example"
-).replace(/\/+$/, "");
+const SITE_URL = window.location.origin;
 
 // Reactive head configuration based on track data (must be after track ref is defined)
 const headConfig = computed(() => {

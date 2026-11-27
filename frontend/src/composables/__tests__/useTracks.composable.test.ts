@@ -35,11 +35,22 @@ describe('useTracks composable', () => {
         vi.restoreAllMocks();
     });
 
+    it('converts map latitude-longitude bounds to API longitude-latitude bounds', async () => {
+        fetchMock.mockResolvedValue({ok:true,json:async()=>({type:'FeatureCollection',features:[]})});
+        const tracks = useTracks();
+        const mapBounds = {sw:[55,37],ne:[56,38]};
+        await tracks.fetchTracksInBounds(mapBounds);
+        await tracks.fetchHeatmapInBounds(mapBounds);
+        for (const [url] of fetchMock.mock.calls) {
+            expect(new URL(url,'https://example.test').searchParams.get('bbox')).toBe('37,55,38,56');
+        }
+    });
+
     describe('fetchTracksInBounds', () => {
         it('should fetch tracks for given bounds', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             const mockResponse = {
@@ -85,8 +96,8 @@ describe('useTracks composable', () => {
 
         it('should handle MultiLineString geometry', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             const mockResponse = {
@@ -133,8 +144,8 @@ describe('useTracks composable', () => {
 
         it('should handle fetch error', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockResolvedValueOnce({
@@ -152,8 +163,8 @@ describe('useTracks composable', () => {
 
         it('should handle network error', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockRejectedValueOnce(new Error('Network error'));
@@ -175,13 +186,13 @@ describe('useTracks composable', () => {
 
         it('should cancel previous request when new request is made', async () => {
             const mockBounds1 = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             const mockBounds2 = {
-                sw: [12, 52],
-                ne: [13, 53]
+                sw: [52, 12],
+                ne: [53, 13]
             };
 
             const mockResponse = {
@@ -217,8 +228,8 @@ describe('useTracks composable', () => {
 
         it('should use cache for repeated requests', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             const mockResponse = {
@@ -244,8 +255,8 @@ describe('useTracks composable', () => {
 
         it('should not reuse a cached response when filters differ', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockResolvedValue({
@@ -263,8 +274,8 @@ describe('useTracks composable', () => {
 
         it('should not reuse a cached response across auth identities', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockResolvedValue({
@@ -285,8 +296,8 @@ describe('useTracks composable', () => {
 
         it('should include zoom and mode parameters in request', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockResolvedValue({
@@ -309,8 +320,8 @@ describe('useTracks composable', () => {
 
         it('should send mine=true and the session header when ownership filtering is requested', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockResolvedValue({
@@ -329,8 +340,8 @@ describe('useTracks composable', () => {
 
         it('should handle invalid response data', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockResolvedValue({
@@ -673,8 +684,8 @@ describe('useTracks composable', () => {
     describe('updateTrackInPolylines', () => {
         it('should update track properties in polylines', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             const mockResponse = {
@@ -713,8 +724,8 @@ describe('useTracks composable', () => {
 
         it('should not update tracks with different IDs', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             const mockResponse = {
@@ -775,14 +786,14 @@ describe('useTracks composable', () => {
             const points = [{lat:56,lon:37,weight:4}];
             fetchMock.mockResolvedValue({ok:true,json:async()=>points});
             const {fetchHeatmapInBounds,heatmapPoints} = useTracks();
-            await fetchHeatmapInBounds({sw:[35,55],ne:[40,57]});
+            await fetchHeatmapInBounds({sw:[55,35],ne:[57,40]});
             expect(heatmapPoints.value).toEqual(points);
         });
 
         it('sends the session header so private tracks are attributed correctly', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockResolvedValue({
@@ -801,8 +812,8 @@ describe('useTracks composable', () => {
     describe('clearHeatmap', () => {
         it('clears heatmap points', async () => {
             const mockBounds = {
-                sw: [10, 50],
-                ne: [11, 51]
+                sw: [50, 10],
+                ne: [51, 11]
             };
 
             fetchMock.mockResolvedValue({

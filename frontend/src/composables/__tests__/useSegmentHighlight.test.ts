@@ -280,7 +280,7 @@ describe("useSegmentHighlight", () => {
 
       h.removeMarkerPolyline(map);
 
-      expect(map.removeLayer).toHaveBeenCalled();
+      expect(adapter.removeLayer).toHaveBeenCalled();
       expect(marker.setOpacity).toHaveBeenCalledWith(1);
       expect(h.hoveredMarkerPolyline.value).toBeNull();
       expect(h.hoveredMarker.value).toBeNull();

@@ -50,7 +50,7 @@ fn parse_bbox(raw: &str) -> Result<[f64; 4]> {
 
 /// Authorize a POI mutation.
 ///
-/// Owned POIs require the matching anonymous session. Legacy POIs without an
+/// Owned POIs require the matching account or anonymous session. Legacy POIs without an
 /// owner have no session to compare, so they are editable only by an owner of
 /// one of the tracks they are linked to.
 async fn verify_poi_access(
@@ -59,16 +59,13 @@ async fn verify_poi_access(
     auth_user: &OptionalAuthUser,
     session_id: Option<Uuid>,
 ) -> Result<()> {
-    let owner = db::owner_session_id(pool, poi_id)
+    let (user_id, owner) = db::poi_ownership(pool, poi_id)
         .await?
         .ok_or(AppError::NotFound)?;
 
-    if let Some(owner) = owner {
-        return if session_id == Some(owner) {
-            Ok(())
-        } else {
-            Err(AppError::Forbidden)
-        };
+    if user_id.is_some() || owner.is_some() {
+        return crate::handlers::util::check_track_ownership(user_id, owner, auth_user, session_id)
+            .map_err(|_| AppError::Forbidden);
     }
 
     for track_id in db::track_ids_for_poi(pool, poi_id).await? {
@@ -86,6 +83,8 @@ async fn verify_poi_access(
 pub async fn get_pois(
     State(pool): State<Arc<PgPool>>,
     Query(params): Query<PoiQuery>,
+    auth_user: OptionalAuthUser,
+    headers: HeaderMap,
 ) -> Result<Json<PoiListResponse>> {
     let limit = params.limit.unwrap_or(100).clamp(1, 1000);
     let offset = params.offset.unwrap_or(0).max(0);
@@ -103,7 +102,19 @@ pub async fn get_pois(
         )));
     }
 
+    if let Some(track_id) = params.track_id {
+        ensure_track_visible(
+            &pool,
+            track_id,
+            &auth_user,
+            session_id_from_headers(&headers),
+        )
+        .await?;
+    }
     let filter = db::PoiFilter {
+        id: None,
+        viewer_user: auth_user.user().map(|u| u.user_id),
+        viewer_session: session_id_from_headers(&headers),
         bbox,
         track_id: params.track_id,
         categories: params.categories.as_deref(),
@@ -117,8 +128,23 @@ pub async fn get_pois(
 }
 
 /// GET /pois/:id - Get POI details
-pub async fn get_poi(State(pool): State<Arc<PgPool>>, Path(id): Path<i32>) -> Result<Json<Poi>> {
-    let poi = db::get(&pool, id).await?.ok_or(AppError::NotFound)?;
+pub async fn get_poi(
+    State(pool): State<Arc<PgPool>>,
+    Path(id): Path<i32>,
+    auth_user: OptionalAuthUser,
+    headers: HeaderMap,
+) -> Result<Json<Poi>> {
+    let filter = db::PoiFilter {
+        id: Some(id),
+        viewer_user: auth_user.user().map(|u| u.user_id),
+        viewer_session: session_id_from_headers(&headers),
+        ..Default::default()
+    };
+    let poi = db::list_filtered(&pool, &filter, 1, 0)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(AppError::NotFound)?;
     Ok(Json(poi))
 }
 
@@ -185,15 +211,21 @@ pub async fn get_track_pois(
 /// POST /pois - Create manual POI
 pub async fn create_poi(
     State(pool): State<Arc<PgPool>>,
+    auth_user: OptionalAuthUser,
     headers: HeaderMap,
     Json(mut request): Json<CreatePoiRequest>,
 ) -> Result<Json<Poi>> {
-    // Every POI must have an owner, otherwise any client could later edit it.
-    let session_id = request
-        .session_id
-        .or_else(|| session_id_from_headers(&headers))
-        .ok_or_else(|| AppError::BadRequest("session_id is required".into()))?;
-    request.session_id = Some(session_id);
+    let user_id = auth_user.user_id();
+    request.session_id = if user_id.is_some() {
+        None
+    } else {
+        Some(
+            request
+                .session_id
+                .or_else(|| session_id_from_headers(&headers))
+                .ok_or_else(|| AppError::BadRequest("session_id is required".into()))?,
+        )
+    };
 
     // Validate inputs
     if request.name.trim().is_empty() {
@@ -216,7 +248,7 @@ pub async fn create_poi(
         ));
     }
 
-    let poi = db::create(&pool, &request).await?;
+    let poi = db::create_owned(&pool, &request, user_id).await?;
 
     info!("Created POI {} (id: {})", poi.name, poi.id);
     metrics::record_poi_created("manual");
@@ -321,16 +353,16 @@ mod tests {
         ));
     }
 
-    // POI mutation authorization requires a database; gated so the default
-    // `cargo test` stays green without DATABASE_URL.
-    async fn maybe_pool() -> Option<Arc<PgPool>> {
-        let url = std::env::var("DATABASE_URL").ok()?;
+    // Database tests are explicitly ignored locally and required by the CI database job.
+    async fn test_pool() -> Arc<PgPool> {
+        let url = std::env::var("DATABASE_URL")
+            .expect("DATABASE_URL must be configured for database tests");
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(1)
             .connect(&url)
             .await
-            .ok()?;
-        Some(Arc::new(pool))
+            .expect("database test connection must succeed");
+        Arc::new(pool)
     }
 
     fn poi_request(name: &str, session_id: Option<Uuid>) -> CreatePoiRequest {
@@ -348,10 +380,9 @@ mod tests {
     /// An owned POI is writable only by its session: the owner passes, any
     /// other session and a header-less caller are rejected.
     #[tokio::test]
+    #[ignore = "requires migrated PostGIS; executed by the database CI job"]
     async fn verify_poi_access_requires_matching_owner_session() {
-        let Some(pool) = maybe_pool().await else {
-            return; // no DATABASE_URL: skip
-        };
+        let pool = test_pool().await;
         let owner = Uuid::new_v4();
         let intruder = Uuid::new_v4();
         // `pois.session_id` references `sessions`, so the owner must exist.
@@ -391,10 +422,9 @@ mod tests {
     /// A POI with no owner session falls back to track ownership, so a caller
     /// with no identity at all is rejected even though the POI itself is free.
     #[tokio::test]
+    #[ignore = "requires migrated PostGIS; executed by the database CI job"]
     async fn verify_poi_access_rejects_unowned_poi_without_identity() {
-        let Some(pool) = maybe_pool().await else {
-            return; // no DATABASE_URL: skip
-        };
+        let pool = test_pool().await;
         let poi = db::create(&pool, &poi_request("legacy access fixture", None))
             .await
             .expect("create poi");

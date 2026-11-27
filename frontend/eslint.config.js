@@ -63,6 +63,7 @@ export default tseslint.config(
                 // DOM types not in globals.browser
                 RequestInit: "readonly",
                 GeolocationPosition: "readonly",
+                EventListener: "readonly",
             },
         },
         plugins: {

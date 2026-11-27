@@ -4,7 +4,7 @@ import type { LatLngTuple } from '@/types';
 // Domain types (no Leaflet imports)
 // ============================================================================
 
-/** Geographic bounds as a 2-corner rectangle. */
+/** Geographic bounds as southwest/northeast corners, each `[latitude, longitude]`. */
 export interface Bounds {
     sw: LatLngTuple;
     ne: LatLngTuple;
@@ -50,6 +50,11 @@ export interface MapLayer {
     remove(): void;
     setLatLngs?(latlngs: LatLngTuple[]): void;
     setStyle?(style: Partial<GeoJsonStyle>): void;
+}
+
+/** Heatmap handle with a required weighted-point update operation. */
+export interface HeatmapLayer extends MapLayer {
+    setPoints(points: Array<[number, number, number]>): void;
 }
 
 /** Event handler callback. */
@@ -195,7 +200,7 @@ export interface MapAdapter {
             max?: number;
             pane?: string;
         },
-    ): MapLayer | null;
+    ): HeatmapLayer | null;
 
     // -----------------------------------------------------------------------
     // Polyline

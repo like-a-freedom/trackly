@@ -143,96 +143,70 @@ where
             let elapsed = start.elapsed().as_secs_f64();
             HTTP_REQUESTS_IN_FLIGHT.dec();
 
-            match result {
-                Ok(response) => {
-                    let status = response.status();
-                    let status_class = status.as_u16() / 100;
-                    let status_class_str = status_class.to_string();
+            let Ok(response) = result;
+            {
+                let status = response.status();
+                let status_class = status.as_u16() / 100;
+                let status_class_str = status_class.to_string();
 
-                    HTTP_REQUESTS_TOTAL
+                HTTP_REQUESTS_TOTAL
+                    .with_label_values(&[
+                        method.as_str(),
+                        matched.as_str(),
+                        status_class_str.as_str(),
+                    ])
+                    .inc();
+                HTTP_REQUEST_DURATION_SECONDS
+                    .with_label_values(&[
+                        method.as_str(),
+                        matched.as_str(),
+                        status_class_str.as_str(),
+                    ])
+                    .observe(elapsed);
+                HTTP_REQUEST_SIZE_BYTES
+                    .with_label_values(&[method.as_str(), matched.as_str()])
+                    .observe(req_size);
+
+                let resp_size = response
+                    .headers()
+                    .get(axum::http::header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.parse::<f64>().ok());
+
+                if let Some(len) = resp_size {
+                    HTTP_RESPONSE_SIZE_BYTES
                         .with_label_values(&[
                             method.as_str(),
                             matched.as_str(),
                             status_class_str.as_str(),
                         ])
-                        .inc();
-                    HTTP_REQUEST_DURATION_SECONDS
-                        .with_label_values(&[
-                            method.as_str(),
-                            matched.as_str(),
-                            status_class_str.as_str(),
-                        ])
-                        .observe(elapsed);
-                    HTTP_REQUEST_SIZE_BYTES
-                        .with_label_values(&[method.as_str(), matched.as_str()])
-                        .observe(req_size);
-
-                    let resp_size = response
-                        .headers()
-                        .get(axum::http::header::CONTENT_LENGTH)
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(|s| s.parse::<f64>().ok());
-
-                    if let Some(len) = resp_size {
-                        HTTP_RESPONSE_SIZE_BYTES
-                            .with_label_values(&[
-                                method.as_str(),
-                                matched.as_str(),
-                                status_class_str.as_str(),
-                            ])
-                            .observe(len);
-                    }
-
-                    if status.is_server_error() || status.is_client_error() {
-                        HTTP_REQUEST_ERRORS_TOTAL
-                            .with_label_values(&[matched.as_str(), status_class_str.as_str()])
-                            .inc();
-                    }
-
-                    info!(
-                        method = method.as_str(),
-                        route = matched.as_str(),
-                        uri = uri,
-                        status = status.as_u16(),
-                        status_class = status_class,
-                        latency_ms = elapsed * 1000.0,
-                        request_size_bytes = req_size,
-                        response_size_bytes = resp_size.unwrap_or(0.0),
-                        user_agent = user_agent.as_deref().unwrap_or(""),
-                        forwarded_for = forwarded_for.as_deref().unwrap_or(""),
-                        request_id = request_id.as_deref().unwrap_or(""),
-                        traceparent = traceparent.as_deref().unwrap_or(""),
-                        session_id = session_id.as_deref().unwrap_or(""),
-                        "http_request"
-                    );
-
-                    Ok(response)
+                        .observe(len);
                 }
-                Err(err) => {
-                    HTTP_REQUESTS_TOTAL
-                        .with_label_values(&[method.as_str(), matched.as_str(), "5xx"])
-                        .inc();
+
+                if status.is_server_error() || status.is_client_error() {
                     HTTP_REQUEST_ERRORS_TOTAL
-                        .with_label_values(&[matched.as_str(), "5xx"])
+                        .with_label_values(&[matched.as_str(), status_class_str.as_str()])
                         .inc();
-                    info!(
-                        method = method.as_str(),
-                        route = matched.as_str(),
-                        uri = uri,
-                        status = 500u16,
-                        status_class = 5,
-                        latency_ms = elapsed * 1000.0,
-                        request_size_bytes = req_size,
-                        response_size_bytes = 0.0,
-                        user_agent = user_agent.as_deref().unwrap_or(""),
-                        forwarded_for = forwarded_for.as_deref().unwrap_or(""),
-                        request_id = request_id.as_deref().unwrap_or(""),
-                        traceparent = traceparent.as_deref().unwrap_or(""),
-                        session_id = session_id.as_deref().unwrap_or(""),
-                        "http_request"
-                    );
-                    Err(err)
                 }
+
+                info!(
+                    method = method.as_str(),
+                    route = matched.as_str(),
+                    uri = uri,
+                    status = status.as_u16(),
+                    status_class = status_class,
+                    latency_ms = elapsed * 1000.0,
+                    request_size_bytes = req_size,
+                    response_size_bytes = resp_size.unwrap_or(0.0),
+                    user_agent = user_agent.as_deref().unwrap_or(""),
+                    forwarded_for = forwarded_for.as_deref().unwrap_or(""),
+                    request_id = request_id.as_deref().unwrap_or(""),
+                    traceparent = traceparent.as_deref().unwrap_or(""),
+                    session_id = session_id.as_deref().unwrap_or(""),
+                    "http_request"
+                );
+
+                Ok(response)
             }
         })
     }

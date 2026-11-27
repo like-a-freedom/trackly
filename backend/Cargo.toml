@@ -46,9 +46,7 @@ ammonia = "4.1.4"
 # File parsing
 quick-xml = "0.42.0"
 kml = "0.14.0"
-geo = "0.33.1"
 geo-types = "0.7.20"
-async-trait = "0.1.92"
 # Multipart
 axum-extra = { version = "0.12.6", features = [
     "multipart",
@@ -65,7 +63,6 @@ jsonwebtoken = { version = "11.0.0", features = ["rust_crypto"] }
 oauth2 = "5.0.0"
 rand = "0.10.2"
 base64 = "0.23.1"
-tower-cookies = "0.11.0"
 hex = "0.4.3"
 cookie = { version = "0.18.2", features = ["secure"] }
 dotenvy = "0.15.7"

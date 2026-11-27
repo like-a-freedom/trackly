@@ -1,5 +1,6 @@
 // @ts-nocheck - Complex Leaflet internal types
 import { ref } from "vue";
+import type { MapAdapter } from "../map/MapAdapter";
 import type { Ref } from "vue";
 import {
     POLYLINE_WEIGHT_ACTIVE,
@@ -291,11 +292,11 @@ export function useSegmentHighlight(leafletAdapter: unknown, deps: UseSegmentHig
             }
 
             if (hoveredSegmentPolyline.value && map) {
-                map.removeLayer(hoveredSegmentPolyline.value);
+                (leafletAdapter as MapAdapter).removeLayer(hoveredSegmentPolyline.value);
                 hoveredSegmentPolyline.value = null;
             }
             if (markerGapLine.value && map) {
-                map.removeLayer(markerGapLine.value);
+                (leafletAdapter as MapAdapter).removeLayer(markerGapLine.value);
                 markerGapLine.value = null;
             }
             if (_w?.__e2e) {
@@ -586,7 +587,7 @@ export function useSegmentHighlight(leafletAdapter: unknown, deps: UseSegmentHig
     function removeMarkerPolyline(map: L.Map | null): void {
         try {
             if (hoveredMarkerPolyline.value && map) {
-                map.removeLayer(hoveredMarkerPolyline.value);
+                (leafletAdapter as MapAdapter).removeLayer(hoveredMarkerPolyline.value);
                 hoveredMarkerPolyline.value = null;
             }
             if (hoveredMarker.value) {

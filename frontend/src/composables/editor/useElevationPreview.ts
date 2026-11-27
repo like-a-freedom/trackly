@@ -34,73 +34,80 @@ interface EditorStore {
     elevationLoading: boolean;
 }
 
-let elevationTimer: ReturnType<typeof setTimeout> | null = null;
-let elevationAbort: AbortController | null = null;
+export function useElevationPreview() {
+    let elevationTimer: ReturnType<typeof setTimeout> | null = null;
+    let elevationAbort: AbortController | null = null;
 
-export function scheduleElevationPreview(store: EditorStore): void {
-    if (typeof fetch !== 'function') return;
-    if (elevationTimer) clearTimeout(elevationTimer);
-    elevationTimer = setTimeout(async () => {
-        const allPoints = store.coordinateData;
-        if (allPoints.length < 2) {
-            store.elevationProfile = [];
-            store.elevationStats = { enriched: false, _lastUpdated: Date.now() };
+    function scheduleElevationPreview(store: EditorStore): void {
+        cancelElevationPreview();
+        store.elevationLoading = false;
+        if (typeof fetch !== 'function') return;
+        elevationTimer = setTimeout(async () => {
+            const allPoints = store.coordinateData;
+            if (allPoints.length < 2) {
+                store.elevationProfile = [];
+                store.elevationStats = { enriched: false, _lastUpdated: Date.now() };
+                store.elevationError = null;
+                store.elevationLoading = false;
+                return;
+            }
+
+            const limitedPoints = clampCoordinateArray(
+                allPoints.map(([lat, lng]) => [lat, lng] as LatLngTuple),
+                MAX_ELEVATION_PREVIEW_POINTS
+            );
+
+            store.elevationLoading = true;
             store.elevationError = null;
-            store.elevationLoading = false;
-            return;
-        }
 
-        const limitedPoints = clampCoordinateArray(
-            allPoints.map(([lat, lng]) => [lat, lng] as LatLngTuple),
-            MAX_ELEVATION_PREVIEW_POINTS
-        );
+            if (elevationAbort) {
+                elevationAbort.abort();
+            }
+            const controller = new AbortController();
+            elevationAbort = controller;
 
-        store.elevationLoading = true;
-        store.elevationError = null;
+            try {
+                const resp = await http(`${API_BASE}/api/elevation/preview`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ coordinates: limitedPoints }),
+                    signal: controller.signal,
+                });
 
+                if (!resp.ok) {
+                    throw new Error(`HTTP ${resp.status}`);
+                }
+
+                const data = await resp.json();
+                if (controller.signal.aborted) return;
+                store.elevationProfile = data.elevation_profile || [];
+                store.elevationStats = {
+                    gain: data.elevation_gain,
+                    loss: data.elevation_loss,
+                    min: data.elevation_min,
+                    max: data.elevation_max,
+                    dataset: data.elevation_dataset,
+                    enriched: true,
+                    _lastUpdated: Date.now(),
+                };
+            } catch (e: unknown) {
+                if (!controller.signal.aborted && !(e instanceof Error && e.name === 'AbortError')) {
+                    store.elevationError = 'Unable to fetch elevation profile';
+                }
+            } finally {
+                if (elevationAbort === controller) store.elevationLoading = false;
+            }
+        }, 600);
+    }
+
+    function cancelElevationPreview(): void {
+        if (elevationTimer) clearTimeout(elevationTimer);
         if (elevationAbort) {
             elevationAbort.abort();
         }
-        elevationAbort = new AbortController();
-
-        try {
-            const resp = await http(`${API_BASE}/api/elevation/preview`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ coordinates: limitedPoints }),
-                signal: elevationAbort.signal,
-            });
-
-            if (!resp.ok) {
-                throw new Error(`HTTP ${resp.status}`);
-            }
-
-            const data = await resp.json();
-            store.elevationProfile = data.elevation_profile || [];
-            store.elevationStats = {
-                gain: data.elevation_gain,
-                loss: data.elevation_loss,
-                min: data.elevation_min,
-                max: data.elevation_max,
-                dataset: data.elevation_dataset,
-                enriched: true,
-                _lastUpdated: Date.now(),
-            };
-        } catch (e: unknown) {
-            if (!(e instanceof Error && e.name === 'AbortError')) {
-                store.elevationError = 'Unable to fetch elevation profile';
-            }
-        } finally {
-            store.elevationLoading = false;
-        }
-    }, 600);
-}
-
-export function cancelElevationPreview(): void {
-    if (elevationTimer) clearTimeout(elevationTimer);
-    if (elevationAbort) {
-        elevationAbort.abort();
+        elevationTimer = null;
+        elevationAbort = null;
     }
-    elevationTimer = null;
-    elevationAbort = null;
+
+    return { scheduleElevationPreview, cancelElevationPreview };
 }

@@ -169,8 +169,8 @@ export function useTracks() {
         if (!bounds) return;
         if (currentController) currentController.abort();
 
-        const [swLng, swLat] = bounds.sw;
-        const [neLng, neLat] = bounds.ne;
+        const [swLat, swLng] = bounds.sw;
+        const [neLat, neLng] = bounds.ne;
         const bboxString = `${swLng},${swLat},${neLng},${neLat}`;
         const zoom = options.zoom || 12;
         const mode = options.mode || 'overview';
@@ -219,8 +219,8 @@ export function useTracks() {
         if (!bounds) return;
         if (heatmapController) heatmapController.abort();
 
-        const [swLng, swLat] = bounds.sw;
-        const [neLng, neLat] = bounds.ne;
+        const [swLat, swLng] = bounds.sw;
+        const [neLat, neLng] = bounds.ne;
         const bboxString = `${swLng},${swLat},${neLng},${neLat}`;
         const zoom = options.zoom || 12;
         const sessionId = getSessionId();

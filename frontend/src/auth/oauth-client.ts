@@ -1,44 +1,21 @@
-import { generatePkce, generateState, parseJwt } from './pkce';
-import type { OAuthConfig, OAuthCallbackResult, User } from '@/types';
+import { parseJwt } from './pkce';
+import type { OAuthCallbackResult, User } from '@/types';
 
 const API_BASE = '';
 
 /**
  * Start OAuth2 login flow with Google.
- * Stores PKCE verifier and state in sessionStorage, then redirects.
+ * Stores the server-generated state and redirects; PKCE remains in an HttpOnly cookie.
  *
  * @param opts - Options object with optional onStateSet callback
  */
 export async function startLogin({ onStateSet }: { onStateSet?: (state: string) => void } = {}): Promise<void> {
-    const { codeVerifier, codeChallenge } = await generatePkce();
-    const state = generateState();
-
-    sessionStorage.setItem('pkce_code_verifier', codeVerifier);
-    sessionStorage.setItem('oauth_state', state);
-
-    if (onStateSet) {
-        onStateSet(state);
-    }
-
-    const configResponse = await fetch(`${API_BASE}/api/auth/oauth-config`);
-    if (!configResponse.ok) {
-        throw new Error('Failed to get OAuth configuration');
-    }
-    const config: OAuthConfig = await configResponse.json();
-
-    const params = new URLSearchParams({
-        client_id: config.client_id,
-        redirect_uri: config.redirect_uri,
-        response_type: 'code',
-        scope: 'openid email profile',
-        state,
-        code_challenge: codeChallenge,
-        code_challenge_method: 'S256',
-        access_type: 'offline',
-        prompt: 'consent'
-    });
-
-    window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+    const response = await fetch(`${API_BASE}/api/auth/google/login`, {credentials:'include'});
+    if (!response.ok) throw new Error('Failed to get OAuth configuration');
+    const flow: {authorization_url:string;state:string} = await response.json();
+    sessionStorage.setItem('oauth_state',flow.state);
+    onStateSet?.(flow.state);
+    window.location.href=flow.authorization_url;
 }
 
 /**
@@ -54,19 +31,13 @@ export async function handleCallback(code: string, state: string): Promise<OAuth
         throw new Error('Invalid OAuth state - possible CSRF attack');
     }
 
-    const codeVerifier = sessionStorage.getItem('pkce_code_verifier');
-    if (!codeVerifier) {
-        throw new Error('Missing PKCE code verifier');
-    }
-
     const response = await fetch(`${API_BASE}/api/auth/google/callback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
             code,
-            state,
-            pkce_verifier: codeVerifier
+            state
         })
     });
 

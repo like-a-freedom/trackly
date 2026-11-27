@@ -142,6 +142,14 @@ describe('TrackView Auto-Scaling', () => {
         }
     });
 
+    it('uses the current site origin for track metadata when no site URL is configured', async () => {
+        wrapper = createWrapper();
+        await vi.waitUntil(() => wrapper.vm.track);
+        const metadata = wrapper.vm.headConfig;
+        const canonical = metadata.link.find((link) => link.rel === 'canonical');
+        expect(canonical.href).toBe(`${window.location.origin}/track/test-track-id`);
+    });
+
     it('should calculate track bounds correctly', async () => {
         wrapper = createWrapper();
 

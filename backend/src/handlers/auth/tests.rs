@@ -74,15 +74,13 @@ fn test_user_response_from_user() {
 fn test_callback_request_deserialization() {
     let json = r#"{
         "code": "test_code_123",
-        "state": "test_state_456",
-        "pkce_verifier": "test_verifier_789"
+        "state": "test_state_456"
     }"#;
 
     let request: CallbackRequest = serde_json::from_str(json).unwrap();
 
     assert_eq!(request.code, "test_code_123");
     assert_eq!(request.state, "test_state_456");
-    assert_eq!(request.pkce_verifier, "test_verifier_789");
 }
 
 #[test]
@@ -198,30 +196,17 @@ fn test_migrate_session_request_deserialization() {
 }
 
 #[test]
-fn test_oauth_config_response_serialization() {
-    let response = OAuthConfigResponse {
-        client_id: "test-client-id.apps.googleusercontent.com".to_string(),
-        redirect_uri: "http://localhost:5173/auth/callback".to_string(),
-    };
-
-    let json = serde_json::to_string(&response).unwrap();
-    assert!(json.contains("test-client-id"));
-    assert!(json.contains("localhost:5173"));
-}
-
-#[test]
 fn test_login_response_serialization() {
     let response = LoginResponse {
         authorization_url: "https://accounts.google.com/o/oauth2/v2/auth?client_id=test"
             .to_string(),
         state: "random_state_123".to_string(),
-        pkce_verifier: "random_verifier_456".to_string(),
     };
 
     let json = serde_json::to_string(&response).unwrap();
     assert!(json.contains("google.com"));
     assert!(json.contains("random_state_123"));
-    assert!(json.contains("random_verifier_456"));
+    assert!(!json.contains("pkce_verifier"));
 }
 
 #[test]
@@ -436,7 +421,7 @@ fn test_profile_response_with_defaults() {
 
 #[test]
 fn test_callback_request_with_special_characters() {
-    // Test that special characters in code/verifier are handled
+    // Test that special characters in code/state are handled
     let json = r#"{
         "code": "4/0AdY47j...special!@#chars",
         "state": "state_with-special.chars",
@@ -447,7 +432,6 @@ fn test_callback_request_with_special_characters() {
 
     assert!(request.code.contains("special"));
     assert!(request.state.contains("-"));
-    assert!(request.pkce_verifier.contains("_"));
 }
 
 #[test]

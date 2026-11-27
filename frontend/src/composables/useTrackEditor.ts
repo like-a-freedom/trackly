@@ -3,7 +3,7 @@
  * Composes specialized sub-modules and exposes a unified API.
  * Each sub-module owns a single concern; this facade wires cross-module dependencies.
  */
-import { ref, computed, watch, type Ref } from 'vue';
+import { ref, computed, watch, getCurrentScope, onScopeDispose, type Ref } from 'vue';
 import { generateSessionId } from '../utils/session';
 import { validateCategories } from '@/domain/trackCategories';
 import { haversineDistance } from '../utils/haversine';
@@ -14,7 +14,7 @@ import { isValidCoord, getDefaultSegmentColor, SEGMENT_COLORS } from './editor/t
 import { useTrackGeometry } from './editor/useTrackGeometry';
 import { useTrackPois } from './editor/useTrackPois';
 import { useTrackFragments } from './editor/useTrackFragments';
-import { scheduleElevationPreview } from './editor/useElevationPreview';
+import { useElevationPreview } from './editor/useElevationPreview';
 import { useTrackOptimizer } from './editor/useTrackOptimizer';
 import { useTrackPersistence } from './editor/useTrackPersistence';
 import { useTrackWaypoints } from './editor/useTrackWaypoints';
@@ -60,6 +60,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
     const pois = useTrackPois();
     const fragments = useTrackFragments();
     const optimizer = useTrackOptimizer();
+    const { scheduleElevationPreview, cancelElevationPreview } = useElevationPreview();
     const persistence = useTrackPersistence();
 
     // ── Metadata state (inlined from useTrackMetadata) ────────
@@ -120,31 +121,31 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
     const optimizerLoading = ref<boolean>(false);
     const optimizerError = ref<string | null>(null);
 
-    // ── Optimizer store helpers ──────────────────────────────
+    // ── Ref-backed optimizer state ───────────────────────────
 
-    function getOptimizerStore() {
-        return {
-            segments: geometry.segments.value,
-            activeSegmentIndex: geometry.activeSegmentIndex.value,
-            optimizerTargetRatio: optimizerTargetRatioRef.value,
-            optimizerPreview: optimizerPreview.value,
-            optimizerStats: optimizerStats.value,
-            optimizerError: optimizerError.value,
-            optimizerLoading: optimizerLoading.value,
-            trackName: trackName.value,
-            coordinateData: geometry.coordinateData.value,
-        };
-    }
-
-    function syncOptimizerFromStore(store: ReturnType<typeof getOptimizerStore>) {
-        optimizerTargetRatioRef.value = store.optimizerTargetRatio;
-        optimizerPreview.value = store.optimizerPreview;
-        optimizerStats.value = store.optimizerStats;
-        optimizerError.value = store.optimizerError;
-        optimizerLoading.value = store.optimizerLoading;
-        // Sync back geometry changes from optimizer
-        geometry.segments.value = store.segments;
-        geometry.activeSegmentIndex.value = store.activeSegmentIndex;
+    const optimizerStore = {
+        get segments() { return geometry.segments.value; },
+        set segments(value) { geometry.segments.value = value; },
+        get activeSegmentIndex() { return geometry.activeSegmentIndex.value; },
+        set activeSegmentIndex(value) { geometry.activeSegmentIndex.value = value; },
+        get optimizerTargetRatio() { return optimizerTargetRatioRef.value; },
+        set optimizerTargetRatio(value) { optimizerTargetRatioRef.value = value; },
+        get optimizerPreview() { return optimizerPreview.value; },
+        set optimizerPreview(value) { optimizerPreview.value = value; },
+        get optimizerStats() { return optimizerStats.value; },
+        set optimizerStats(value) { optimizerStats.value = value; },
+        get optimizerError() { return optimizerError.value; },
+        set optimizerError(value) { optimizerError.value = value; },
+        get optimizerLoading() { return optimizerLoading.value; },
+        set optimizerLoading(value) { optimizerLoading.value = value; },
+        get trackName() { return trackName.value; },
+        get coordinateData() { return geometry.coordinateData.value; },
+    };
+    if (getCurrentScope()) {
+        onScopeDispose(() => {
+            cancelElevationPreview();
+            optimizer.clearOptimizationPreview(optimizerStore);
+        });
     }
 
     // ── Cross-module wiring ──────────────────────────────────
@@ -168,9 +169,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         scheduleElevationPreview(elevationStore);
 
         // Optimizer: clear preview (geometry changed, preview is stale)
-        const optimizerStore = getOptimizerStore();
         optimizer.clearOptimizationPreview(optimizerStore, { keepRatio: true, silent: true });
-        syncOptimizerFromStore(optimizerStore);
     }
 
     function getGeometrySnapshot(): { segments: Segment[]; activeSegmentIndex: number; pois: typeof pois.pois.value } {
@@ -612,14 +611,6 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
                         enriched: feature.elevation_enriched || feature.properties?.elevation_enriched,
                         _lastUpdated: Date.now(),
                     };
-                } else {
-                    scheduleElevationPreview({
-                        coordinateData: geometry.coordinateData.value,
-                        elevationProfile: elevationProfile.value,
-                        elevationStats: elevationStats.value,
-                        elevationError: elevationError.value,
-                        elevationLoading: elevationLoading.value,
-                    });
                 }
                 undoRedo.clear();
                 draftSave.markClean();
@@ -931,43 +922,22 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         optimizerStats,
         optimizerLoading,
         optimizerError,
-        setOptimizerTargetRatio: (ratio: number) => {
-            const store = getOptimizerStore();
-            optimizer.setOptimizerTargetRatio(store, ratio);
-            syncOptimizerFromStore(store);
-        },
-        scheduleOptimizationPreview: (ratio: number) => {
-            const store = getOptimizerStore();
-            optimizer.scheduleOptimizationPreview(store, ratio);
-            syncOptimizerFromStore(store);
-        },
-        previewOptimization: async (ratio?: number) => {
-            const store = getOptimizerStore();
-            const result = await optimizer.previewOptimization(store, ratio);
-            syncOptimizerFromStore(store);
-            return result;
-        },
+        setOptimizerTargetRatio: (ratio: number) => optimizer.setOptimizerTargetRatio(optimizerStore, ratio),
+        scheduleOptimizationPreview: (ratio: number) => optimizer.scheduleOptimizationPreview(optimizerStore, ratio),
+        previewOptimization: (ratio?: number) => optimizer.previewOptimization(optimizerStore, ratio),
         applyOptimizationPreview: () => {
-            const store = getOptimizerStore();
+            const store = optimizerStore;
+            if (!store.optimizerPreview?.segments.length) return false;
+            saveUndoState();
             const ok = optimizer.applyOptimizationPreview(store);
-            syncOptimizerFromStore(store);
             if (ok) {
                 autosave();
                 scheduleGeometryUpdates();
             }
             return ok;
         },
-        clearOptimizationPreview: () => {
-            const store = getOptimizerStore();
-            optimizer.clearOptimizationPreview(store);
-            syncOptimizerFromStore(store);
-        },
-        downloadOptimizationPreview: () => {
-            const store = getOptimizerStore();
-            const result = optimizer.downloadOptimizationPreview(store);
-            syncOptimizerFromStore(store);
-            return result;
-        },
+        clearOptimizationPreview: () => optimizer.clearOptimizationPreview(optimizerStore),
+        downloadOptimizationPreview: () => optimizer.downloadOptimizationPreview(optimizerStore),
 
         // POIs
         pois: pois.pois,

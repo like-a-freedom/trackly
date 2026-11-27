@@ -228,7 +228,7 @@ function toBounds(latLngBounds: { getSouthWest: () => { lng: number; lat: number
   if (!latLngBounds) return null;
   const sw = latLngBounds.getSouthWest();
   const ne = latLngBounds.getNorthEast();
-  return { sw: [sw.lng, sw.lat], ne: [ne.lng, ne.lat] };
+  return { sw: [sw.lat, sw.lng], ne: [ne.lat, ne.lng] };
 }
 const dragActive = ref(false);
 const uploadFormExpanded = ref(false); // Collapsed by default
@@ -718,7 +718,7 @@ function onLocationFound({ latitude, longitude, error }) {
     return;
   }
 
-  if (latitude && longitude) {
+  if (isValidLatLng([latitude, longitude])) {
     // Center map on user location
     updateMapStateProgrammatically(15, [latitude, longitude]);
     showToast("Location found", "success", 2000);

@@ -56,7 +56,7 @@ export function useTrackOptimizer(): TrackOptimizer {
     }
 
     function scheduleOptimizationPreview(store: EditorStore, ratio: number): void {
-        if (optimizerTimer) clearTimeout(optimizerTimer);
+        clearOptimizationPreview(store);
         optimizerTimer = setTimeout(() => {
             previewOptimization(store, ratio);
         }, 500);
@@ -82,7 +82,8 @@ export function useTrackOptimizer(): TrackOptimizer {
         if (optimizerAbort) {
             optimizerAbort.abort();
         }
-        optimizerAbort = new AbortController();
+        const controller = new AbortController();
+        optimizerAbort = controller;
 
         try {
             const resp = await http(`${API_BASE}/api/tracks/simplify-preview`, {
@@ -93,7 +94,7 @@ export function useTrackOptimizer(): TrackOptimizer {
                     waypoints: buildWaypointsMatrix(store),
                     target_ratio: ratio,
                 }),
-                signal: optimizerAbort.signal,
+                signal: controller.signal,
             });
 
             if (!resp.ok) {
@@ -101,6 +102,7 @@ export function useTrackOptimizer(): TrackOptimizer {
             }
 
             const data = await resp.json();
+            if (controller.signal.aborted) return false;
             const previewSegments = geojsonToPoints(data.geometry);
             store.optimizerPreview = {
                 geometry: data.geometry,
@@ -115,12 +117,12 @@ export function useTrackOptimizer(): TrackOptimizer {
             };
             return true;
         } catch (e: unknown) {
-            if (!(e instanceof Error && e.name === 'AbortError')) {
+            if (!controller.signal.aborted && !(e instanceof Error && e.name === 'AbortError')) {
                 store.optimizerError = 'Unable to build optimization preview.';
             }
             return false;
         } finally {
-            store.optimizerLoading = false;
+            if (optimizerAbort === controller) store.optimizerLoading = false;
         }
     }
 
@@ -165,6 +167,7 @@ export function useTrackOptimizer(): TrackOptimizer {
         }
         optimizerTimer = null;
         optimizerAbort = null;
+        store.optimizerLoading = false;
         store.optimizerPreview = null;
         store.optimizerStats = null;
         if (!silent) {

@@ -54,26 +54,27 @@ async fn editor_roundtrip_preserves_anchors_places_and_recorded_measurements() {
 
         anyhow::ensure!(places.len()==1 && places[0].distance_from_start_m.is_some(), "place/distance was lost");
         let metadata_save = json!({"geometry":detail.geom_geojson,"session_id":session,"waypoints":request["waypoints"],"segment_meta":request["segment_meta"],"pois":[{"lat":56.0,"lon":37.0+offset,"name":"Fixture start","description":"","category":"water"}]});
-        track_editor::update_track_geometry(&pool,id,serde_json::from_value(metadata_save.clone())?).await?;
+        track_editor::update_track_geometry(&pool,id,serde_json::from_value(metadata_save.clone())?,None).await?;
         let mut place_edit = metadata_save;
         place_edit["pois"][0]["description"] = json!("Drinking water");
-        track_editor::update_track_geometry(&pool,id,serde_json::from_value(place_edit)?).await?;
+        track_editor::update_track_geometry(&pool,id,serde_json::from_value(place_edit)?,None).await?;
         let edited_places = db::find_by_track_with_distance(&pool,id).await?;
         anyhow::ensure!(edited_places[0].poi.description.as_deref()==Some("Drinking water"), "place description edit was lost");
         let copy = track_editor::duplicate_track(&pool,id,serde_json::from_value(json!({"session_id":session}))?,None).await?;
         created.push(copy.id);
+        anyhow::ensure!(copy.url == format!("/track/{}", copy.id), "duplicate URL must resolve to the track page");
         let copy_detail = db::get_track_detail(&pool,copy.id).await?.ok_or_else(||anyhow::anyhow!("missing copy"))?;
         anyhow::ensure!(copy_detail.segment_meta==detail.segment_meta, "copy lost segment metadata");
         anyhow::ensure!(db::find_by_track_with_distance(&pool,copy.id).await?.len()==1, "copy lost places");
         let copy_edit = json!({"geometry":copy_detail.geom_geojson,"session_id":session,"waypoints":request["waypoints"],"segment_meta":request["segment_meta"],"pois":[{"lat":56.0,"lon":37.0+offset,"name":"Fixture start","description":"Copy-only description","category":"water"}]});
-        track_editor::update_track_geometry(&pool,copy.id,serde_json::from_value(copy_edit)?).await?;
+        track_editor::update_track_geometry(&pool,copy.id,serde_json::from_value(copy_edit)?,None).await?;
         let original_places = db::find_by_track_with_distance(&pool,id).await?;
         anyhow::ensure!(original_places[0].poi.description.as_deref()==Some("Drinking water"), "copy edit changed original place");
 
         sqlx::query("UPDATE tracks SET time_data=$2, recorded_at=NOW() WHERE id=$1").bind(id).bind(json!([100,110,120])).execute(&*pool).await?;
         let before: Vec<u8> = sqlx::query_scalar("SELECT ST_AsEWKB(geom) FROM tracks WHERE id=$1").bind(id).fetch_one(&*pool).await?;
         let update = json!({"geometry":detail.geom_geojson,"session_id":session,"waypoints":request["waypoints"],"segment_meta":request["segment_meta"],"pois":[{"lat":56.0,"lon":37.0+offset,"name":"Renamed fixture start","category":"water"}]});
-        track_editor::update_track_geometry(&pool,id,serde_json::from_value(update.clone())?).await?;
+        track_editor::update_track_geometry(&pool,id,serde_json::from_value(update.clone())?,None).await?;
 
         let after: Vec<u8> = sqlx::query_scalar("SELECT ST_AsEWKB(geom) FROM tracks WHERE id=$1").bind(id).fetch_one(&*pool).await?;
         anyhow::ensure!(before==after, "recorded geometry changed");
@@ -81,7 +82,7 @@ async fn editor_roundtrip_preserves_anchors_places_and_recorded_measurements() {
         anyhow::ensure!(recorded.time_data==Some(json!([100,110,120])), "measurements changed");
         let mut changed = update;
         changed["geometry"]["coordinates"][0][1][0]=json!(38.0);
-        anyhow::ensure!(track_editor::update_track_geometry(&pool,id,serde_json::from_value(changed)?).await.is_err(), "recorded geometry modification was accepted");
+        anyhow::ensure!(track_editor::update_track_geometry(&pool,id,serde_json::from_value(changed)?,None).await.is_err(), "recorded geometry modification was accepted");
         Ok(())
     }.await;
     sqlx::query("DELETE FROM tracks WHERE id=ANY($1)")

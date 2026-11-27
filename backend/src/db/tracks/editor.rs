@@ -69,7 +69,10 @@ pub async fn insert_track_from_editor(
                 .fetch_one(&mut *transaction)
                 .await?;
         if !(params.user_id.is_some() && params.user_id == user_id
-            || params.session_id.is_some() && params.session_id == session_id)
+            || params.user_id.is_none()
+                && user_id.is_none()
+                && params.session_id.is_some()
+                && params.session_id == session_id)
         {
             return Err(sqlx::Error::Protocol(
                 "Create request identity is unavailable".into(),
@@ -110,6 +113,21 @@ pub async fn update_track_geometry(
     } = options;
     let start = Instant::now();
     let mut transaction = pool.begin().await?;
+    // Invalidate derived measurements in the geometry transaction. Comparing EWKB
+    // preserves metadata-only saves and also detects edits of duplicate tracks.
+    sqlx::query(
+        "UPDATE tracks SET elevation_profile=NULL, elevation_gain=NULL,
+         elevation_loss=NULL, elevation_min=NULL, elevation_max=NULL,
+         elevation_enriched=false, elevation_enriched_at=NULL, elevation_dataset=NULL,
+         slope_min=NULL, slope_max=NULL, slope_avg=NULL, slope_histogram=NULL, slope_segments=NULL
+         WHERE id=$1 AND time_data IS NULL AND hr_data IS NULL AND speed_data IS NULL
+         AND temp_data IS NULL AND recorded_at IS NULL
+         AND ST_AsEWKB(geom) <> ST_AsEWKB(ST_SetSRID(ST_GeomFromGeoJSON($2),4326))",
+    )
+    .bind(track_id)
+    .bind(geom_geojson)
+    .execute(&mut *transaction)
+    .await?;
     let result = sqlx::query(
         r#"
         UPDATE tracks

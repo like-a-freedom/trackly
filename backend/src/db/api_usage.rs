@@ -54,38 +54,39 @@ pub async fn is_daily_limit_exceeded(
     Ok(usage >= i32::try_from(daily_limit).unwrap_or(i32::MAX))
 }
 
-/// Get API usage statistics for the last N days
-pub async fn get_api_usage_stats(
-    pool: &PgPool,
-    service_name: &str,
-    days: i32,
-) -> Result<Vec<(chrono::NaiveDate, i32)>, sqlx::Error> {
-    let result = sqlx::query_as(
-        r#"
-        SELECT date, api_calls_count
-        FROM elevation_api_usage
-        WHERE service_name = $1 AND date >= CURRENT_DATE - INTERVAL '1 day' * $2
-        ORDER BY date DESC
-        "#,
-    )
-    .bind(service_name)
-    .bind(days)
-    .fetch_all(pool)
-    .await?;
-
-    Ok(result)
-}
-
 #[cfg(test)]
 mod tests {
     #[tokio::test]
     #[ignore] // Requires database setup
     async fn test_track_api_usage_tracking() {
-        // This test would verify API usage tracking functionality:
-        // - record_api_usage
-        // - get_today_api_usage
-        // - is_daily_limit_exceeded
-        // - get_api_usage_stats
-        // Requires test database setup and transaction rollback
+        let url =
+            std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for database tests");
+        let pool = sqlx::PgPool::connect(&url)
+            .await
+            .expect("connect test database");
+        let service = format!("integration-{}", uuid::Uuid::new_v4());
+        assert_eq!(
+            super::get_today_api_usage(&pool, &service)
+                .await
+                .expect("initial usage"),
+            0
+        );
+        super::record_api_usage(&pool, &service, 2)
+            .await
+            .expect("record usage");
+        super::record_api_usage(&pool, &service, 3)
+            .await
+            .expect("accumulate usage");
+        let usage = super::get_today_api_usage(&pool, &service).await;
+        let exceeded = super::is_daily_limit_exceeded(&pool, &service, 5).await;
+        let under = super::is_daily_limit_exceeded(&pool, &service, 6).await;
+        sqlx::query("DELETE FROM elevation_api_usage WHERE service_name=$1")
+            .bind(&service)
+            .execute(&pool)
+            .await
+            .expect("remove fixture");
+        assert_eq!(usage.expect("read usage"), 5);
+        assert!(exceeded.expect("limit reached"));
+        assert!(!under.expect("below limit"));
     }
 }

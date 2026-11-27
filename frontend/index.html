@@ -11,7 +11,7 @@
     <meta property="og:title" content="Trackly — Tracks &amp; Routes" />
     <meta property="og:description" content="Platform to store and visualize GPS tracks and routes. View path, elevation and POIs for each track." />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://your-domain.example/" />
+    <meta property="og:url" content="" />
     <meta property="og:image" content="/og-image.png" />
 
     <!-- Twitter -->
@@ -21,11 +21,11 @@
     <meta name="twitter:description" content="Platform to store and visualize GPS tracks and routes." />
     <meta name="twitter:image" content="/og-image.png" />
 
-    <link rel="canonical" href="https://your-domain.example/" />
+    <link rel="canonical" />
 
-    <!-- Dynamically set canonical & og:url from env var VITE_SITE_URL (fallback to current value) -->
+    <!-- Canonical URLs follow the origin serving this deployment. -->
     <script type="module">
-      const SITE = import.meta.env.VITE_SITE_URL || (typeof window !== 'undefined' && window.location.origin) || 'https://your-domain.example';
+      const SITE = window.location.origin;
       // set canonical
       let canonical = document.querySelector('link[rel="canonical"]');
       if (!canonical) {

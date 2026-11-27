@@ -39,7 +39,6 @@ use crate::metrics;
 pub struct LoginResponse {
     pub authorization_url: String,
     pub state: String,
-    pub pkce_verifier: String,
 }
 
 /// Response for successful authentication.
@@ -156,7 +155,6 @@ fn clear_auth_cookies(headers: &mut HeaderMap) {
 pub struct CallbackRequest {
     pub code: String,
     pub state: String,
-    pub pkce_verifier: String,
 }
 
 /// Response for token refresh.
@@ -167,47 +165,69 @@ pub struct RefreshResponse {
     pub expires_in: u64,
 }
 
-/// Response for OAuth config (public, no secrets).
-#[derive(Debug, Serialize)]
-pub struct OAuthConfigResponse {
-    pub client_id: String,
-    pub redirect_uri: String,
-}
-
-/// Get OAuth configuration for frontend.
-///
-/// GET /auth/oauth-config
-///
-/// Returns public OAuth configuration (client_id, redirect_uri) for the frontend
-/// to construct the authorization URL.
-/// Returns 503 Service Unavailable if auth is not configured.
-pub async fn oauth_config() -> Result<Json<OAuthConfigResponse>> {
-    if !is_auth_configured() {
-        return Err(AppError::from(AuthError::AuthNotConfigured));
-    }
-    let config = get_config();
-    Ok(Json(OAuthConfigResponse {
-        client_id: config.google_client_id.clone(),
-        redirect_uri: config.google_redirect_uri.clone(),
-    }))
-}
-
 /// Initiate Google OAuth login.
 ///
 /// GET /auth/google/login
 ///
 /// Returns the OAuth authorization URL to redirect the user to.
-pub async fn google_login() -> Result<Json<LoginResponse>> {
+#[derive(Serialize, Deserialize)]
+struct OAuthFlowClaims {
+    state: String,
+    verifier: String,
+    exp: usize,
+    aud: String,
+}
+
+fn oauth_cookie(value: String, expires: bool) -> Cookie<'static> {
+    Cookie::build(("oauth_flow", value))
+        .path("/api/auth/google")
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .secure(
+            get_config().frontend_base_url.starts_with("https://")
+                || get_config().google_redirect_uri.starts_with("https://"),
+        )
+        .max_age(if expires {
+            cookie::time::Duration::ZERO
+        } else {
+            cookie::time::Duration::minutes(10)
+        })
+        .build()
+}
+
+pub async fn google_login(State(pool): State<Arc<PgPool>>) -> Result<impl IntoResponse> {
     if !is_auth_configured() {
         return Err(AppError::from(AuthError::AuthNotConfigured));
     }
     let auth_url = generate_authorization_url()?;
-
-    Ok(Json(LoginResponse {
-        authorization_url: auth_url.url,
-        state: auth_url.state,
-        pkce_verifier: auth_url.pkce_verifier,
-    }))
+    db::register_oauth_flow(&pool, &auth_url.state).await?;
+    let claims = OAuthFlowClaims {
+        state: auth_url.state.clone(),
+        verifier: auth_url.pkce_verifier,
+        exp: (chrono::Utc::now().timestamp() + 600) as usize,
+        aud: "trackly-oauth".into(),
+    };
+    let token = jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(),
+        &claims,
+        &jsonwebtoken::EncodingKey::from_secret(get_config().jwt_secret.as_bytes()),
+    )
+    .map_err(|_| AppError::BadRequest("OAuth initiation failed".into()))?;
+    let mut headers = HeaderMap::new();
+    headers.append(
+        SET_COOKIE,
+        oauth_cookie(token, false)
+            .to_string()
+            .parse()
+            .map_err(|_| AppError::BadRequest("OAuth initiation failed".into()))?,
+    );
+    Ok((
+        headers,
+        Json(LoginResponse {
+            authorization_url: auth_url.url,
+            state: auth_url.state,
+        }),
+    ))
 }
 
 /// Handle Google OAuth callback.
@@ -217,12 +237,57 @@ pub async fn google_login() -> Result<Json<LoginResponse>> {
 /// Exchanges authorization code for tokens, creates/updates user,
 /// and returns JWT access token and refresh token.
 pub async fn google_callback(
+    pool: State<Arc<PgPool>>,
+    headers: HeaderMap,
+    request: Json<CallbackRequest>,
+) -> axum::response::Response {
+    let mut response = complete_google_callback(pool, headers, request)
+        .await
+        .into_response();
+    // Always clear the browser binding, including rejected or failed exchanges.
+    if is_auth_configured()
+        && let Ok(value) = oauth_cookie(String::new(), true).to_string().parse()
+    {
+        response.headers_mut().append(SET_COOKIE, value);
+    }
+    response
+}
+
+async fn complete_google_callback(
     State(pool): State<Arc<PgPool>>,
     headers: HeaderMap,
     Json(request): Json<CallbackRequest>,
 ) -> Result<impl IntoResponse> {
     if !is_auth_configured() {
         return Err(AppError::from(AuthError::AuthNotConfigured));
+    }
+    let token = headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|raw| {
+            raw.split(';')
+                .filter_map(|part| Cookie::parse(part.trim()).ok())
+                .find(|cookie| cookie.name() == "oauth_flow")
+                .map(|cookie| cookie.value().to_owned())
+        })
+        .ok_or_else(|| AppError::BadRequest("Missing OAuth login flow".into()))?;
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+    validation.set_audience(&["trackly-oauth"]);
+    validation.leeway = 0;
+    let flow = jsonwebtoken::decode::<OAuthFlowClaims>(
+        &token,
+        &jsonwebtoken::DecodingKey::from_secret(get_config().jwt_secret.as_bytes()),
+        &validation,
+    )
+    .map_err(|_| AppError::BadRequest("Invalid or expired OAuth login flow".into()))?
+    .claims;
+    if flow.state != request.state {
+        return Err(AppError::BadRequest("OAuth state mismatch".into()));
+    }
+    if !db::consume_oauth_flow(&pool, &flow.state).await? {
+        return Err(AppError::BadRequest(
+            "OAuth flow already consumed or expired".into(),
+        ));
     }
     let client_ip = extract_client_ip_from_headers(&headers); // Option<String>
 
@@ -245,7 +310,7 @@ pub async fn google_callback(
     let oauth_user = match exchange_code_for_user(
         &request.code,
         "", // nonce not used in simplified OAuth2 flow
-        &request.pkce_verifier,
+        &flow.verifier,
     )
     .await
     {

@@ -32,3 +32,18 @@ both the auth store and the `useAuth` facade.
   model cannot come back through a leftover export
 - Touch behaviour of the info tooltips (they show on `touchstart` and hide on blur/leave) is
   unaffected and remains a separate question from this deletion
+
+## OAuth flow correction (2026-11-27)
+
+Login initiation now has one owner: `GET /api/auth/google/login`. The server generates
+state and PKCE, registers a ten-minute single-use state in PostgreSQL, and binds the
+verifier to a signed HttpOnly cookie. The cookie uses the distinct `trackly-oauth`
+audience, SameSite=Lax, and Secure when the configured frontend URL or OAuth redirect URI uses HTTPS.
+The frontend keeps only state for its redirect callback and sends code/state back
+with credentials. The server validates the cookie/state and atomically consumes the
+flow before exchanging a code; every callback response clears the cookie.
+
+The unused `/api/auth/oauth-config` endpoint and browser PKCE/state generators were
+removed. Existing JWT access and rotating refresh-token behavior is unchanged.
+The nonce store is shared across replicas; restarting one application instance does
+not make a consumed login reusable. Expired initiations are pruned on the next login.

@@ -118,7 +118,10 @@ pub async fn create_track(
             .map_err(|e| AppError::Internal(e.into()))?
     {
         let owns = user_id.is_some() && existing.user_id == user_id
-            || session_id.is_some() && existing.session_id == session_id;
+            || user_id.is_none()
+                && existing.user_id.is_none()
+                && session_id.is_some()
+                && existing.session_id == session_id;
         if !owns {
             return Err(AppError::BadRequest(
                 "Create request identity is unavailable".into(),
@@ -137,7 +140,11 @@ pub async fn create_track(
         .map_err(|e| AppError::Internal(e.into()))?
         && existing_id != track_id
     {
-        return Err(AppError::DuplicateTrack(Some(existing_id)));
+        let disclosed = db::get_track_visibility(pool, existing_id)
+            .await?
+            .filter(|v| v.visible_to(user_id, session_id))
+            .map(|_| existing_id);
+        return Err(AppError::DuplicateTrack(disclosed));
     }
 
     let waypoints_json = if request.waypoints.is_empty() {
@@ -187,7 +194,10 @@ pub async fn create_track(
                 .map_err(|e| AppError::Internal(e.into()))?
         {
             let owns = user_id.is_some() && existing.user_id == user_id
-                || session_id.is_some() && existing.session_id == session_id;
+                || user_id.is_none()
+                    && existing.user_id.is_none()
+                    && session_id.is_some()
+                    && existing.session_id == session_id;
             if owns {
                 metrics::observe_track_length_km("editor", length_km);
                 metrics::record_track_uploaded("editor");
@@ -229,6 +239,7 @@ pub async fn update_track_geometry(
     pool: &Arc<PgPool>,
     track_id: Uuid,
     request: UpdateTrackGeometryRequest,
+    user_id: Option<Uuid>,
 ) -> Result<()> {
     let start = Instant::now();
 
@@ -299,7 +310,11 @@ pub async fn update_track_geometry(
             // can carry `existing_track_id`; a failed lookup keeps the plain 409.
             match db::track_exists(pool, &hash).await {
                 Ok(Some(existing_id)) if existing_id != track_id => {
-                    return Err(AppError::DuplicateTrack(Some(existing_id)));
+                    let disclosed = db::get_track_visibility(pool, existing_id)
+                        .await?
+                        .filter(|v| v.visible_to(user_id, request.session_id))
+                        .map(|_| existing_id);
+                    return Err(AppError::DuplicateTrack(disclosed));
                 }
                 Ok(_) => {}
                 Err(lookup_error) => {
@@ -343,7 +358,7 @@ pub async fn duplicate_track(
 
     Ok(TrackUploadResponse {
         id: new_id,
-        url: format!("/tracks/{new_id}"),
+        url: format!("/track/{new_id}"),
     })
 }
 

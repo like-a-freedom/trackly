@@ -78,55 +78,6 @@ pub fn build_track_filter_sql(
     }
 }
 
-pub fn build_list_tracks_query(
-    params: &dyn crate::models::TrackFilterParams,
-) -> QueryBuilder<Postgres> {
-    let mut builder = QueryBuilder::<Postgres>::new(
-        "SELECT id, name, categories, length_km, elevation_gain, elevation_loss, elevation_enriched, slope_min, slope_max, slope_avg FROM tracks",
-    );
-
-    build_track_filter_sql(&mut builder, params, "");
-
-    builder
-}
-
-pub async fn list_tracks(
-    pool: &Arc<PgPool>,
-    params: &crate::models::TrackListQuery,
-) -> Result<Vec<TrackListItem>, sqlx::Error> {
-    let rows = build_list_tracks_query(params)
-        .build()
-        .fetch_all(&**pool)
-        .await?;
-    let mut result = Vec::new();
-    for row in rows {
-        let id: Uuid = row.try_get::<Uuid, _>("id")?;
-        let name: String = row.try_get("name")?;
-        let categories: Vec<String> = row.try_get("categories")?;
-        let length_km: f64 = row.try_get("length_km")?;
-        let elevation_gain: Option<f32> = row.try_get("elevation_gain").ok();
-        let elevation_loss: Option<f32> = row.try_get("elevation_loss").ok();
-        let elevation_enriched: Option<bool> = row.try_get("elevation_enriched").ok();
-        let slope_min: Option<f32> = row.try_get("slope_min").ok();
-        let slope_max: Option<f32> = row.try_get("slope_max").ok();
-        let slope_avg: Option<f32> = row.try_get("slope_avg").ok();
-        result.push(TrackListItem {
-            id,
-            name,
-            categories,
-            length_km,
-            elevation_gain,
-            elevation_loss,
-            elevation_enriched,
-            slope_min,
-            slope_max,
-            slope_avg,
-            url: format!("/tracks/{id}"),
-        });
-    }
-    Ok(result)
-}
-
 /// Entry used for sitemap generation
 pub struct SitemapEntry {
     pub id: Uuid,

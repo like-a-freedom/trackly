@@ -10,13 +10,13 @@ use tokio::time::{Duration, timeout};
 use tracing::{debug, error, info};
 use uuid::Uuid;
 
-const ENQUEUE_GRACE_MS: u64 = 20;
-
 static ENRICHMENT_QUEUE: OnceCell<EnrichmentQueue> = OnceCell::new();
 
 #[derive(Clone, Debug)]
 pub struct EnrichmentJob {
     pub track_id: Uuid,
+    /// Version captured with the submitted coordinates.
+    pub geometry_revision: i64,
     pub coordinates: Vec<(f64, f64)>,
 }
 
@@ -92,8 +92,22 @@ impl EnrichmentQueue {
     }
 
     pub async fn enqueue(&self, job: EnrichmentJob) -> Result<(), EnqueueError> {
-        self.enqueue_with_grace(job, Duration::from_millis(ENQUEUE_GRACE_MS))
+        let permit = self
+            .permits
+            .clone()
+            .acquire_owned()
             .await
+            .map_err(|_| EnqueueError::NotInitialized)?;
+        let queued = QueuedJob {
+            job,
+            _permit: permit,
+        };
+        self.depth.inc();
+        if self.sender.send(queued).await.is_err() {
+            self.depth.dec();
+            return Err(EnqueueError::NotInitialized);
+        }
+        Ok(())
     }
 
     pub async fn try_enqueue(&self, job: EnrichmentJob) -> Result<(), EnqueueError> {
@@ -115,22 +129,18 @@ pub fn init_enrichment_queue(pool: Arc<PgPool>) {
         .filter(|v| *v > 0)
         .unwrap_or(128);
 
-    let handle = start_queue(
-        capacity,
-        metrics::enrichment_queue_depth_gauge(),
-        move |job| {
-            let pool = Arc::clone(&pool);
-            async move {
-                run_enrichment_job(pool, job).await;
-            }
-        },
-    );
-
-    if ENRICHMENT_QUEUE.set(handle).is_err() {
-        info!("enrichment queue already initialized, skipping re-init");
-    } else {
-        info!(capacity, "enrichment queue initialized");
-    }
+    ENRICHMENT_QUEUE.get_or_init(|| {
+        start_queue(
+            capacity,
+            metrics::enrichment_queue_depth_gauge(),
+            move |job| {
+                let pool = Arc::clone(&pool);
+                async move {
+                    run_enrichment_job(pool, job).await;
+                }
+            },
+        )
+    });
 }
 
 pub async fn enqueue(job: EnrichmentJob) -> Result<(), EnqueueError> {
@@ -149,12 +159,6 @@ pub async fn try_enqueue(job: EnrichmentJob) -> Result<(), EnqueueError> {
         .ok_or(EnqueueError::NotInitialized)?
         .try_enqueue(job)
         .await
-}
-
-pub fn spawn_immediate_enrichment(pool: Arc<PgPool>, job: EnrichmentJob) {
-    tokio::spawn(async move {
-        run_enrichment_job(pool, job).await;
-    });
 }
 
 fn start_queue<F, Fut>(
@@ -191,7 +195,13 @@ async fn run_enrichment_job(pool: Arc<PgPool>, job: EnrichmentJob) {
     let _task_guard = metrics::BackgroundTaskGuard::new();
     debug!(track_id = %job.track_id, endpoint = "enrichment_queue", "starting enrichment job");
 
-    let outcome = super::enrichment::run_enrichment(&pool, job.track_id, job.coordinates).await;
+    let outcome = super::enrichment::run_enrichment(
+        &pool,
+        job.track_id,
+        job.coordinates,
+        job.geometry_revision,
+    )
+    .await;
 
     match &outcome {
         super::enrichment::EnrichmentOutcome::Success { gain, loss } => {
@@ -208,9 +218,6 @@ async fn run_enrichment_job(pool: Arc<PgPool>, job: EnrichmentJob) {
         }
         super::enrichment::EnrichmentOutcome::FailedUpdateDb => {
             error!(?job.track_id, "failed to persist enrichment");
-        }
-        super::enrichment::EnrichmentOutcome::FailedSlope => {
-            error!(?job.track_id, "slope update failed (elevation saved)");
         }
     }
 }
@@ -253,6 +260,7 @@ mod tests {
 
         queue
             .enqueue(EnrichmentJob {
+                geometry_revision: 0,
                 track_id: first,
                 coordinates: vec![(0.0, 0.0)],
             })
@@ -260,6 +268,7 @@ mod tests {
             .unwrap();
         queue
             .enqueue(EnrichmentJob {
+                geometry_revision: 0,
                 track_id: second,
                 coordinates: vec![(1.0, 1.0)],
             })
@@ -287,6 +296,7 @@ mod tests {
         });
         queue
             .enqueue(EnrichmentJob {
+                geometry_revision: 0,
                 track_id: Uuid::new_v4(),
                 coordinates: vec![(0.0, 0.0)],
             })
@@ -295,6 +305,7 @@ mod tests {
 
         let result = queue
             .try_enqueue(EnrichmentJob {
+                geometry_revision: 0,
                 track_id: Uuid::new_v4(),
                 coordinates: vec![(1.0, 1.0)],
             })
@@ -326,6 +337,7 @@ mod tests {
 
         queue
             .enqueue(EnrichmentJob {
+                geometry_revision: 0,
                 track_id: Uuid::new_v4(),
                 coordinates: vec![(0.0, 0.0)],
             })

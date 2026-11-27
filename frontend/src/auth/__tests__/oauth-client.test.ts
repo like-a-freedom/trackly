@@ -3,29 +3,14 @@ import { startLogin, handleCallback, clearOAuthState } from '../oauth-client';
 
 // Mock pkce module
 vi.mock('../pkce', () => ({
-    generatePkce: vi.fn().mockResolvedValue({
-        codeVerifier: 'test-verifier',
-        codeChallenge: 'test-challenge',
-    }),
-    generateState: vi.fn().mockReturnValue('test-state'),
     parseJwt: vi.fn().mockReturnValue({ exp: '1234567890' }),
 }));
 
 describe('oauth-client', () => {
-    let sessionStore: Record<string, string> = {};
     const originalLocation = window.location;
 
     beforeEach(() => {
-        sessionStore = {};
-
-        // Spy on sessionStorage methods
-        vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => sessionStore[key] || null);
-        vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string, value: string) => {
-            sessionStore[key] = value;
-        });
-        vi.spyOn(Storage.prototype, 'removeItem').mockImplementation((key: string) => {
-            delete sessionStore[key];
-        });
+        sessionStorage.clear();
 
         // Mock fetch
         global.fetch = vi.fn();
@@ -36,47 +21,48 @@ describe('oauth-client', () => {
     });
 
     afterEach(() => {
+        sessionStorage.clear();
         vi.restoreAllMocks();
         (window as any).location = originalLocation;
     });
 
     describe('startLogin', () => {
-        it('should store PKCE verifier and state in sessionStorage', async () => {
+        it('stores the server state while keeping the verifier in the server cookie', async () => {
             (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
                 ok: true,
                 json: () => Promise.resolve({
-                    client_id: 'test-client-id',
-                    redirect_uri: 'http://localhost/callback',
+                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id',
+                    state:'server-state',
                 }),
             });
 
             await startLogin();
 
-            expect(sessionStore['pkce_code_verifier']).toBe('test-verifier');
-            expect(sessionStore['oauth_state']).toBe('test-state');
+            expect(sessionStorage.getItem('pkce_code_verifier')).toBeNull();
+            expect(sessionStorage.getItem('oauth_state')).toBe('server-state');
         });
 
         it('should call onStateSet callback', async () => {
             (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
                 ok: true,
                 json: () => Promise.resolve({
-                    client_id: 'test-client-id',
-                    redirect_uri: 'http://localhost/callback',
+                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id',
+                    state:'server-state',
                 }),
             });
 
             const onStateSet = vi.fn();
             await startLogin({ onStateSet });
 
-            expect(onStateSet).toHaveBeenCalledWith('test-state');
+            expect(onStateSet).toHaveBeenCalledWith('server-state');
         });
 
         it('should redirect to Google OAuth', async () => {
             (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
                 ok: true,
                 json: () => Promise.resolve({
-                    client_id: 'test-client-id',
-                    redirect_uri: 'http://localhost/callback',
+                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id',
+                    state:'server-state',
                 }),
             });
 
@@ -84,6 +70,7 @@ describe('oauth-client', () => {
 
             expect(window.location.href).toContain('https://accounts.google.com/o/oauth2/v2/auth');
             expect(window.location.href).toContain('client_id=test-client-id');
+            expect(global.fetch).toHaveBeenCalledWith('/api/auth/google/login',{credentials:'include'});
         });
 
         it('should throw error when OAuth config fetch fails', async () => {
@@ -98,10 +85,8 @@ describe('oauth-client', () => {
     describe('handleCallback', () => {
         beforeEach(() => {
             // Set up sessionStorage with valid state
-            sessionStore = {
-                oauth_state: 'test-state',
-                pkce_code_verifier: 'test-verifier',
-            };
+            sessionStorage.setItem('oauth_state', 'test-state');
+            sessionStorage.setItem('pkce_code_verifier', 'test-verifier');
         });
 
         it('should exchange code for tokens', async () => {
@@ -115,10 +100,17 @@ describe('oauth-client', () => {
 
             const result = await handleCallback('test-code', 'test-state');
 
+            expect(global.fetch).toHaveBeenCalledWith('/api/auth/google/callback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({ code: 'test-code', state: 'test-state' }),
+            });
+            expect(result.expiresAt).toBe(1234567890000);
             expect(result.accessToken).toBe('test-token');
             expect(result.user).toEqual({ id: '1', email: 'test@example.com' });
-            expect(sessionStore['oauth_state']).toBeUndefined();
-            expect(sessionStore['pkce_code_verifier']).toBeUndefined();
+            expect(sessionStorage.getItem('oauth_state')).toBeNull();
+            expect(sessionStorage.getItem('pkce_code_verifier')).toBeNull();
         });
 
         it('should throw error for invalid state', async () => {
@@ -126,11 +118,10 @@ describe('oauth-client', () => {
                 .rejects.toThrow('Invalid OAuth state');
         });
 
-        it('should throw error for missing code verifier', async () => {
-            sessionStore = { oauth_state: 'test-state' }; // No verifier
-
-            await expect(handleCallback('test-code', 'test-state'))
-                .rejects.toThrow('Missing PKCE code verifier');
+        it('exchanges code using the server cookie without a browser-held verifier', async () => {
+            sessionStorage.removeItem('pkce_code_verifier');
+            vi.mocked(fetch).mockResolvedValueOnce({ok:true,json:async()=>({access_token:'test-token'})} as Response);
+            expect((await handleCallback('test-code','test-state')).accessToken).toBe('test-token');
         });
 
         it('should throw error when callback fails', async () => {
@@ -159,17 +150,15 @@ describe('oauth-client', () => {
 
     describe('clearOAuthState', () => {
         it('should clear all OAuth state from sessionStorage', () => {
-            sessionStore = {
-                oauth_state: 'test',
-                pkce_code_verifier: 'test',
-                pending_migration_session_id: 'test',
-            };
+            sessionStorage.setItem('oauth_state', 'test');
+            sessionStorage.setItem('pkce_code_verifier', 'test');
+            sessionStorage.setItem('pending_migration_session_id', 'test');
 
             clearOAuthState();
 
-            expect(sessionStore['oauth_state']).toBeUndefined();
-            expect(sessionStore['pkce_code_verifier']).toBeUndefined();
-            expect(sessionStore['pending_migration_session_id']).toBeUndefined();
+            expect(sessionStorage.getItem('oauth_state')).toBeNull();
+            expect(sessionStorage.getItem('pkce_code_verifier')).toBeNull();
+            expect(sessionStorage.getItem('pending_migration_session_id')).toBeNull();
         });
     });
 });

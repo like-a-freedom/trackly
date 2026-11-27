@@ -166,32 +166,6 @@ pub async fn get_user_by_google_sub(pool: &Arc<PgPool>, google_sub: &str) -> Res
     Ok(user)
 }
 
-/// Get a user by their email address.
-pub async fn get_user_by_email(pool: &Arc<PgPool>, email: &str) -> Result<Option<User>> {
-    let user: Option<User> = sqlx::query_as(
-        r#"
-        SELECT
-            user_id AS id,
-            google_sub,
-            email,
-            name,
-            nickname,
-            avatar_url,
-            roles,
-            created_at,
-            updated_at,
-            last_login_at
-        FROM users
-        WHERE email = $1
-        "#,
-    )
-    .bind(email)
-    .fetch_optional(&**pool)
-    .await?;
-
-    Ok(user)
-}
-
 /// Update a user's nickname.
 pub async fn update_user_nickname(
     pool: &Arc<PgPool>,
