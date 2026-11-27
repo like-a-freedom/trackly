@@ -3,6 +3,45 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+test('every pull request runs browser smoke tests and the label selects the full suite', async () => {
+    const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as {
+        jobs: { e2e: { if?: string; steps: Array<{ name?: string; run?: string }> } };
+    };
+    expect(workflow.jobs.e2e.if).toContain("github.event_name == 'pull_request'");
+    const command = workflow.jobs.e2e.steps.find(step => step.name === 'Run E2E tests')?.run;
+    expect(command).toBeDefined();
+    const fixture = mkdtempSync(join(tmpdir(), 'trackly-e2e-selection-'));
+    try {
+        writeFileSync(join(fixture, 'bun'), '#!/bin/sh\nprintf "%s\\n" "$*"\n', { mode: 0o755 });
+        for (const [full, expected] of [['false', 'run test:e2e -- e2e/upload-hash-exist.spec.ts e2e/search-escape.spec.ts'], ['true', 'run test:e2e']] as const) {
+            const result = Bun.spawnSync(['sh', '-c', command!], { cwd: fixture, env: { ...process.env, PATH: `${fixture}:${process.env.PATH}`, E2E_FULL: full } });
+            expect(result.exitCode).toBe(0);
+            expect(result.stdout.toString().trim()).toBe(expected);
+        }
+    } finally {
+        rmSync(fixture, { recursive: true, force: true });
+    }
+});
+
+test('the CI gate rejects skipped browser tests for pull requests', async () => {
+    const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as {
+        jobs: { passed: { steps: Array<{ name?: string; run?: string }> } };
+    };
+    const command = workflow.jobs.passed.steps.find(step => step.name === 'Require every check this event runs')?.run;
+    expect(command).toBeDefined();
+    const base = { ...process.env, BACKEND: 'success', DATABASE: 'success', FRONTEND: 'success', DOCKER: 'success', E2E: 'skipped' };
+    expect(Bun.spawnSync(['sh', '-c', command!], { env: { ...base, EVENT_NAME: 'pull_request' } }).exitCode).not.toBe(0);
+    expect(Bun.spawnSync(['sh', '-c', command!], { env: { ...base, EVENT_NAME: 'push' } }).exitCode).toBe(0);
+});
+
+test('adding the full-suite label triggers a new pull request run', async () => {
+    const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as {
+        on: { pull_request: { types?: string[] } };
+    };
+    expect(workflow.on.pull_request.types).toContain('labeled');
+    expect(workflow.on.pull_request.types).toContain('synchronize');
+});
+
 test('E2E frontend steps produce the build consumed by browser fixtures', async () => {
     const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as { jobs: { e2e: { steps: Array<{ run?: string; 'working-directory'?: string }> } } };
     const fixture = mkdtempSync(join(tmpdir(), 'trackly-e2e-workflow-'));
@@ -10,7 +49,7 @@ test('E2E frontend steps produce the build consumed by browser fixtures', async 
         mkdirSync(join(fixture, 'bin'));
         // Isolate orchestration from package downloads and running app servers.
         // The browser fixture requires the build artifact at test invocation.
-        writeFileSync(join(fixture, 'bin/bun'), '#!/bin/sh\ncase "$*" in\n"install --frozen-lockfile") exit 0;;\n"run build") mkdir -p dist; echo built > dist/index.html;;\n"run test:e2e") test -s dist/index.html || { echo "E2E fixture missing dist/index.html" >&2; exit 1; };;\n*) exit 2;;\nesac\n', { mode: 0o755 });
+        writeFileSync(join(fixture, 'bin/bun'), '#!/bin/sh\ncase "$*" in\n"install --frozen-lockfile") exit 0;;\n"run build") mkdir -p dist; echo built > dist/index.html;;\n"run test:e2e"*) test -s dist/index.html || { echo "E2E fixture missing dist/index.html" >&2; exit 1; };;\n*) exit 2;;\nesac\n', { mode: 0o755 });
         writeFileSync(join(fixture, 'bin/bunx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
         const steps = workflow.jobs.e2e.steps.filter(step => step['working-directory'] === './frontend' && step.run);
         expect(steps.length).toBeGreaterThan(0);

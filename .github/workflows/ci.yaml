@@ -5,6 +5,7 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   release:
     types: [created]
   workflow_dispatch:
@@ -133,7 +134,7 @@ jobs:
 
   e2e:
     name: E2E Tests
-    if: contains(github.event.pull_request.labels.*.name, 'run-e2e')
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -202,7 +203,14 @@ jobs:
         run: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
       - name: Run E2E tests
         working-directory: ./frontend
-        run: bun run test:e2e
+        env:
+          E2E_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
+        run: |
+          if [ "${E2E_FULL:-false}" = true ]; then
+            bun run test:e2e
+          else
+            bun run test:e2e -- e2e/upload-hash-exist.spec.ts e2e/search-escape.spec.ts
+          fi
       - name: Stop backend
         if: always()
         run: |
@@ -313,14 +321,15 @@ jobs:
           FRONTEND: ${{ needs.frontend.result }}
           E2E: ${{ needs.e2e.result }}
           DOCKER: ${{ needs.docker.result }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           test "$BACKEND" = success || exit 1
           test "$DATABASE" = success || exit 1
           test "$FRONTEND" = success || exit 1
           test "$DOCKER" = success || exit 1
-          # E2E runs only for pull requests labelled `run-e2e`; a skip is the
-          # designed outcome there, a failure is not.
+          # Browser smoke tests run for every pull request; other events skip them.
           case "$E2E" in
-            success | skipped) ;;
+            success) ;;
+            skipped) test "$EVENT_NAME" != pull_request || exit 1 ;;
             *) exit 1 ;;
           esac
