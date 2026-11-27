@@ -2,45 +2,72 @@ use super::*;
 use axum::http::HeaderValue;
 
 #[test]
+fn forwarded_client_ip_is_ignored_without_explicit_proxy_trust() {
+    temp_env::with_var("TRUST_PROXY_HEADERS", None::<&str>, || {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Forwarded-For", "203.0.113.10".parse().unwrap());
+        headers.insert("X-Real-IP", "198.51.100.42".parse().unwrap());
+        assert_eq!(extract_client_ip_from_headers(&headers), None);
+    });
+}
+
+#[test]
+fn invalid_forwarded_client_ip_is_not_sent_to_postgres_inet() {
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Forwarded-For", "not-an-ip".parse().unwrap());
+        assert_eq!(extract_client_ip_from_headers(&headers), None);
+    });
+}
+
+#[test]
 fn extract_client_ip_from_forwarded_for() {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        "X-Forwarded-For",
-        "203.0.113.10, 70.41.3.18".parse().unwrap(),
-    );
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "X-Forwarded-For",
+            "203.0.113.10, 70.41.3.18".parse().unwrap(),
+        );
 
-    let ip = extract_client_ip_from_headers(&headers);
+        let ip = extract_client_ip_from_headers(&headers);
 
-    assert_eq!(ip, Some("203.0.113.10".to_string()));
+        assert_eq!(ip, Some("203.0.113.10".to_string()));
+    });
 }
 
 #[test]
 fn extract_client_ip_from_real_ip() {
-    let mut headers = HeaderMap::new();
-    headers.insert("X-Real-IP", "198.51.100.42".parse().unwrap());
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Real-IP", "198.51.100.42".parse().unwrap());
 
-    let ip = extract_client_ip_from_headers(&headers);
+        let ip = extract_client_ip_from_headers(&headers);
 
-    assert_eq!(ip, Some("198.51.100.42".to_string()));
+        assert_eq!(ip, Some("198.51.100.42".to_string()));
+    });
 }
 
 #[test]
 fn extract_client_ip_ignores_unknown() {
-    let mut headers = HeaderMap::new();
-    headers.insert("X-Forwarded-For", "unknown".parse().unwrap());
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Forwarded-For", "unknown".parse().unwrap());
 
-    let ip = extract_client_ip_from_headers(&headers);
+        let ip = extract_client_ip_from_headers(&headers);
 
-    assert_eq!(ip, None);
+        assert_eq!(ip, None);
+    });
 }
 
 #[test]
 fn extract_client_ip_none_when_missing() {
-    let headers = HeaderMap::new();
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let headers = HeaderMap::new();
 
-    let ip = extract_client_ip_from_headers(&headers);
+        let ip = extract_client_ip_from_headers(&headers);
 
-    assert_eq!(ip, None);
+        assert_eq!(ip, None);
+    });
 }
 
 #[test]
@@ -231,50 +258,58 @@ fn test_refresh_response_serialization() {
 
 #[test]
 fn test_extract_client_ip_prefers_forwarded_for() {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        "X-Forwarded-For",
-        HeaderValue::from_static("203.0.113.10, 70.41.3.18, 10.0.0.1"),
-    );
-    headers.insert("X-Real-IP", HeaderValue::from_static("198.51.100.42"));
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "X-Forwarded-For",
+            HeaderValue::from_static("203.0.113.10, 70.41.3.18, 10.0.0.1"),
+        );
+        headers.insert("X-Real-IP", HeaderValue::from_static("198.51.100.42"));
 
-    let ip = extract_client_ip_from_headers(&headers);
+        let ip = extract_client_ip_from_headers(&headers);
 
-    // Should prefer the first IP from X-Forwarded-For
-    assert_eq!(ip, Some("203.0.113.10".to_string()));
+        // Should prefer the first IP from X-Forwarded-For
+        assert_eq!(ip, Some("203.0.113.10".to_string()));
+    });
 }
 
 #[test]
 fn test_extract_client_ip_uses_real_ip_when_no_forwarded_for() {
-    let mut headers = HeaderMap::new();
-    headers.insert("X-Real-IP", HeaderValue::from_static("198.51.100.42"));
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Real-IP", HeaderValue::from_static("198.51.100.42"));
 
-    let ip = extract_client_ip_from_headers(&headers);
+        let ip = extract_client_ip_from_headers(&headers);
 
-    assert_eq!(ip, Some("198.51.100.42".to_string()));
+        assert_eq!(ip, Some("198.51.100.42".to_string()));
+    });
 }
 
 #[test]
 fn test_extract_client_ip_handles_whitespace() {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        "X-Forwarded-For",
-        HeaderValue::from_static("  203.0.113.10  , 70.41.3.18  "),
-    );
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "X-Forwarded-For",
+            HeaderValue::from_static("  203.0.113.10  , 70.41.3.18  "),
+        );
 
-    let ip = extract_client_ip_from_headers(&headers);
+        let ip = extract_client_ip_from_headers(&headers);
 
-    assert_eq!(ip, Some("203.0.113.10".to_string()));
+        assert_eq!(ip, Some("203.0.113.10".to_string()));
+    });
 }
 
 #[test]
 fn test_extract_client_ip_handles_unknown() {
-    let mut headers = HeaderMap::new();
-    headers.insert("X-Forwarded-For", HeaderValue::from_static("unknown"));
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Forwarded-For", HeaderValue::from_static("unknown"));
 
-    let ip = extract_client_ip_from_headers(&headers);
+        let ip = extract_client_ip_from_headers(&headers);
 
-    assert_eq!(ip, None);
+        assert_eq!(ip, None);
+    });
 }
 
 #[test]
@@ -468,4 +503,31 @@ fn refresh_cookie_targets_the_public_api_prefix() {
         value.to_str().unwrap().starts_with("refresh_token=")
             && value.to_str().unwrap().contains("Path=/api/auth")
     }));
+}
+
+#[test]
+fn direct_client_uses_socket_peer_even_with_spoofed_headers() {
+    temp_env::with_var("TRUST_PROXY_HEADERS", None::<&str>, || {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Forwarded-For", "203.0.113.10".parse().unwrap());
+        assert_eq!(
+            request_client_ip(&headers, Some("198.51.100.7:5000".parse().unwrap())),
+            Some("198.51.100.7".into())
+        );
+    });
+}
+
+#[test]
+fn trusted_proxy_uses_valid_forwarding_address_and_falls_back_to_peer() {
+    temp_env::with_var("TRUST_PROXY_HEADERS", Some("true"), || {
+        let mut headers = HeaderMap::new();
+        let peer = Some("127.0.0.1:5000".parse().unwrap());
+        headers.insert("X-Forwarded-For", "2001:db8::42".parse().unwrap());
+        assert_eq!(
+            request_client_ip(&headers, peer),
+            Some("2001:db8::42".into())
+        );
+        headers.insert("X-Forwarded-For", "not-an-ip".parse().unwrap());
+        assert_eq!(request_client_ip(&headers, peer), Some("127.0.0.1".into()));
+    });
 }

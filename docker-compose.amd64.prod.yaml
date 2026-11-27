@@ -34,6 +34,7 @@ services:
       EXPORT_RATE_LIMIT_SECONDS: ${EXPORT_RATE_LIMIT_SECONDS:-10}
       SERVICE_NAME: trackly_backend
       APP_ENV: prod
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       # Public-facing base URL used for canonical links and sitemap (override in env for production)
       SITE_URL: ${SITE_URL:-https://example.com}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

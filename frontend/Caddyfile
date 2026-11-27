@@ -27,8 +27,9 @@
 	handle /api/* {
 		reverse_proxy backend:8080 {
 			flush_interval -1
-			header_up X-Real-IP {http.request.header.X-Real-IP}
-			header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+			# Replace client-supplied identity headers at the ingress boundary.
+			header_up X-Real-IP {http.request.remote.host}
+			header_up X-Forwarded-For {http.request.remote.host}
 			header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
 		}
 	}

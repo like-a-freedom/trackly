@@ -299,7 +299,12 @@ async fn main() {
         }
     };
 
-    if let Err(e) = axum::serve(listener, app.into_make_service()).await {
+    if let Err(e) = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    {
         eprintln!("Server error: {e}");
         std::process::exit(1);
     }

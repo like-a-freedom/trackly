@@ -191,6 +191,13 @@ docker-compose -f docker-compose.dev.yaml up --build
 
 The frontend uses Vite environment variables for configuration. If you want to customize environment variables, create a `.env` file in the `frontend` folder (copy `.env.example`).
 
+The backend uses the socket peer for OAuth login rate limits by default. Set
+`TRUST_PROXY_HEADERS=true` only when a controlled proxy sanitizes identity headers and direct
+backend access is blocked. Compose passes this option with a safe default of `false`; behind
+a proxy, that default puts clients in the proxy's shared rate-limit bucket. Caddy replaces
+incoming identity headers with its connection peer. See
+[ADR 0044](docs/adr/0044-explicit-proxy-trust.md) for deployments with multiple proxy hops.
+
 
 ### Production
 

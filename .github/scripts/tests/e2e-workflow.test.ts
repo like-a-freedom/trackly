@@ -42,6 +42,14 @@ test('adding the full-suite label triggers a new pull request run', async () => 
     expect(workflow.on.pull_request.types).toContain('synchronize');
 });
 
+test('frontend CI verifies proxy workflow wiring', async () => {
+    const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as {
+        jobs: { frontend: { steps: Array<{ name?: string; run?: string }> } };
+    };
+    expect(workflow.jobs.frontend.steps.find(step => step.name === 'Verify E2E build prerequisites')?.run)
+        .toContain('proxy-workflow.test.ts');
+});
+
 test('E2E frontend steps produce the build consumed by browser fixtures', async () => {
     const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as { jobs: { e2e: { steps: Array<{ run?: string; 'working-directory'?: string }> } } };
     const fixture = mkdtempSync(join(tmpdir(), 'trackly-e2e-workflow-'));

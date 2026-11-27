@@ -126,7 +126,7 @@ jobs:
       # rebuilt here as well.
       - run: bun install --frozen-lockfile
       - name: Verify E2E build prerequisites
-        run: bun test ../.github/scripts/tests/e2e-workflow.test.ts ../.github/scripts/tests/e2e-fixtures.test.ts
+        run: bun test ../.github/scripts/tests/e2e-workflow.test.ts ../.github/scripts/tests/e2e-fixtures.test.ts ../.github/scripts/tests/proxy-workflow.test.ts
       - run: bun run lint
       - run: bun run build
       - run: bun run check:seo
@@ -241,6 +241,8 @@ jobs:
         run: |
           bash frontend/tests/caddy-routing.test.sh
           bash .github/scripts/tests/compose-auth.test.sh
+          bash .github/scripts/tests/compose-proxy-trust.test.sh
+          bash .github/scripts/tests/proxy-headers.test.sh
       # QEMU is only needed for the arm64 leg, which runs on branches and
       # releases. Pull requests build amd64 alone: same Dockerfiles, same
       # cache, minutes cheaper.

@@ -12,8 +12,8 @@
 //! - DELETE /api/account - Delete user account
 
 use axum::{
-    Json,
-    extract::State,
+    Extension, Json,
+    extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode, header::SET_COOKIE},
     response::IntoResponse,
 };
@@ -21,6 +21,7 @@ use axum::{
 use cookie::{Cookie, SameSite};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tracing::info;
 
@@ -239,9 +240,11 @@ pub async fn google_login(State(pool): State<Arc<PgPool>>) -> Result<impl IntoRe
 pub async fn google_callback(
     pool: State<Arc<PgPool>>,
     headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     request: Json<CallbackRequest>,
 ) -> axum::response::Response {
-    let mut response = complete_google_callback(pool, headers, request)
+    let peer = peer.map(|Extension(ConnectInfo(address))| address);
+    let mut response = complete_google_callback(pool, headers, peer, request)
         .await
         .into_response();
     // Always clear the browser binding, including rejected or failed exchanges.
@@ -256,6 +259,7 @@ pub async fn google_callback(
 async fn complete_google_callback(
     State(pool): State<Arc<PgPool>>,
     headers: HeaderMap,
+    peer: Option<SocketAddr>,
     Json(request): Json<CallbackRequest>,
 ) -> Result<impl IntoResponse> {
     if !is_auth_configured() {
@@ -289,7 +293,7 @@ async fn complete_google_callback(
             "OAuth flow already consumed or expired".into(),
         ));
     }
-    let client_ip = extract_client_ip_from_headers(&headers); // Option<String>
+    let client_ip = request_client_ip(&headers, peer);
 
     // Check rate limiting
     if is_rate_limited(&pool, client_ip.as_deref()).await? {
@@ -752,17 +756,22 @@ fn extract_refresh_token_from_cookie(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-/// Helper to extract client IP from headers.
+fn request_client_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<String> {
+    extract_client_ip_from_headers(headers).or_else(|| peer.map(|address| address.ip().to_string()))
+}
+
+/// Use forwarding headers only when a sanitizing reverse proxy is explicitly trusted.
 fn extract_client_ip_from_headers(headers: &HeaderMap) -> Option<String> {
+    if std::env::var("TRUST_PROXY_HEADERS").as_deref() != Ok("true") {
+        return None;
+    }
     // Check X-Forwarded-For
     if let Some(forwarded) = headers.get("X-Forwarded-For")
         && let Ok(value) = forwarded.to_str()
         && let Some(ip) = value.split(',').next()
     {
         let ip = ip.trim();
-        if ip.is_empty() || ip.eq_ignore_ascii_case("unknown") {
-            // Unknown placeholder — treat as absent
-        } else {
+        if let Ok(ip) = ip.parse::<IpAddr>() {
             return Some(ip.to_string());
         }
     }
@@ -772,7 +781,7 @@ fn extract_client_ip_from_headers(headers: &HeaderMap) -> Option<String> {
         && let Ok(value) = real_ip.to_str()
     {
         let ip = value.trim();
-        if !ip.is_empty() && !ip.eq_ignore_ascii_case("unknown") {
+        if let Ok(ip) = ip.parse::<IpAddr>() {
             return Some(ip.to_string());
         }
     }
