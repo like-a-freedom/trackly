@@ -1,4 +1,3 @@
-// @ts-nocheck - Test mocks don't need full type fidelity
 <template>
   <div class="auth-callback-container">
     <div class="auth-callback-card">
@@ -89,7 +88,6 @@
 
 <!-- eslint-disable vue/block-lang -->
 <script setup lang="ts">
-// @ts-nocheck - Complex Vue component types
 import { ref, onMounted } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useAuth } from "../composables/useAuth";
@@ -105,7 +103,7 @@ const { handleCallback, migrateSessionTracks } = useAuth();
 const { showConfirm } = useConfirm();
 
 const isLoading = ref(true);
-const error = ref(null);
+const error = ref<string | null>(null);
 const statusMessage = ref("Signed in successfully!");
 const secondaryMessage = ref("Redirecting...");
 
@@ -157,13 +155,15 @@ async function processCallback() {
   // Check for OAuth error response
   if (errorParam) {
     error.value =
-      route.query.error_description || "Authentication was cancelled or failed";
+      typeof route.query.error_description === "string"
+        ? route.query.error_description
+        : "Authentication was cancelled or failed";
     isLoading.value = false;
     return;
   }
 
   // Validate required params
-  if (!code || !state) {
+  if (typeof code !== "string" || !code || typeof state !== "string" || !state) {
     error.value = "Invalid callback - missing required parameters";
     isLoading.value = false;
     return;
@@ -183,7 +183,7 @@ async function processCallback() {
       router.replace(returnTo);
     }, 1000);
   } catch (e) {
-    error.value = e.message || "Failed to complete sign in";
+    error.value = e instanceof Error ? e.message || "Failed to complete sign in" : "Failed to complete sign in";
     isLoading.value = false;
   }
 }
