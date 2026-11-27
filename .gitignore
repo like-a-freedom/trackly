@@ -5,6 +5,7 @@ dev/
 .github/instructions/
 .github/prompts/
 .superpowers/
+/.noindex
 target/
 # macOS
 .DS_Store
