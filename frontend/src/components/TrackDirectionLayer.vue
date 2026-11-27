@@ -1,4 +1,3 @@
-// @ts-nocheck - Test mocks don't need full type fidelity
 <template>
   <!-- This component manages Leaflet polyline decorator programmatically -->
   <!-- No visible DOM elements needed - uses Leaflet's layer system -->
@@ -10,10 +9,10 @@
 
 <!-- eslint-disable vue/block-lang -->
 <script setup lang="ts">
-// @ts-nocheck - Complex Leaflet types and polyline decorator
-import { ref, watch, onMounted, onUnmounted, inject, computed } from 'vue';
+import { shallowRef, watch, onMounted, onUnmounted, inject, computed } from 'vue';
 import { getArrowRepeatInterval } from '../utils/trackGeometry';
 import type { LatLngTuple } from '@/types';
+import type { DecoratorSymbol } from 'leaflet';
 
 interface Props {
   latlngs: LatLngTuple[];
@@ -30,8 +29,8 @@ const props = withDefaults(defineProps<Props>(), {
 const leafletMap = inject<{ value: { leafletObject?: L.Map; mapObject?: L.Map } | null }>('leafletMap', { value: null });
 
 // Store decorator reference for cleanup
-const decorator = ref<L.LayerGroup | L.Layer | null>(null);
-const polyline = ref<L.Polyline | null>(null);
+const decorator = shallowRef<L.LayerGroup | L.Layer | null>(null);
+const polyline = shallowRef<L.Polyline | null>(null);
 
 // Compute arrow interval based on zoom
 const arrowInterval = computed(() => getArrowRepeatInterval(props.zoom));
@@ -119,7 +118,7 @@ async function updateDecorator() {
 }
 
 // Fallback arrow implementation using simple markers
-function createFallbackArrows(map: L.Map, L: import('leaflet')): void {
+function createFallbackArrows(map: L.Map, L: typeof import('leaflet')): void {
   if (!map || !props.latlngs || props.latlngs.length < 2) return;
   
   // Calculate chevron positions along the track
@@ -182,7 +181,7 @@ function createArrowSvg(rotation: number): string {
 }
 
 // Create arrow symbol for polyline decorator
-function createArrowSymbol(L: import('leaflet')): unknown {
+function createArrowSymbol(L: typeof import('leaflet')): DecoratorSymbol {
   // Fallback if L.Symbol is not available
   return {
     buildSymbol: function(dirPoint, latLngs, map, index, total) {
@@ -217,7 +216,7 @@ function removeDecorator() {
       }
     } catch (e) {
       // Silently ignore cleanup errors - expected when navigating away
-      console.debug('[TrackDirectionLayer] Cleanup decorator:', e.message);
+      console.debug('[TrackDirectionLayer] Cleanup decorator:', e instanceof Error ? e.message : e);
     }
     decorator.value = null;
   }
@@ -228,7 +227,7 @@ function removeDecorator() {
       }
     } catch (e) {
       // Silently ignore cleanup errors
-      console.debug('[TrackDirectionLayer] Cleanup polyline:', e.message);
+      console.debug('[TrackDirectionLayer] Cleanup polyline:', e instanceof Error ? e.message : e);
     }
     polyline.value = null;
   }

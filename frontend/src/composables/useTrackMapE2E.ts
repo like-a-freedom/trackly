@@ -1,4 +1,3 @@
-// @ts-nocheck - Complex types
 import type { Ref } from "vue";
 
 /**
@@ -99,7 +98,7 @@ export function useTrackMapE2E({
                     }
                 });
 
-                if (!foundLayer || typeof (foundLayer as L.Marker).getLatLngs !== 'function') return false;
+                if (!foundLayer || typeof (foundLayer as L.Polyline).getLatLngs !== 'function') return false;
 
                 const latlngs = (foundLayer as unknown as { getLatLngs: () => L.LatLngExpression[] | L.LatLngExpression[][] }).getLatLngs();
                 const segments = Array.isArray(latlngs[0]) ? latlngs as L.LatLngExpression[][] : [latlngs] as L.LatLngExpression[][];

@@ -1,30 +1,5 @@
 // Type declarations for modules without types
 
-declare module 'leaflet-polylinedecorator' {
-    import type * as L from 'leaflet';
-
-    interface PatternOptions {
-        offset?: number | string;
-        repeat?: number | string;
-        symbol?: L.Symbol;
-    }
-
-    interface PolylineDecoratorOptions {
-        patterns: PatternOptions[];
-    }
-
-    class PolylineDecorator extends L.Layer {
-        constructor(polyline: L.Polyline, options?: PolylineDecoratorOptions);
-        setPaths(polyline: L.Polyline): this;
-        setPatterns(patterns: PatternOptions[]): this;
-    }
-
-    function polylineDecorator(polyline: L.Polyline, options?: PolylineDecoratorOptions): PolylineDecorator;
-
-    export { PolylineDecorator, polylineDecorator };
-    export default PolylineDecorator;
-}
-
 // Extend Leaflet types for markerCluster and other plugins
 import 'leaflet';
 
@@ -34,14 +9,20 @@ declare module 'leaflet' {
         removeFrom(map: Map): this;
     }
 
-    function polylineDecorator(polyline: Polyline, options?: any): any;
+    interface DecoratorDirectionPoint { latLng: LatLng; heading: number; }
+    interface DecoratorSymbol {
+        buildSymbol(point: DecoratorDirectionPoint, latLngs: LatLng[], map: Map, index: number, total: number): Layer;
+    }
+    interface DecoratorPattern { offset?: number | string; repeat?: number | string; symbol: DecoratorSymbol; }
+    function polylineDecorator(polyline: Polyline, options: { patterns: DecoratorPattern[] }): Layer;
 
     namespace Symbol {
         interface ArrowHeadOptions {
             pixelSize?: number;
+            headAngle?: number;
             polygon?: boolean;
             pathOptions?: PathOptions;
         }
-        function arrowHead(options?: ArrowHeadOptions): Marker;
+        function arrowHead(options?: ArrowHeadOptions): DecoratorSymbol;
     }
 }
