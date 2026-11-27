@@ -1,6 +1,6 @@
 import "../src/types/e2e.d.ts"
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 /**
  * E2E tests for Track CRUD operations in Account View
@@ -11,6 +11,19 @@ import { test, expect } from '@playwright/test';
  * - UPDATE: Toggle visibility, edit track info
  * - DELETE: Delete individual tracks, bulk delete
  */
+
+async function openEmptyAccount(page: Page) {
+    await page.route('**/api/feature-flags', route => route.fulfill({ json: { auth: true, editor: true } }));
+    const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
+    await page.route('**/api/auth/refresh', route => route.fulfill({ json: { access_token: `fixture.${payload}.fixture` } }));
+    await page.route('**/api/account/me', route => route.fulfill({ json: {
+        user_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Test User', nickname: 'Test User',
+        email: 'test@example.com', avatar_url: null,
+    } }));
+    await page.route('**/api/account/tracks?**', route => route.fulfill({ json: { tracks: [], total: 0 } }));
+    await page.goto('/account');
+    await expect(page.getByRole('button', { name: 'Upload a track', exact: true })).toBeVisible();
+}
 
 test.describe('Track CRUD Operations', () => {
     test.beforeEach(async ({ page }) => {
@@ -34,16 +47,11 @@ test.describe('Track CRUD Operations', () => {
 
     test.describe('CREATE - Upload Tracks', () => {
         test('upload button navigates to home for track upload', async ({ page }) => {
-            // First ensure we have no tracks to see the empty state
-            const emptyState = page.locator('.tracks-empty');
-            const hasTracks = await page.locator('.track-card').count() > 0;
-            
-            if (!hasTracks) {
-                const uploadBtn = page.locator('.tracks-empty .btn-secondary');
-                await expect(uploadBtn).toBeVisible();
-                await uploadBtn.click();
-                await expect(page).toHaveURL('/');
-            }
+            await openEmptyAccount(page);
+            await page.getByRole('button', { name: 'Upload a track', exact: true }).click();
+            await expect(page).toHaveURL('/');
+            await page.getByRole('button', { name: 'Upload track file', exact: true }).click();
+            await expect(page.locator('input[type="file"]')).toBeAttached();
         });
 
         test('can upload track and see it in account view', async ({ page }) => {
@@ -95,16 +103,10 @@ test.describe('Track CRUD Operations', () => {
         });
 
         test('upload button is visible in empty state', async ({ page }) => {
-            const hasTracks = await page.locator('.track-card').count() > 0;
-            
-            if (!hasTracks) {
-                const emptyState = page.locator('.tracks-empty');
-                await expect(emptyState).toBeVisible();
-                
-                const uploadBtn = emptyState.locator('.btn-secondary');
-                await expect(uploadBtn).toBeVisible();
-                await expect(uploadBtn).toContainText('Upload');
-            }
+            await openEmptyAccount(page);
+            await expect(page.locator('.tracks-empty')).toContainText("You don't have any tracks yet");
+            await expect(page.getByRole('button', { name: 'Upload a track', exact: true })).toBeVisible();
+            await expect(page.getByRole('heading', { name: 'Sign in to view your tracks' })).toHaveCount(0);
         });
     });
 

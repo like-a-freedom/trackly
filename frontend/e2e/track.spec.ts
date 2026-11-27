@@ -6,6 +6,7 @@ import { test, expect } from '@playwright/test';
 // @ts-expect-error: Import types for Page/Locator (silence static analysis in development environment)
 import type { Page, Locator } from '@playwright/test';
 import { setupTestTracks, cleanupTestTracks } from './setup-real-tracks';
+import { randomUUID } from 'node:crypto';
 
 // Store real track IDs created in beforeAll
 let testTracks: Record<string, string> = {};
@@ -317,66 +318,86 @@ test('gap-line, slope tooltip & multi-segment color checks (production interacti
 });
 
 test('slope mode hover aligns marker with track end', async ({ page }: { page: Page }) => {
-  const trackId = testTracks['test-track-e2e'];
-  await page.goto(`/track/${trackId}?autoPan=1`);
+  // The short base fixture has no visual slope segments after the 15 m merge filter.
+  // Upload a longer, isolated track for a mandatory slope-mode regression.
+  const sessionId = randomUUID();
+  const offset = Number.parseInt(sessionId.replaceAll('-', '').slice(0, 12), 16) / 0xffffffffffff * 0.01;
+  const points = [100, 110, 120].map((elevation, index) =>
+    `<trkpt lat="${37.77 + offset + index * 0.001}" lon="${-122.42 - index * 0.001}"><ele>${elevation}</ele></trkpt>`).join('');
+  const apiBase = process.env.BACKEND_URL || 'http://localhost:8080';
+  const upload = await page.request.post(`${apiBase}/api/tracks/upload`, {
+    multipart: {
+      file: { name: 'slope.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(`<gpx version="1.1" creator="Trackly E2E"><trk><name>E2E Slope Track</name><trkseg>${points}</trkseg></trk></gpx>`) },
+      name: 'E2E Slope Track', categories: 'e2e-test', session_id: sessionId,
+    },
+  });
+  expect(upload.ok(), `Slope fixture upload failed: ${upload.status()} ${await upload.text()}`).toBeTruthy();
+  const { id: trackId } = await upload.json();
+  expect(trackId).toMatch(/^[0-9a-f-]{36}$/i);
+  try {
+    await page.goto(`/track/${trackId}?autoPan=1`);
 
-  const slopeToggle = page.locator('[data-testid="elevation-slope-toggle"]');
+    const slopeToggle = page.locator('[data-testid="elevation-slope-toggle"]');
 
-  // Slope toggle only appears when slope data is available (calculated asynchronously)
-  const hasSlopeToggle = await slopeToggle.isVisible().catch(() => false);
-  if (!hasSlopeToggle) {
-    test.skip(true, 'Slope data not yet available — skipping slope mode test');
-    return;
+    // The uploaded elevation fixture must expose slope mode after the track loads.
+    await expect(slopeToggle).toBeVisible();
+
+    await slopeToggle.click();
+
+    const chartCanvas = page.locator('.elevation-chart-container canvas');
+    await expect(chartCanvas).toBeVisible();
+    await chartCanvas.scrollIntoViewIfNeeded();
+
+    // Hover inside the visible plot near its final point, excluding axis padding.
+    const box = await chartCanvas.boundingBox();
+    if (!box) throw new Error('Chart canvas bounding box not found');
+    const targetX = box.x + box.width * 0.9;
+    const targetY = box.y + box.height * 0.5;
+    await page.mouse.move(targetX, targetY);
+    await expect.poll(() => page.evaluate(() => window.__e2e?.getLastMarkerLatLng?.() ?? null)).not.toBeNull();
+
+    const trackEnd = await page.evaluate(async (id) => {
+      const res = await fetch(`/api/tracks/${id}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const geom = data.geom_geojson;
+      if (!geom || !geom.coordinates) return null;
+      const coords = geom.type === 'MultiLineString' ? geom.coordinates.flat(1) : geom.coordinates;
+      if (!Array.isArray(coords) || coords.length === 0) return null;
+      const last = coords[coords.length - 1];
+      if (!Array.isArray(last) || last.length < 2) return null;
+      const [lng, lat] = last;
+      return { lat, lng };
+    }, trackId);
+
+    expect(trackEnd).not.toBeNull();
+
+    const markerLatLng = await page.evaluate(() => (window.__e2e?.getLastMarkerLatLng?.() ?? null));
+    expect(markerLatLng).not.toBeNull();
+
+    const debug = await page.evaluate(() => ({
+      lastHoverPayload: window.__e2e?.getLastHoverPayload?.() ?? null,
+      coordinateLength: window.__e2e?.getCoordinateDataLength?.() ?? null,
+      markerDetails: window.__e2e?.getLastMarkerDetails?.() ?? null
+    }));
+
+    if (debug.coordinateLength && debug.lastHoverPayload && typeof debug.lastHoverPayload.coordinateIndex === 'number') {
+      expect(debug.lastHoverPayload.coordinateIndex).toBe(debug.coordinateLength - 1);
+    }
+
+    const latDiff = Math.abs(markerLatLng!.lat - trackEnd!.lat);
+    const lngDiff = Math.abs(markerLatLng!.lng - trackEnd!.lng);
+
+    // Require the marker to be very close to the actual end point
+    expect(latDiff).toBeLessThan(0.002);
+    expect(lngDiff).toBeLessThan(0.002);
+  } finally {
+    const deleted = await page.request.delete(`${apiBase}/api/tracks/${trackId}`, {
+      data: { name: 'delete', session_id: sessionId },
+    });
+    expect(deleted.ok(), `Slope fixture cleanup failed: ${deleted.status()}`).toBeTruthy();
+    expect((await page.request.get(`${apiBase}/api/tracks/${trackId}`)).status()).toBe(404);
   }
-
-  await slopeToggle.click();
-
-  const chartCanvas = page.locator('.elevation-chart-container canvas');
-  await expect(chartCanvas).toBeVisible();
-
-  // Hover near the end of the chart to trigger the last label/index
-  const box = await chartCanvas.boundingBox();
-  if (!box) throw new Error('Chart canvas bounding box not found');
-  const targetX = box.x + box.width * 0.98;
-  const targetY = box.y + box.height * 0.5;
-  await page.mouse.move(targetX, targetY);
-  await page.waitForTimeout(250);
-
-  const trackEnd = await page.evaluate(async (id) => {
-    const res = await fetch(`/api/tracks/${id}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    const geom = data.geom_geojson;
-    if (!geom || !geom.coordinates) return null;
-    const coords = geom.type === 'MultiLineString' ? geom.coordinates.flat(1) : geom.coordinates;
-    if (!Array.isArray(coords) || coords.length === 0) return null;
-    const last = coords[coords.length - 1];
-    if (!Array.isArray(last) || last.length < 2) return null;
-    const [lng, lat] = last;
-    return { lat, lng };
-  }, trackId);
-
-  expect(trackEnd).not.toBeNull();
-
-  const markerLatLng = await page.evaluate(() => (window.__e2e?.getLastMarkerLatLng?.() ?? null));
-  expect(markerLatLng).not.toBeNull();
-
-  const debug = await page.evaluate(() => ({
-    lastHoverPayload: window.__e2e?.getLastHoverPayload?.() ?? null,
-    coordinateLength: window.__e2e?.getCoordinateDataLength?.() ?? null,
-    markerDetails: window.__e2e?.getLastMarkerDetails?.() ?? null
-  }));
-
-  if (debug.coordinateLength && debug.lastHoverPayload && typeof debug.lastHoverPayload.coordinateIndex === 'number') {
-    expect(debug.lastHoverPayload.coordinateIndex).toBe(debug.coordinateLength - 1);
-  }
-
-  const latDiff = Math.abs(markerLatLng!.lat - trackEnd!.lat);
-  const lngDiff = Math.abs(markerLatLng!.lng - trackEnd!.lng);
-
-  // Require the marker to be very close to the actual end point
-  expect(latDiff).toBeLessThan(0.002);
-  expect(lngDiff).toBeLessThan(0.002);
 });
 
 test('touch flow: move then tap fixes and auto-pans (production interactions)', async ({ page }: { page: Page }) => {

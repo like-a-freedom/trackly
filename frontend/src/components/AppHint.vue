@@ -13,7 +13,7 @@ const anchor = `--${id.replace(/[^a-zA-Z0-9-]/g, '-')}`;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let oldAnchor = '';
 const visibilityObserver = new MutationObserver(() => {
-  if (!props.target.isConnected) handleHide();
+  if (!props.target.isConnected || props.target.closest('[inert]')) handleHide();
 });
 function handleHide() {
   clearTimeout(timer);
@@ -30,7 +30,7 @@ function handleShow() {
   clearTimeout(timer);
   if (closeActiveHint !== handleHide) closeActiveHint?.();
   closeActiveHint = handleHide;
-  visibilityObserver.observe(document.body, {childList:true,subtree:true});
+  visibilityObserver.observe(document.body, {childList:true,subtree:true,attributes:true,attributeFilter:['inert']});
   tooltip.value?.showPopover?.({source:props.target});
   document.addEventListener('pointerdown', handleOutside, true);
   document.addEventListener('keydown', handleKey, true);
@@ -48,6 +48,10 @@ function handleOutside(event: Event) {
 }
 function handleKey(event: KeyboardEvent) {
   if (event.key !== 'Escape' || closeActiveHint !== handleHide) return;
+  if (props.target.closest('[inert]')) {
+    handleHide();
+    return;
+  }
   event.stopPropagation();
   handleHide();
 }
@@ -96,10 +100,11 @@ onBeforeUnmount(() => {
 @supports (position-area: block-end) {
   .app-hint {
     inset: auto;
-    margin: 0;
-    margin-block-start: 8px;
-    position-area: block-end span-inline-end;
-    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    margin: 8px;
+    position-area: block-start;
+    position-try-fallbacks: --hint-inline-end, --hint-inline-start, flip-block;
   }
 }
+@position-try --hint-inline-end { position-area: inline-end; }
+@position-try --hint-inline-start { position-area: inline-start; }
 </style>

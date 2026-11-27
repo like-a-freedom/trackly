@@ -27,8 +27,16 @@ test.describe('Map Controls Visual Regression', () => {
         expect(await overlay.evaluate(el => Number(getComputedStyle(el).zIndex))).toBe(1200);
         await expectMapControlVisible(page.locator('button.search-button'));
         await expectMapControlVisible(page.locator('button.geolocation-button'));
+        await expectMapControlVisible(overlay.getByRole('button', { name: 'Zoom in', exact: true }));
+        await expectMapControlVisible(overlay.getByRole('button', { name: 'Zoom out', exact: true }));
         if (process.platform === 'darwin') {
-            await expect(overlay).toHaveScreenshot('map-controls-overlay.png', { maxDiffPixels: 150, threshold: 0.2 });
+            await expect(overlay).toHaveScreenshot('map-controls-overlay.png', {
+                maxDiffPixels: 150,
+                threshold: 0.2,
+                // Exclude live tiles and tracks from the control appearance baseline.
+                // Visibility and hit-testing above still run against the actual map.
+                style: '.leaflet-pane { opacity: 0 !important; }',
+            });
         }
     });
 

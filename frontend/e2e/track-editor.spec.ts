@@ -46,7 +46,7 @@ test.describe("Track Editor", () => {
       ).toBeVisible();
     });
 
-    test("map stage fills available space with overlays on top", async ({
+    test("map and working panel fill the stage without overlapping tools", async ({
       page,
     }) => {
       const geometry = await page.evaluate(() => {
@@ -79,8 +79,8 @@ test.describe("Track Editor", () => {
         const stage = document.querySelector(
           '[data-testid="editor-map-stage"]',
         );
-        const overlay = document.querySelector(
-          '[data-testid="editor-overlay-layer"]',
+        const map = document.querySelector(
+          '[data-testid="editor-map-region"]',
         );
         const panel = document.querySelector(
           '[data-testid="editor-left-panel"]',
@@ -99,7 +99,7 @@ test.describe("Track Editor", () => {
 
         return {
           stage: rect(stage),
-          overlay: rect(overlay),
+          map: rect(map),
           topBar: rect(topBar),
           panel: panelRect,
           railZone: railZoneRect,
@@ -111,20 +111,20 @@ test.describe("Track Editor", () => {
       });
 
       expect(geometry.stage).not.toBeNull();
-      expect(geometry.overlay).not.toBeNull();
+      expect(geometry.map).not.toBeNull();
 
       // Stage width matches viewport
       expect(geometry.stage!.width).toBeGreaterThan(0);
       // Stage height is positive (fills space below the top bar)
       expect(geometry.stage!.height).toBeGreaterThan(100);
 
-      // Overlay matches stage dimensions
-      expect(
-        Math.abs(geometry.overlay!.width - geometry.stage!.width),
-      ).toBeLessThanOrEqual(2);
-      expect(
-        Math.abs(geometry.overlay!.height - geometry.stage!.height),
-      ).toBeLessThanOrEqual(2);
+      // The map and the reserved working panel fill the desktop grid.
+      expect(Math.abs(geometry.map!.left - geometry.stage!.left)).toBeLessThanOrEqual(2);
+      expect(Math.abs(geometry.map!.height - geometry.stage!.height)).toBeLessThanOrEqual(2);
+      expect(Math.abs(geometry.map!.right - geometry.panel!.left)).toBeLessThanOrEqual(2);
+      expect(Math.abs(geometry.panel!.right - geometry.stage!.right)).toBeLessThanOrEqual(2);
+      expect(geometry.railZone!.left).toBeGreaterThanOrEqual(geometry.map!.left);
+      expect(geometry.railZone!.right).toBeLessThanOrEqual(geometry.map!.right);
 
       // Top bar is above the stage
       expect(geometry.topBar!.bottom).toBeLessThanOrEqual(
@@ -173,20 +173,32 @@ test.describe("Track Editor", () => {
         page.locator('[data-testid="track-editor-inspector"]'),
       ).toBeVisible();
 
-      // Mobile layout — rail is hidden by design below 768px
+      // Mobile layout keeps tools available in a compact strip.
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/tracks/new");
 
       await expect(
         page.locator('[data-testid="editor-left-panel"]'),
       ).toBeVisible();
-      // Rail is display:none on mobile — should NOT be visible
+      // Mode selection replaces desktop mode buttons; undo/redo and POI stay visible.
       await expect(
         page.locator('[data-testid="editor-left-rail"]'),
-      ).not.toBeVisible();
+      ).toBeVisible();
       await expect(
         page.locator('[data-testid="editor-map-region"]'),
       ).toBeVisible();
+
+      const drawingTool = page.getByRole("combobox", { name: "Drawing tool" });
+      await expect(drawingTool).toBeVisible();
+      await drawingTool.selectOption("view");
+      await expect(drawingTool).toHaveValue("view");
+      for (const control of ["undo", "redo", "poi-toggle"]) {
+        await expect(page.getByTestId(`left-rail-${control}`)).toBeInViewport();
+      }
+      const poiToggle = page.getByTestId("left-rail-poi-toggle");
+      await poiToggle.click();
+      await expect(poiToggle).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("top-bar-save")).toBeInViewport();
 
       const mobileMetrics = await page.evaluate(() => {
         const root = document.documentElement;
@@ -275,8 +287,8 @@ test.describe("Track Editor", () => {
     test("metadata card has name and description fields", async ({
       page,
     }) => {
-      // Info tab
-      await page.locator('[data-testid="panel-tab-info"]').click();
+      // Description tab
+      await page.locator('[data-testid="panel-tab-description"]').click();
       const panel = page.locator('[data-testid="editor-left-panel"]');
       const nameInput = panel.locator(
         '[data-testid="track-name-input"]',
@@ -287,16 +299,33 @@ test.describe("Track Editor", () => {
 
       await expect(nameInput).toBeVisible({ timeout: 3000 });
       await expect(descInput).toBeVisible({ timeout: 3000 });
+      await nameInput.fill("Morning route");
+      await descInput.fill("A quiet route along the river");
+      await page.getByTestId("panel-tab-route").click();
+      await page.getByTestId("panel-tab-description").click();
+      await expect(nameInput).toHaveValue("Morning route");
+      await expect(descInput).toHaveValue("A quiet route along the river");
     });
 
     test("categories can be selected", async ({ page }) => {
-      await page.locator('[data-testid="panel-tab-info"]').click();
+      await page.locator('[data-testid="panel-tab-description"]').click();
       const panel = page.locator('[data-testid="editor-left-panel"]');
       const categoryElements = panel.locator(
-        '[data-testid^="category-chip-"]',
+        '[data-testid^="category-input-"]',
       );
-      await expect(categoryElements).toHaveCount(4);
-      await categoryElements.first().click();
+      await expect(categoryElements).toHaveCount(6);
+      for (const name of ["Hiking", "Running", "Walking", "Cycling", "Skiing", "Other"]) {
+        await expect(panel.getByRole("checkbox", { name, exact: true })).toBeVisible();
+      }
+      const hiking = panel.getByRole("checkbox", { name: "Hiking" });
+      const running = panel.getByRole("checkbox", { name: "Running" });
+      await hiking.check();
+      await running.check();
+      await expect(hiking).toBeChecked();
+      await expect(running).toBeChecked();
+      await hiking.uncheck();
+      await expect(hiking).not.toBeChecked();
+      await expect(running).toBeChecked();
       // Save should still be disabled (no points yet)
       await expect(
         page.locator('[data-testid="top-bar-save"]'),
@@ -316,17 +345,16 @@ test.describe("Track Editor", () => {
     test("save button is disabled when only name is filled", async ({
       page,
     }) => {
-      await page.locator('[data-testid="panel-tab-info"]').click();
+      await page.locator('[data-testid="panel-tab-description"]').click();
       const panel = page.locator('[data-testid="editor-left-panel"]');
       const nameInput = panel.locator(
         '[data-testid="track-name-input"]',
       );
-      if ((await nameInput.count()) > 0) {
-        await nameInput.fill("Test Track");
-        await expect(
-          page.locator('[data-testid="top-bar-save"]'),
-        ).toBeDisabled();
-      }
+      await nameInput.fill("Test Track");
+      await expect(nameInput).toHaveValue("Test Track");
+      await expect(
+        page.locator('[data-testid="top-bar-save"]'),
+      ).toBeDisabled();
     });
   });
 
@@ -378,10 +406,10 @@ test.describe("Track Editor", () => {
       ).toBeVisible();
     });
 
-    test("actions and loop controls are reachable via the Info tab", async ({
+    test("actions and loop controls are reachable via the Review tab", async ({
       page,
     }) => {
-      await page.locator('[data-testid="panel-tab-info"]').click();
+      await page.locator('[data-testid="panel-tab-review"]').click();
       const panel = page.locator('[data-testid="editor-left-panel"]');
       await expect(
         panel.locator('[data-testid="track-actions"]'),
@@ -394,10 +422,10 @@ test.describe("Track Editor", () => {
       ).toBeVisible();
     });
 
-    test("elevation chart is reachable via the Elevation tab", async ({
+    test("elevation chart is reachable via the Review tab", async ({
       page,
     }) => {
-      await page.locator('[data-testid="panel-tab-elevation"]').click();
+      await page.locator('[data-testid="panel-tab-review"]').click();
       const panel = page.locator('[data-testid="editor-left-panel"]');
       await expect(
         panel.locator('[data-testid="track-editor-chart-card"]'),
@@ -435,8 +463,8 @@ test.describe("Track Editor", () => {
   });
 
   test.describe("Loop action", () => {
-    test("loop button is visible in Info tab", async ({ page }) => {
-      await page.locator('[data-testid="panel-tab-info"]').click();
+    test("loop button is reachable in the Review tab", async ({ page }) => {
+      await page.locator('[data-testid="panel-tab-review"]').click();
       const loopBtn = page
         .locator('[data-testid="editor-left-panel"]')
         .locator('[data-testid="loop-btn"]');

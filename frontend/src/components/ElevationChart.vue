@@ -729,7 +729,7 @@ const chartData = useMemoizedComputed<ChartDataResult>(
     
     // In elevation-with-slope mode, use slope's controlled granularity as the target
     if (chartMode === 'elevation-with-slope' && slopePointCount > 0) {
-      targetPointCount = slopePointCount;
+      targetPointCount = Math.max(2, slopePointCount);
     }
     
     if (targetPointCount === 0) return {};
@@ -772,8 +772,10 @@ const chartData = useMemoizedComputed<ChartDataResult>(
     const interpolatedPulse = interpolateToLabelCount(pulse, targetPointCount);
     const interpolatedTemperature = interpolateToLabelCount(temperature, targetPointCount);
     const interpolatedPace = interpolateToLabelCount(pace, targetPointCount);
-    // For slope data, use it directly since it already has controlled granularity
-    const interpolatedSlope = chartMode === 'elevation-with-slope' && slope.length > 0 ? slope : [];
+    // A single merged segment still spans both elevation endpoints.
+    const interpolatedSlope = chartMode === 'elevation-with-slope' && slope.length > 0
+      ? interpolateToLabelCount(slope, targetPointCount)
+      : [];
 
     // Function for slope-based segment coloring (similar to gpx.studio)
     // Only define this if we're in elevation-with-slope mode and have slope data

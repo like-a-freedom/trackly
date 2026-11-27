@@ -105,7 +105,7 @@ test('coordinate entry and name survive a reload', async ({page}) => {
 });
 
 const fixtureId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const fixtureTrack = {id:fixtureId,name:'Design verification route',description:'Synthetic browser fixture',categories:['walking'],length_km:2.5,elevation_up:120,elevation_gain:120,elevation_loss:100,geom_geojson:{type:'MultiLineString',coordinates:[[[37.83,56.04],[37.84,56.05],[37.85,56.06]]]},created_at:'2026-10-05T00:00:00Z',is_public:true};
+const fixtureTrack = {id:fixtureId,name:'Design verification route',description:'Synthetic browser fixture',categories:['walking'],length_km:2.5,duration_seconds:1800,elevation_up:120,elevation_gain:120,elevation_loss:100,geom_geojson:{type:'MultiLineString',coordinates:[[[37.83,56.04],[37.84,56.05],[37.85,56.06]]]},created_at:'2026-10-05T00:00:00Z',is_public:true};
 for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:568}]) {
  test(`home, import and track details remain usable at ${viewport.width}px`,async ({page}) => {
   await page.setViewportSize(viewport);
@@ -124,7 +124,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:32
   await page.screenshot({path:path.join(evidence,`home-import-${viewport.width}.png`),fullPage:true,animations:'disabled'});
   await page.goto('/track/'+fixtureId);
   await expect(page.getByText('Design verification route',{exact:true}).first()).toBeVisible();
-  await expect(page.getByText('Not recorded',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('Distance',{exact:true}).first()).toBeVisible();
   const panel = await page.locator('.track-detail-flyout').boundingBox();
   expect(panel!.x).toBe(0);
   expect(panel!.width).toBe(viewport.width);
@@ -137,6 +137,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:32
    expect(Math.abs(actions!.y - title!.y)).toBeLessThan(10);
    await expect(page.locator('.basic-info-grid')).toHaveCSS('display', 'grid');
    const stats = await page.locator('.basic-info-grid .stat-item').evaluateAll(items => items.map(item => item.getBoundingClientRect().y));
+   expect(stats).toHaveLength(2);
    expect(stats[0]).toBe(stats[1]);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

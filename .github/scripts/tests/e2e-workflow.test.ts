@@ -22,3 +22,18 @@ test('E2E frontend steps produce the build consumed by browser fixtures', async 
         rmSync(fixture, { recursive: true, force: true });
     }
 });
+
+
+test('E2E backend receives the gap threshold required by segmented fixtures', async () => {
+    const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as { jobs: { e2e: { steps: Array<{ name?: string; env?: Record<string, string> }> } } };
+    const backend = workflow.jobs.e2e.steps.find(step => step.name === 'Start backend and wait for readiness');
+    const result = Bun.spawnSync(['sh', '-c', 'test "$TRACK_MAX_GAP_METERS" = 500'], { env: { ...process.env, ...backend?.env } });
+    expect(result.exitCode).toBe(0);
+});
+
+test('E2E backend enables auth with isolated fixture configuration', async () => {
+    const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as { jobs: { e2e: { steps: Array<{ name?: string; env?: Record<string, string> }> } } };
+    const backend = workflow.jobs.e2e.steps.find(step => step.name === 'Start backend and wait for readiness');
+    const result = Bun.spawnSync(['sh', '-c', 'test -n "$GOOGLE_CLIENT_ID" && test -n "$GOOGLE_CLIENT_SECRET" && test -n "$GOOGLE_REDIRECT_URI" && test "${#JWT_SECRET}" -ge 32'], { env: { ...process.env, ...backend?.env } });
+    expect(result.exitCode).toBe(0);
+});

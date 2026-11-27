@@ -104,19 +104,19 @@ test.describe("Track Detail View — Panel & Sections", () => {
     });
   });
 
-  test("Map overlays section shows distance markers toggle", async ({
+  test("distance markers toggle is available", async ({
     page,
   }: {
     page: Page;
   }) => {
     await expect(
-      page.locator(".track-detail-flyout", { hasText: "Map overlays" }),
+      page.getByRole("button", { name: "Distance markers", exact: true }),
     ).toBeVisible({ timeout: 5000 });
   });
 
-  test("Statistics section is visible", async ({ page }: { page: Page }) => {
+  test("distance statistic is visible in basic info", async ({ page }: { page: Page }) => {
     await expect(
-      page.locator(".track-detail-flyout", { hasText: "Statistics" }),
+      page.locator(".track-detail-flyout").getByText("Distance", { exact: true }),
     ).toBeVisible({ timeout: 5000 });
   });
 

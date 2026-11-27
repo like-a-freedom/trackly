@@ -114,7 +114,9 @@ pub fn create_access_token(user: &TokenUser) -> Result<String, AuthError> {
 /// * `Ok(Claims)` - The validated claims
 /// * `Err(AuthError)` - If validation fails
 pub fn validate_access_token(token: &str) -> Result<Claims, AuthError> {
-    let config = get_config();
+    let config = super::config::AUTH_CONFIG
+        .as_ref()
+        .ok_or(AuthError::AuthNotConfigured)?;
     let key = DecodingKey::from_secret(config.jwt_secret.as_bytes());
 
     let mut validation = Validation::default();

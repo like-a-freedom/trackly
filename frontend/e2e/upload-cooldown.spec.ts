@@ -12,15 +12,12 @@ let createdTrackIds: string[] = [];
 
 test.afterEach(async ({ request }) => {
     for (const id of createdTrackIds) {
-        try {
-            const res = await request.delete(`http://localhost:8080/tracks/${id}`, {
-                data: { name: 'delete', session_id: TEST_SESSION },
-                headers: { 'Content-Type': 'application/json' }
-            });
-            if (!res.ok()) console.warn('Failed to cleanup uploaded test track:', await res.text());
-        } catch (e) {
-            console.warn('Cleanup request failed', e);
-        }
+        const response = await request.delete(`/api/tracks/${id}`, {
+            data: { session_id: TEST_SESSION },
+        });
+        expect(response.ok(), `Cleanup DELETE ${id}: ${response.status()} ${await response.text()}`).toBe(true);
+        const deleted = await request.get(`/api/tracks/${id}`);
+        expect(deleted.status(), `Cleaned-up track ${id} must no longer exist`).toBe(404);
     }
     createdTrackIds = [];
 });

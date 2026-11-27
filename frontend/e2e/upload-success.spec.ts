@@ -22,15 +22,12 @@ let createdTrackId: string | null = null;
 
 test.afterEach(async ({ request }) => {
     if (createdTrackId) {
-        const res = await request.delete(`http://localhost:8080/api/tracks/${createdTrackId}`, {
-            data: { name: 'delete', session_id: TEST_SESSION },
-            headers: { 'Content-Type': 'application/json' }
+        const response = await request.delete(`/api/tracks/${createdTrackId}`, {
+            data: { session_id: TEST_SESSION },
         });
-        if (!res.ok()) {
-            console.warn('Failed to cleanup uploaded test track:', await res.text());
-        } else {
-            console.log('Deleted uploaded test track:', createdTrackId);
-        }
+        expect(response.ok(), `Cleanup DELETE ${createdTrackId}: ${response.status()} ${await response.text()}`).toBe(true);
+        const deleted = await request.get(`/api/tracks/${createdTrackId}`);
+        expect(deleted.status(), `Cleaned-up track ${createdTrackId} must no longer exist`).toBe(404);
         createdTrackId = null;
     }
 });
@@ -58,13 +55,7 @@ test('upload flow: new file uploads, shows success and links to track', async ({
 
             // Provide a category so the Upload button is enabled
             await page.fill('#track-name-input', uniqueName);
-            // Select a category by focusing multiselect and typing (simple approach: type and press Enter)
-            const multiselect = page.locator('.track-category-select .multiselect-wrapper');
-            await multiselect.click({ force: true });
-            // Input field can be used to create a tag
-            const inputField = multiselect.locator('input').first();
-            await inputField.type('testing', { delay: 20 });
-            await inputField.press('Enter');
+            await page.locator('.track-category-select').getByRole('checkbox', { name: 'Hiking', exact: true }).check();
 
             // Click Upload button
             const uploadBtn = page.locator('button.upload-btn');
@@ -132,12 +123,7 @@ test('upload flow: new file uploads, shows success and links to track', async ({
                     await page.waitForTimeout(500 * attempt);
 
                     await input.setInputFiles({ name: `upload-e2e-retry-${attempt}.gpx`, mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx2, 'utf8') });
-                    // add a category again
-                    const m2 = page.locator('.track-category-select .multiselect-wrapper');
-                    await m2.click({ force: true });
-                    const inputField2 = m2.locator('input').first();
-                    await inputField2.type('retry', { delay: 20 });
-                    await inputField2.press('Enter');
+                    await page.locator('.track-category-select').getByRole('checkbox', { name: 'Hiking', exact: true }).check();
                     await uploadBtn.click();
 
                     await page.waitForFunction(() => !!document.querySelector('.upload-success') || !!document.querySelector('.upload-warning'), { timeout: 30000 });

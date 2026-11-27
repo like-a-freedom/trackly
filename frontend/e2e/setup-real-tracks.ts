@@ -3,8 +3,9 @@
  * This replaces synthetic fixtures with real API calls
  */
 
-import { readFileSync, writeFileSync } from 'fs';
-import path from 'path';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8080';
 
@@ -16,25 +17,20 @@ interface TrackInfo {
 /**
  * Upload a GPX file to the backend and return track ID
  */
-async function uploadGpxFile(filePath: string, trackName: string): Promise<TrackInfo> {
-  // Need to use node-fetch FormData for Node.js environment
-  const FormData = (await import('form-data')).default;
-  const gpxContent = readFileSync(filePath);
+async function uploadGpxFile(filePath: string, trackName: string, sessionId: string, latitudeOffset: number): Promise<TrackInfo> {
+  // Keep each suite's geometry distinct while preserving segment distances.
+  const gpxContent = readFileSync(filePath, 'utf8').replace(/lat="(-?\d+(?:\.\d+)?)"/g, (_, latitude: string) => `lat="${(Number(latitude) + latitudeOffset).toFixed(12)}"`);
 
   const form = new FormData();
-  form.append('file', gpxContent, {
-    filename: `${trackName}.gpx`,
-    contentType: 'application/gpx+xml'
-  });
+  form.append('file', new Blob([gpxContent], { type: 'application/gpx+xml' }), `${trackName}.gpx`);
   form.append('categories', 'e2e-test');
-  form.append('session_id', 'e2e-test-session');
+  form.append('session_id', sessionId);
   form.append('name', trackName);
 
   for (let att = 1; att <= 6; att++) {
-    const response = await fetch(`${BACKEND_URL}/api/tracks`, {
+    const response = await fetch(`${BACKEND_URL}/api/tracks/upload`, {
       method: 'POST',
-      body: form as any,
-      headers: form.getHeaders()
+      body: form
     });
 
     if (response.ok) {
@@ -65,29 +61,6 @@ async function uploadGpxFile(filePath: string, trackName: string): Promise<Track
       continue;
     }
 
-    // If geometry validation fails, try with a two-point GPX
-    if (response.status >= 500 && errorText && (errorText.includes('tracks_geom_valid') || errorText.includes('Too few points'))) {
-      console.warn('Geometry validation failed; retrying upload with 2-point GPX');
-      const twoPoint = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Trackly E2E">\n  <trk>\n    <name>${trackName} (2pt)</name>\n    <trkseg>\n      <trkpt lat="37.7810" lon="-122.4200"><ele>10</ele></trkpt>\n      <trkpt lat="37.7820" lon="-122.4210"><ele>12</ele></trkpt>\n    </trkseg>\n  </trk>\n</gpx>`;
-      const altForm = new (await import('form-data')).default();
-      altForm.append('file', Buffer.from(twoPoint), {
-        filename: `${trackName}-2pt.gpx`,
-        contentType: 'application/gpx+xml'
-      });
-      altForm.append('name', trackName + ' (2pt)');
-      altForm.append('categories', 'e2e-test');
-      altForm.append('session_id', 'e2e-test-session');
-      const r2 = await fetch(`${BACKEND_URL}/api/tracks`, { method: 'POST', body: altForm as any, headers: altForm.getHeaders() });
-      if (r2.ok) {
-        const d2 = await r2.json();
-        return { id: d2.id || d2.track_id, name: trackName };
-      }
-      const t2 = await r2.text();
-      console.warn('Alt upload failed', r2.status, t2);
-      await new Promise(r => setTimeout(r, 1000 * att));
-      continue;
-    }
-
     if (response.status >= 500) {
       await new Promise(r => setTimeout(r, 1000 * att));
       continue;
@@ -104,124 +77,47 @@ async function uploadGpxFile(filePath: string, trackName: string): Promise<Track
  * Returns mapping of fixture name to real track ID
  */
 const FIXTURE_MAP: Array<{ key: string; name: string; path: string }> = [
-  { key: 'test-track-e2e', name: 'E2E Base Track', path: './e2e/fixtures/gpx/e2e-base.gpx' },
-  { key: 'test-track-multi', name: 'E2E Multi Track', path: './e2e/fixtures/gpx/e2e-multi.gpx' },
-  { key: 'test-track-single', name: 'E2E Single Track', path: './e2e/fixtures/gpx/e2e-single.gpx' }
+  { key: 'test-track-e2e', name: 'E2E Base Track', path: './fixtures/gpx/e2e-base.gpx' },
+  { key: 'test-track-multi', name: 'E2E Multi Track', path: './fixtures/gpx/e2e-multi.gpx' },
+  { key: 'test-track-single', name: 'E2E Single Track', path: './fixtures/gpx/e2e-single.gpx' }
 ];
 
 // Keep track of uploads we created so we can clean them up later
-const uploadedByTest: string[] = [];
+const uploadedByTest = new Map<string, string>();
 
 export async function setupTestTracks(): Promise<Record<string, string>> {
-  // Query backend for existing tracks and pick representative ones
   const tracks: Record<string, string> = {};
+  const sessionId = randomUUID();
+  const latitudeOffset = Number.parseInt(sessionId.replaceAll('-', '').slice(0, 12), 16) / 0xffffffffffff * 0.01;
   try {
-    const res = await fetch(`${BACKEND_URL}/api/tracks?mode=detail&zoom=12`);
-    if (!res.ok) throw new Error(`Failed to list tracks: ${res.status}`);
-    const geo = await res.json();
-    const features = geo.features || [];
-
-    // Fill default ids in order: base, multi (with gaps), single (no gaps)
-    let baseId: string | null = null;
-    let multiId: string | null = null;
-    let singleId: string | null = null;
-
-    for (const f of features) {
-      const id = f.properties && f.properties.id;
-      if (!id) continue;
-      if (!baseId) baseId = id;
-
-      // Fetch detailed track to inspect segment_gaps
-      const detailRes = await fetch(`${BACKEND_URL}/api/tracks/${id}`);
-      if (!detailRes.ok) continue;
-      const detail = await detailRes.json();
-
-      const hasGaps = Array.isArray(detail.segment_gaps) && detail.segment_gaps.length > 0;
-
-      if (hasGaps && !multiId) {
-        multiId = id;
-      }
-      if (!hasGaps && !singleId) {
-        singleId = id;
-      }
-
-      if (baseId && multiId && singleId) break;
-    }
-
-    // Fallbacks if not found
-    if (!baseId && features.length > 0) baseId = features[0].properties.id;
-    if (!multiId) multiId = baseId;
-    if (!singleId) singleId = baseId;
-
-    tracks['test-track-e2e'] = baseId as string;
-    tracks['test-track-multi'] = multiId as string;
-    tracks['test-track-single'] = singleId as string;
-
-    console.log('✓ Selected existing tracks for E2E:', tracks);
-
-    // If any of the core fixtures are missing or equal to undefined, try uploading our fixtures
     for (const fixture of FIXTURE_MAP) {
-      if (!tracks[fixture.key]) {
-        try {
-          console.log(`Attempting upload of fixture ${fixture.name}`);
-          // Resolve fixture path relative to project frontend folder
-          const p = path.resolve(process.cwd(), 'frontend', fixture.path.replace(/^\.\//, ''));
-          const uploaded = await uploadGpxFile(p, fixture.name);
-          if (uploaded && uploaded.id) {
-            tracks[fixture.key] = uploaded.id;
-            uploadedByTest.push(uploaded.id);
-            console.log(`Uploaded fixture ${fixture.name}: ${uploaded.id}`);
-            continue;
-          }
-        } catch (err) {
-          console.warn(`Upload of fixture ${fixture.name} failed:`, err);
-        }
-      }
+      const file = fileURLToPath(new URL(fixture.path, import.meta.url));
+      const uploaded = await uploadGpxFile(file, fixture.name, sessionId, latitudeOffset);
+      if (!uploaded.id) throw new Error(`Could not create required fixture: ${fixture.name}`);
+      tracks[fixture.key] = uploaded.id;
+      uploadedByTest.set(uploaded.id, sessionId);
     }
-
-    // If still missing some keys, attempt to search by name as a last resort
-    for (const fixture of FIXTURE_MAP) {
-      if (!tracks[fixture.key]) {
-        try {
-          const searchRes = await fetch(`${BACKEND_URL}/api/tracks/search?query=${encodeURIComponent(fixture.name)}`);
-          if (searchRes.ok) {
-            const results = await searchRes.json();
-            if (Array.isArray(results) && results.length > 0 && results[0].id) {
-              tracks[fixture.key] = results[0].id;
-              console.log(`Found existing fixture by search ${fixture.name}: ${results[0].id}`);
-            }
-          }
-        } catch (err) {
-          console.warn('Search for fixture failed:', err);
-        }
-      }
-    }
-
-    // Final assertion: ensure we have ids for all keys
-    for (const fixture of FIXTURE_MAP) {
-      if (!tracks[fixture.key]) {
-        console.warn(`Warning: could not resolve track for fixture ${fixture.name}. Some tests may skip.`);
-      }
-    }
-
     return tracks;
   } catch (error) {
-    console.error('Failed to setup test tracks (list/search):', error);
-    throw error;
+    await cleanupTestTracks(Object.values(tracks));
+    throw new Error('Could not create required E2E fixtures', { cause: error });
   }
 }
 
 export async function cleanupTestTracks(trackIds: string[]): Promise<void> {
   // Delete only tracks we uploaded during setup
   try {
-    for (const id of uploadedByTest) {
+    for (const id of trackIds) {
+      const sessionId = uploadedByTest.get(id);
+      if (!sessionId) continue;
       try {
         const res = await fetch(`${BACKEND_URL}/api/tracks/${id}`, {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: 'delete', session_id: 'e2e-test-session' })
+          body: JSON.stringify({ name: 'delete', session_id: sessionId })
         });
         if (res.ok) {
+          uploadedByTest.delete(id);
           console.log('Deleted uploaded test track:', id);
         } else {
           console.warn('Failed to delete uploaded test track:', id, res.status);

@@ -67,6 +67,36 @@ describe('AppHint', () => {
     expect(hint.hidePopover).toHaveBeenCalled();
     wrapper.unmount(); target.remove();
   });
+  it('dismisses when a modal isolates its trigger and leaves Escape to the modal', async () => {
+    const background = document.createElement('div');
+    const target = document.createElement('button');
+    background.append(target); document.body.append(background);
+    const wrapper = mount(AppHint, {props:{target,text:'Hint'},attachTo:document.body});
+    const hint = wrapper.get<HTMLElement>('[role=tooltip]').element;
+    hint.showPopover = vi.fn(); hint.hidePopover = vi.fn();
+    target.dispatchEvent(new Event('mouseenter'));
+    background.setAttribute('inert', '');
+    await new Promise<void>(resolve => queueMicrotask(resolve));
+    expect(hint.hidePopover).toHaveBeenCalled();
+    const modal = document.createElement('input'); document.body.append(modal);
+    const handleEscape = vi.fn(); modal.addEventListener('keydown', handleEscape);
+    modal.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    expect(handleEscape).toHaveBeenCalledOnce();
+    wrapper.unmount(); background.remove(); modal.remove();
+  });
+  it('lets a new dialog receive Escape before the inert mutation observer runs', () => {
+    const target = document.createElement('button'); document.body.append(target);
+    const wrapper = mount(AppHint, {props:{target,text:'Hint'},attachTo:document.body});
+    const hint = wrapper.get<HTMLElement>('[role=tooltip]').element;
+    hint.showPopover = vi.fn(); hint.hidePopover = vi.fn();
+    target.dispatchEvent(new Event('mouseenter'));
+    target.setAttribute('inert', '');
+    const input = document.createElement('input'); document.body.append(input);
+    const handleEscape = vi.fn(); input.addEventListener('keydown', handleEscape);
+    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    expect(handleEscape).toHaveBeenCalledOnce();
+    wrapper.unmount(); target.remove(); input.remove();
+  });
   it('dismisses when its cached screen leaves the document', async () => {
     const target = document.createElement('button'); document.body.append(target);
     const wrapper = mount(AppHint, {props:{target,text:'Hint'},attachTo:document.body});

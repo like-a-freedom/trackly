@@ -1,217 +1,106 @@
-import "../src/types/e2e.d.ts"
+import { randomUUID } from 'node:crypto';
+import { test, expect, request, type Page } from '@playwright/test';
 
-import { test, expect, request } from "@playwright/test";
-import type { Page, APIRequestContext } from "@playwright/test";
-
-/**
- * Track lifecycle E2E tests — verify the core user journey:
- * upload a track -> find it via search -> view it -> see detail panel.
- *
- * These tests use direct API upload to create a track,
- * then validate the full frontend flow.
- */
+const backendUrl = process.env.BACKEND_URL || 'http://localhost:8080';
+const sessionId = randomUUID();
+const trackName = `E2E Lifecycle ${sessionId}`;
 let uploadedTrackId: string | null = null;
 
 test.beforeAll(async () => {
-  // Upload a test track via API using a separate request context
-  const apiContext = await request.newContext({
-    baseURL: "http://localhost:8080",
-  });
-
-  const gpxContent = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Trackly E2E">
-  <trk>
-    <name>E2E Lifecycle Track</name>
-    <trkseg>
-      <trkpt lat="55.7500" lon="37.6200"><ele>150</ele></trkpt>
-      <trkpt lat="55.7510" lon="37.6210"><ele>155</ele></trkpt>
-      <trkpt lat="55.7520" lon="37.6220"><ele>160</ele></trkpt>
-      <trkpt lat="55.7530" lon="37.6230"><ele>158</ele></trkpt>
-      <trkpt lat="55.7540" lon="37.6240"><ele>162</ele></trkpt>
-    </trkseg>
-  </trk>
-</gpx>`;
-
-  const buffer = Buffer.from(gpxContent);
-  const response = await apiContext.post("/api/tracks", {
-    multipart: {
-      file: {
-        name: "e2e-lifecycle.gpx",
-        mimeType: "application/gpx+xml",
-        buffer: buffer,
+  const api = await request.newContext({ baseURL: backendUrl });
+  // Isolate geometry as well as ownership: exact duplicates belong to the first uploader.
+  const offset = Number.parseInt(sessionId.replaceAll('-', '').slice(0, 12), 16) / 0xffffffffffff * 0.01;
+  const points = [150, 155, 160, 158, 162].map((elevation, index) =>
+    `<trkpt lat="${(55.75 + offset + index * 0.001).toFixed(12)}" lon="${(37.62 + index * 0.001).toFixed(12)}"><ele>${elevation}</ele></trkpt>`
+  ).join('');
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Trackly E2E"><trk><name>${trackName}</name><trkseg>${points}</trkseg></trk></gpx>`;
+  try {
+    const response = await api.post('/api/tracks/upload', {
+      multipart: {
+        file: { name: 'e2e-lifecycle.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx) },
+        name: trackName,
+        categories: 'e2e-lifecycle',
+        session_id: sessionId,
       },
-      name: "E2E Lifecycle Track",
-      categories: "e2e-lifecycle",
-      session_id: "e2e-lifecycle-session",
-    },
-  });
-
-  if (response.ok()) {
+    });
+    expect(response.ok(), `Required lifecycle upload failed: ${response.status()} ${await response.text()}`).toBeTruthy();
     const data = await response.json();
-    uploadedTrackId = data.id || data.track_id;
-    console.log("Uploaded track ID:", uploadedTrackId);
-  } else {
-    console.warn("Upload failed:", response.status(), await response.text());
+    uploadedTrackId = data.id;
+    expect(uploadedTrackId).toMatch(/^[0-9a-f-]{36}$/);
+    const detail = await api.get(`/api/tracks/${uploadedTrackId}`);
+    expect(detail.ok()).toBeTruthy();
+    expect(await detail.json()).toMatchObject({ id: uploadedTrackId, name: trackName });
+  } finally {
+    await api.dispose();
   }
-
-  await apiContext.dispose();
-});
-
-test.describe("Track Lifecycle — Upload to View", () => {
-  test("uploaded track can be found via search", async ({
-    page,
-  }: {
-    page: Page;
-  }) => {
-    test.skip(!uploadedTrackId, "Track upload failed");
-
-    await page.goto("/");
-    await page.waitForSelector(".leaflet-container", { timeout: 15000 });
-
-    // Open search
-    await page.locator(".search-button").click();
-    await expect(page.locator(".search-input")).toBeVisible({
-      timeout: 5000,
-    });
-
-    // Search for the uploaded track
-    await page.locator(".search-input").fill("Lifecycle");
-    await page.press(".search-input", "Enter");
-    await page.waitForTimeout(2000);
-
-    // Should find at least one result
-    const results = page.locator(".search-result-item");
-    const count = await results.count();
-    expect(count).toBeGreaterThan(0);
-  });
-
-  test("clicking uploaded track result navigates to track view with detail panel", async ({
-    page,
-  }: {
-    page: Page;
-  }) => {
-    test.skip(!uploadedTrackId, "Track upload failed");
-
-    await page.goto("/");
-    await page.waitForSelector(".leaflet-container", { timeout: 15000 });
-
-    // Open search
-    await page.locator(".search-button").click();
-    await expect(page.locator(".search-input")).toBeVisible({
-      timeout: 5000,
-    });
-
-    // Search
-    await page.locator(".search-input").fill("Lifecycle");
-    await page.press(".search-input", "Enter");
-    await page.waitForTimeout(2000);
-
-    // Click first result
-    const results = page.locator(".search-result-item");
-    const count = await results.count();
-    if (count > 0) {
-      await results.first().click();
-
-      // Should navigate to track view
-      await page.waitForURL(/\/track\/[a-f0-9-]+/, { timeout: 10000 });
-
-      // Detail panel should be visible
-      await expect(page.locator(".track-detail-flyout")).toBeVisible({
-        timeout: 10000,
-      });
-    }
-  });
-
-  test("uploaded track detail panel shows correct sections", async ({
-    page,
-  }: {
-    page: Page;
-  }) => {
-    test.skip(!uploadedTrackId, "Track upload failed");
-
-    await page.goto(`/track/${uploadedTrackId}`);
-
-    // Map renders
-    await expect(page.locator(".leaflet-container")).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Detail panel appears
-    await expect(page.locator(".track-detail-flyout")).toBeVisible({
-      timeout: 10000,
-    });
-
-    // Key sections visible
-    await expect(
-      page.locator(".track-detail-flyout h3", { hasText: "Basic info" }),
-    ).toBeVisible({ timeout: 5000 });
-
-    await expect(
-      page.locator(".track-detail-flyout", { hasText: "Statistics" }),
-    ).toBeVisible({ timeout: 5000 });
-
-    await expect(
-      page.locator(".track-detail-flyout", { hasText: "Elevation" }),
-    ).toBeVisible({ timeout: 10000 });
-  });
-
-  test("uploaded track shows endpoint markers on map", async ({
-    page,
-  }: {
-    page: Page;
-  }) => {
-    test.skip(!uploadedTrackId, "Track upload failed");
-
-    await page.goto(`/track/${uploadedTrackId}`);
-
-    await expect(page.locator(".leaflet-container")).toBeVisible({
-      timeout: 15000,
-    });
-
-    await page.waitForTimeout(2000);
-
-    // Endpoint markers should be visible
-    const startMarker = page.locator(".endpoint-marker--start");
-    const finishMarker = page.locator(".endpoint-marker--finish");
-
-    const hasStart = await startMarker.first().isVisible().catch(() => false);
-    const hasFinish = await finishMarker.first().isVisible().catch(() => false);
-
-    expect(hasStart || hasFinish).toBeTruthy();
-  });
-
-  test("navigating back to home shows the map with default view", async ({
-    page,
-  }: {
-    page: Page;
-  }) => {
-    test.skip(!uploadedTrackId, "Track upload failed");
-
-    await page.goto(`/track/${uploadedTrackId}`);
-    await expect(page.locator(".track-detail-flyout")).toBeVisible({
-      timeout: 10000,
-    });
-
-    // Press ESC to go home
-    await page.keyboard.press("Escape");
-    await expect(page).toHaveURL("/", { timeout: 5000 });
-
-    // Map should still be visible
-    await expect(page.locator(".leaflet-container")).toBeVisible({
-      timeout: 5000,
-    });
-  });
 });
 
 test.afterAll(async () => {
-  if (uploadedTrackId) {
-    // Cleanup: delete the uploaded track
-    const apiContext = await request.newContext({
-      baseURL: "http://localhost:8080",
+  if (!uploadedTrackId) return;
+  const api = await request.newContext({ baseURL: backendUrl });
+  try {
+    const response = await api.delete(`/api/tracks/${uploadedTrackId}`, {
+      data: { name: 'delete', session_id: sessionId },
     });
-    await apiContext.delete(`/api/tracks/${uploadedTrackId}`, {
-      data: { name: "delete", session_id: "e2e-lifecycle-session" },
-    });
-    await apiContext.dispose();
+    expect(response.ok(), `Lifecycle cleanup failed: ${response.status()} ${await response.text()}`).toBeTruthy();
+    const deleted = await api.get(`/api/tracks/${uploadedTrackId}`);
+    expect(deleted.status()).toBe(404);
+  } finally {
+    await api.dispose();
   }
+});
+
+async function findUploadedTrack(page: Page) {
+  await page.goto('/');
+  await expect(page.locator('.leaflet-container')).toBeVisible();
+  await page.getByRole('button', { name: 'Search tracks', exact: true }).click();
+  const searchInput = page.locator('.search-modal .search-input');
+  await expect(searchInput).toBeVisible();
+  await searchInput.fill(trackName);
+  const result = page.locator(`#search-result-${uploadedTrackId}`);
+  await expect(result).toBeVisible();
+  await expect(result).toContainText(trackName);
+  return result;
+}
+
+test.describe('Track Lifecycle — Upload to View', () => {
+  test('uploaded track can be found via search', async ({ page }) => {
+    const result = await findUploadedTrack(page);
+    await expect(result).toHaveCount(1);
+  });
+
+  test('clicking uploaded track result navigates to track view with detail panel', async ({ page }) => {
+    const result = await findUploadedTrack(page);
+    await result.click();
+    await expect(page).toHaveURL(new RegExp(`/track/${uploadedTrackId}(?:\\?|$)`));
+    await expect(page.locator('.track-detail-flyout')).toBeVisible();
+    await expect(page.locator('.track-name-block h2')).toHaveText(trackName);
+  });
+
+  test('uploaded track detail panel shows correct sections', async ({ page }) => {
+    await page.goto(`/track/${uploadedTrackId}`);
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+    const panel = page.locator('.track-detail-flyout');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'Basic info', exact: true })).toBeVisible();
+    await expect(panel.getByText('Distance', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'Elevation', exact: true })).toBeVisible();
+    await expect(panel.locator('.elevation-chart-container canvas')).toBeVisible();
+  });
+
+  test('uploaded track shows endpoint markers on map', async ({ page }) => {
+    await page.goto(`/track/${uploadedTrackId}`);
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+    await expect(page.locator('.endpoint-marker--start')).toBeVisible();
+    await expect(page.locator('.endpoint-marker--finish')).toBeVisible();
+  });
+
+  test('navigating back to home shows the map with default view', async ({ page }) => {
+    await page.goto(`/track/${uploadedTrackId}`);
+    await expect(page.locator('.track-detail-flyout')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+    await expect(page.locator('.track-detail-flyout')).toHaveCount(0);
+  });
 });

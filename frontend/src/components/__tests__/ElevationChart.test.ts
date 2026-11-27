@@ -316,6 +316,27 @@ describe('ElevationChart', () => {
     });
 
     describe('Chart data processing', () => {
+        it('preserves elevation endpoints and hover mapping with one merged slope segment', () => {
+            const coordinates = [[37, 55], [37.001, 55.001], [37.002, 55.002]];
+            const wrapper = mount(ElevationChart, {
+                props: {
+                    elevationData: [100, 110, 120],
+                    slopeData: [{ distance_m: 0, length_m: 280, slope_percent: 6 }],
+                    coordinateData: coordinates,
+                    totalDistance: 0.28,
+                    chartMode: 'elevation-with-slope',
+                },
+            });
+
+            const chart = wrapper.vm.chartData;
+            expect(chart.labels).toEqual(['0.00 km', '0.28 km']);
+            expect(chart.datasets[0].data.map(point => point.y)).toEqual([100, 120]);
+            expect(chart.datasets[0].data.map(point => point.slope)).toEqual([6, 6]);
+            const payload = wrapper.vm.__debugBuildPayloadForIndex(1, false);
+            expect(payload.coordinateIndex).toBe(2);
+            expect(payload.latlng).toEqual(coordinates[2]);
+        });
+
         it('should process elevation data correctly', () => {
             const elevationData = createMockElevationData();
             const wrapper = mount(ElevationChart, {

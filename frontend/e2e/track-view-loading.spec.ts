@@ -112,7 +112,7 @@ test.describe("Track View — Loading & Rendering", () => {
     });
   });
 
-  test("Statistics section is visible in detail panel", async ({
+  test("distance statistic is visible in detail panel", async ({
     page,
   }: {
     page: Page;
@@ -124,9 +124,9 @@ test.describe("Track View — Loading & Rendering", () => {
       timeout: 10000,
     });
 
-    // Statistics heading
+    // Basic info contains the track distance.
     await expect(
-      page.locator(".track-detail-flyout", { hasText: "Statistics" }),
+      page.locator(".track-detail-flyout").getByText("Distance", { exact: true }),
     ).toBeVisible({ timeout: 5000 });
   });
 

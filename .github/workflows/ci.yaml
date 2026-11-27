@@ -125,7 +125,7 @@ jobs:
       # rebuilt here as well.
       - run: bun install --frozen-lockfile
       - name: Verify E2E build prerequisites
-        run: bun test ../.github/scripts/tests/e2e-workflow.test.ts
+        run: bun test ../.github/scripts/tests/e2e-workflow.test.ts ../.github/scripts/tests/e2e-fixtures.test.ts
       - run: bun run lint
       - run: bun run build
       - run: bun run check:seo
@@ -182,6 +182,12 @@ jobs:
           HOST: 127.0.0.1
           PORT: "8080"
           CORS_ALLOWED_ORIGINS: http://localhost:81
+          TRACK_MAX_GAP_METERS: "500"
+          GOOGLE_CLIENT_ID: e2e-test-client
+          GOOGLE_CLIENT_SECRET: e2e-test-secret
+          GOOGLE_REDIRECT_URI: http://localhost:8080/api/auth/callback
+          JWT_SECRET: e2e-test-secret-at-least-thirty-two-bytes
+          FRONTEND_BASE_URL: http://localhost:81
         run: |
           ./backend/target/debug/backend > "$RUNNER_TEMP/backend-e2e.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/backend-e2e.pid"
