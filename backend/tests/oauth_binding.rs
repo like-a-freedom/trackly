@@ -130,7 +130,7 @@ async fn login_binds_state_to_a_cookie_and_rejects_mismatch_replay_and_expiratio
         validation.set_audience(&["trackly-oauth"]);
         let binding = jsonwebtoken::decode::<serde_json::Value>(
             cookie_pair.strip_prefix("oauth_flow=").unwrap(),
-            &jsonwebtoken::DecodingKey::from_secret(b"01234567890123456789012345678901"),
+            &jsonwebtoken::DecodingKey::from_secret(b"01234567890123456789012345678901").unwrap(),
             &validation,
         )
         .unwrap()

@@ -257,7 +257,7 @@ mod tests {
         let unsigned = encode(
             &Header::default(),
             &claims(),
-            &EncodingKey::from_secret(b"untrusted"),
+            &EncodingKey::from_secret(b"untrusted").unwrap(),
         )
         .unwrap();
         assert!(validate_id_token(&unsigned, &keys, "client", "nonce").is_err());

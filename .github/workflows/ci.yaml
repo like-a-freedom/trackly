@@ -10,8 +10,8 @@ on:
     types: [created]
   workflow_dispatch:
 
-# The repository token is read-only by default; jobs that need more (the audit
-# check and the image push) opt in explicitly below.
+# The repository token is read-only by default; only the image push opts in
+# explicitly below.
 permissions:
   contents: read
 
@@ -35,7 +35,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      checks: write
     defaults:
       run:
         working-directory: ./backend
@@ -50,15 +49,13 @@ jobs:
         with:
           workspaces: ./backend
       - name: Security audit (cargo-audit)
-        uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: ./backend
+        run: |
+          cargo install cargo-audit --locked --version 0.23.0
           # RUSTSEC-2023-0071 is an unpatchable timing side-channel in the `rsa`
           # crate, pulled in transitively by jsonwebtoken's `rust_crypto`
           # backend. Trackly signs with HS256. Production RS256 is limited to
           # Google public-key verification. RSA signing only uses test fixtures.
-          ignore: RUSTSEC-2023-0071
+          cargo audit --quiet --ignore RUSTSEC-2023-0071
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - name: Check for orphan symbols

@@ -99,7 +99,7 @@ pub fn create_access_token(user: &TokenUser) -> Result<String, AuthError> {
         aud: "trackly-web".to_string(),
     };
 
-    let key = EncodingKey::from_secret(config.jwt_secret.as_bytes());
+    let key = EncodingKey::from_secret(config.jwt_secret.as_bytes())?;
     let token = encode(&Header::default(), &claims, &key)?;
 
     Ok(token)
@@ -117,7 +117,7 @@ pub fn validate_access_token(token: &str) -> Result<Claims, AuthError> {
     let config = super::config::AUTH_CONFIG
         .as_ref()
         .ok_or(AuthError::AuthNotConfigured)?;
-    let key = DecodingKey::from_secret(config.jwt_secret.as_bytes());
+    let key = DecodingKey::from_secret(config.jwt_secret.as_bytes())?;
 
     let mut validation = Validation::default();
     validation.set_issuer(&["trackly-app"]);

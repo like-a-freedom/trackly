@@ -21,7 +21,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 thiserror = "2.0.20"
 anyhow = "1.0.104"
-mimalloc = "0.1.52"
+mimalloc = "3.7.3"
 prometheus = "0.14.0"
 # Database
 sqlx = { version = "0.9.0", features = [
@@ -35,8 +35,10 @@ sqlx = { version = "0.9.0", features = [
 uuid = { version = "1.26.0", features = ["v4", "serde"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 # HTTP client
-# Pinned to 0.12: oauth2 5.0.0 (latest) depends on `reqwest ^0.12`.
-# Revisit when oauth2 ships a reqwest 0.13 release.
+# Pinned to 0.12: oauth2 5.0.0 (still the latest release) depends on
+# `reqwest ^0.12`, and its async client trait is implemented for reqwest
+# 0.12's Client, which Trackly passes to `request_async`. Revisit when
+# oauth2 ships a release built on reqwest 0.13.
 reqwest = { version = "0.12.28", default-features = false, features = [
     "json",
     "rustls-tls",
@@ -44,8 +46,8 @@ reqwest = { version = "0.12.28", default-features = false, features = [
 ] }
 ammonia = "4.1.4"
 # File parsing
-quick-xml = "0.42.0"
-kml = "0.14.0"
+quick-xml = "0.43.0"
+kml = "0.15.0"
 geo-types = "0.7.20"
 # Multipart
 axum-extra = { version = "0.12.6", features = [
@@ -60,7 +62,7 @@ tokio-util = "0.7.19"
 # RUSTSEC-2023-0071 private-key timing side-channel. Trackly signs with HS256,
 # so its private-key signing path remains unused in production; Google OIDC uses
 # RSA public-key verification. The advisory is ignored in CI (ci.yaml).
-jsonwebtoken = { version = "11.0.0", features = ["rust_crypto"] }
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
 oauth2 = "5.0.0"
 rand = "0.10.2"
 base64 = "0.23.1"

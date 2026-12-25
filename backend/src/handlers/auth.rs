@@ -227,12 +227,10 @@ async fn complete_google_login(State(pool): State<Arc<PgPool>>) -> Result<impl I
         exp: (chrono::Utc::now().timestamp() + 600) as usize,
         aud: "trackly-oauth".into(),
     };
-    let token = jsonwebtoken::encode(
-        &jsonwebtoken::Header::default(),
-        &claims,
-        &jsonwebtoken::EncodingKey::from_secret(get_config().jwt_secret.as_bytes()),
-    )
-    .map_err(|_| AppError::BadRequest("OAuth initiation failed".into()))?;
+    let key = jsonwebtoken::EncodingKey::from_secret(get_config().jwt_secret.as_bytes())
+        .map_err(|_| AppError::BadRequest("OAuth initiation failed".into()))?;
+    let token = jsonwebtoken::encode(&jsonwebtoken::Header::default(), &claims, &key)
+        .map_err(|_| AppError::BadRequest("OAuth initiation failed".into()))?;
     let mut headers = HeaderMap::new();
     headers.append(
         SET_COOKIE,
@@ -300,13 +298,11 @@ async fn complete_google_callback(
     let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
     validation.set_audience(&["trackly-oauth"]);
     validation.leeway = 0;
-    let flow = jsonwebtoken::decode::<OAuthFlowClaims>(
-        &token,
-        &jsonwebtoken::DecodingKey::from_secret(get_config().jwt_secret.as_bytes()),
-        &validation,
-    )
-    .map_err(|_| AppError::BadRequest("Invalid or expired OAuth login flow".into()))?
-    .claims;
+    let key = jsonwebtoken::DecodingKey::from_secret(get_config().jwt_secret.as_bytes())
+        .map_err(|_| AppError::BadRequest("Invalid or expired OAuth login flow".into()))?;
+    let flow = jsonwebtoken::decode::<OAuthFlowClaims>(&token, &key, &validation)
+        .map_err(|_| AppError::BadRequest("Invalid or expired OAuth login flow".into()))?
+        .claims;
     if flow.state != request.state {
         return Err(AppError::BadRequest("OAuth state mismatch".into()));
     }
