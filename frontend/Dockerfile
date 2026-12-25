@@ -1,4 +1,4 @@
-FROM rust:1.99.0-slim-trixie AS routing-builder
+FROM rust:1.100.1-slim-trixie AS routing-builder
 RUN rustup target add wasm32-unknown-unknown && cargo install wasm-pack --locked
 WORKDIR /routing
 COPY wasm/fast_paths_wasm ./

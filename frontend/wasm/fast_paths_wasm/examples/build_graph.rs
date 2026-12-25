@@ -151,7 +151,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut digest = Sha256::new();
         digest.update(&packed);
         digest.update(&coordinates);
-        let version = format!("sha256-{:x}", digest.finalize());
+        let version = format!(
+            "sha256-{}",
+            digest
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
         let name = format!("default_{profile}_{version}");
         fs::write(output.join(format!("{name}.bin")), &packed)?;
         fs::write(output.join(format!("{name}_nodes.bin")), coordinates)?;

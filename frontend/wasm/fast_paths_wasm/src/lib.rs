@@ -1,4 +1,4 @@
-use fast_paths::{create_calculator, FastGraph32};
+use fast_paths::{FastGraph32, create_calculator};
 use wasm_bindgen::prelude::*;
 
 fn decode_fast_graph(graph_bytes: &[u8]) -> Result<FastGraph32, JsValue> {
