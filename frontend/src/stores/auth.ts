@@ -26,10 +26,8 @@ export const useAuthStore = defineStore('auth', () => {
     const error = ref<string | null>(null);
 
     const isAuthenticated = computed(() => !!accessToken.value && !!user.value);
-    const isTokenExpiringSoon = computed(() => {
-        if (!tokenExpiresAt.value) return true;
-        return Date.now() >= tokenExpiresAt.value - REFRESH_THRESHOLD_MS;
-    });
+    const needsRefresh = () => !tokenExpiresAt.value || Date.now() >= tokenExpiresAt.value - REFRESH_THRESHOLD_MS;
+    const isTokenExpiringSoon = computed(needsRefresh);
 
     let authGeneration = 0;
     let initialization: Promise<void> | null = null;
@@ -79,24 +77,28 @@ export const useAuthStore = defineStore('auth', () => {
             if (generation !== authGeneration) return false;
             accessToken.value = result.accessToken;
             tokenExpiresAt.value = result.expiresAt;
-            if (result.user) {
-                user.value = result.user;
-            } else {
-                await _doFetchProfile();
+            user.value = result.user ?? null;
+            if (!user.value) await _doFetchProfile();
+            if (generation !== authGeneration) return false;
+            if (!user.value) {
+                accessToken.value = null;
+                tokenExpiresAt.value = null;
+                return false;
             }
+            isInitialized.value = true;
             return true;
         } catch (e: unknown) {
-            error.value = e instanceof Error ? e.message : 'Login failed';
-            clearOAuthState();
-            sessionStorage.removeItem('pending_migration_session_id');
+            if (generation !== authGeneration) return false;
+            error.value = 'Sign in failed';
             throw e;
         } finally {
-            isLoading.value = false;
+            if (generation === authGeneration) isLoading.value = false;
         }
     }
 
     async function logout(): Promise<void> {
         authGeneration += 1;
+        refreshInFlight = null;
         isLoading.value = true;
         error.value = null;
         try {
@@ -106,6 +108,7 @@ export const useAuthStore = defineStore('auth', () => {
             tokenExpiresAt.value = null;
             user.value = null;
             isLoading.value = false;
+            clearOAuthState();
         }
     }
 
@@ -119,13 +122,16 @@ export const useAuthStore = defineStore('auth', () => {
 
     async function updateProfile(updates: Partial<User>): Promise<User> {
         await ensureValidToken();
+        const generation = authGeneration;
         const result = await authUpdateProfile(accessToken.value!, updates);
+        if (generation !== authGeneration) throw new Error('Session changed');
         user.value = result;
         return result;
     }
 
     async function migrateSessionTracks(sessionId: string): Promise<{ tracks_migrated: number; pois_migrated: number }> {
-        return authMigrateSessionTracks(accessToken.value!, sessionId);
+        if (!accessToken.value) throw new Error('Not authenticated');
+        return authMigrateSessionTracks(accessToken.value, sessionId);
     }
 
     async function deleteAccount(): Promise<void> {
@@ -139,7 +145,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     async function ensureValidToken(): Promise<void> {
         if (!accessToken.value) throw new Error('Not authenticated');
-        if (isTokenExpiringSoon.value) {
+        if (needsRefresh()) {
             if (!(await _doRefresh())) throw new Error('Session expired');
         }
     }

@@ -32,7 +32,7 @@ test.describe('Auth Button UI', () => {
         await expect(loginButton).toBeVisible();
     });
 
-    test('login button has correct icon-only style', async ({ page }) => {
+    test('login button identifies the Google sign-in action', async ({ page }) => {
         const loginButton = page.locator('button.login-button');
         await expect(loginButton).toBeVisible();
         await expect(loginButton).toBeEnabled({ timeout: 10000 });
@@ -46,17 +46,15 @@ test.describe('Auth Button UI', () => {
         const pathCount = await paths.count();
         expect(pathCount).toBe(4); // Google G icon has 4 paths with different colors
 
-        // Check button dimensions (44x44 on desktop)
+        // Keep the full touch height beside the visible label.
         const box = await loginButton.boundingBox();
         expect(box).toBeTruthy();
         if (box) {
-            expect(box.width).toBeCloseTo(44, 0);
+            expect(box.width).toBeGreaterThan(44);
             expect(box.height).toBeCloseTo(44, 0);
         }
 
-        // Button should not contain visible text
-        const buttonText = await loginButton.textContent();
-        expect(buttonText?.trim()).toBe('');
+        await expect(loginButton).toHaveText('Sign in');
     });
 
     test('login button has proper title attribute', async ({ page }) => {
@@ -190,11 +188,11 @@ test.describe('Auth Button Mobile', () => {
         const loginButton = page.locator('button.login-button');
         await expect(loginButton).toBeVisible();
 
-        // Check button dimensions (44x44 on mobile)
+        // Keep the full touch height on mobile.
         const box = await loginButton.boundingBox();
         expect(box).toBeTruthy();
         if (box) {
-            expect(box.width).toBeCloseTo(44, 0);
+            expect(box.width).toBeGreaterThan(44);
             expect(box.height).toBeCloseTo(44, 0);
         }
     });

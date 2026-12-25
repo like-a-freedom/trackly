@@ -30,6 +30,32 @@ describe('useAuthStore', () => {
         sessionStorage.clear();
     });
 
+    it('rechecks the clock for each protected operation', async () => {
+        const { refreshToken } = await import('../../auth/refresh');
+        const store = useAuthStore();
+        store.setE2EAuthenticated();
+        const now = Date.now();
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+        try {
+            vi.mocked(refreshToken).mockResolvedValueOnce({ accessToken: 'new', expiresAt: now + 7200000 });
+            await store.ensureValidToken();
+            clock.mockReturnValue(now + 3500000);
+            await store.ensureValidToken();
+            expect(store.accessToken).toBe('new');
+        } finally { clock.mockRestore(); }
+    });
+
+    it('does not reattach the previous user if a new login cannot load a profile', async () => {
+        const { handleCallback } = await import('../../auth/oauth-client');
+        const { fetchProfile } = await import('../../auth/profile');
+        const store = useAuthStore();
+        store.setE2EAuthenticated();
+        vi.mocked(handleCallback).mockResolvedValueOnce({ accessToken: 'other', expiresAt: null, user: null });
+        vi.mocked(fetchProfile).mockRejectedValueOnce(new Error('offline'));
+        expect(await store.handleCallback('code','state')).toBe(false);
+        expect(store.isAuthenticated).toBe(false);
+    });
+
     it('has correct initial state', () => {
         const store = useAuthStore();
         expect(store.accessToken).toBeNull();
@@ -101,7 +127,7 @@ describe('useAuthStore', () => {
         const updatedUser = { id: 'u1', name: 'Updated', email: 'updated@test.com' };
 
         const { updateProfile } = await import('../../auth/profile.js');
-        (updateProfile as any).mockResolvedValue(updatedUser);
+        vi.mocked(updateProfile).mockResolvedValue(updatedUser);
 
         const result = await store.updateProfile({ name: 'Updated' });
         expect(result).toEqual(updatedUser);
@@ -124,7 +150,7 @@ describe('useAuthStore', () => {
         store.accessToken = 'test-token';
 
         const { migrateSessionTracks } = await import('../../auth/migration.js');
-        (migrateSessionTracks as any).mockResolvedValue({ tracks_migrated: 5, pois_migrated: 3 });
+        vi.mocked(migrateSessionTracks).mockResolvedValue({ tracks_migrated: 5, pois_migrated: 3 });
 
         const result = await store.migrateSessionTracks('session-123');
         expect(result).toEqual({ tracks_migrated: 5, pois_migrated: 3 });

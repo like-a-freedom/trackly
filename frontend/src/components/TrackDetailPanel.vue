@@ -103,7 +103,18 @@
           <!-- Name Display Mode -->
           <div v-else class="track-name-block" :class="{ editable: isOwner }">
             <div class="title-with-edit">
-              <h2 :title="track.name || 'Unnamed Track'">{{ track.name || "Unnamed Track" }}</h2>
+              <h2>
+                <component
+                  :is="titleOverflows ? 'button' : 'span'"
+                  class="track-title"
+                  :type="titleOverflows ? 'button' : undefined"
+                  :aria-expanded="titleOverflows ? titleExpanded : undefined"
+                  @click="titleOverflows && (titleExpanded = !titleExpanded)"
+                >
+                  <span ref="titleText" class="track-title-text" :class="{ 'title-clamped': !titleExpanded }">{{ track.name || "Unnamed Track" }}</span>
+                  <component :is="titleExpanded ? Shrink : Expand" v-if="titleOverflows" class="shrink-0 text-action" :size="16" aria-hidden="true" />
+                </component>
+              </h2>
               <TrackActionButton v-if="isOwner" ref="editNameButton" action="edit" label="Edit track name" class="edit-name-btn" hint="Edit track name" @click="startEditName" />
             </div>
             <div class="header-actions grouped">
@@ -130,7 +141,7 @@
                       d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.53-1.53"
                     />
                   </svg>
-                <span>Share</span>
+                <span>{{ linkCopied ? "Copied" : "Share" }}</span>
                 </button>
                 <button
                   v-if="isOwner && featureFlags.isEditorEnabled"
@@ -231,7 +242,7 @@
                     <polyline points="7,10 12,15 17,10" />
                     <line x1="12" y1="15" x2="12" y2="3" />
                   </svg>
-                <span>Export GPX</span>
+                <span aria-live="polite">{{ exportingTrack ? "Exporting…" : exportCooldown > 0 ? `Export in ${exportCooldown}s` : "Export GPX" }}</span>
                 </button>
               <button
                   v-if="isOwner"
@@ -258,9 +269,12 @@
                   </svg>
                 <span>Delete track</span>
                 </button>
+              <p v-if="exportError" role="alert" class="m-0 basis-full text-sm text-danger">{{ exportError }}</p>
             </div>
+            <span role="status" class="sr-only">{{ linkCopied ? "Track link copied" : "" }}</span>
           </div>
 
+          <p v-if="shareError" role="alert" class="my-2 text-sm text-danger">{{ shareError }}</p>
           <!-- Description Edit Mode -->
           <div
             v-if="isEditingDescription"
@@ -530,6 +544,8 @@ import {
   onUnmounted,
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useResizeObserver } from "@vueuse/core";
+import { Expand, Shrink } from "lucide-vue-next";
 import Multiselect from "@vueform/multiselect";
 import "@vueform/multiselect/themes/default.css";
 import ElevationChart from "./ElevationChart.vue";
@@ -639,6 +655,23 @@ const flyoutContent = ref(null);
 const descriptionTextarea = ref(null);
 const nameInput = ref(null);
 const editNameButton = ref(null);
+const titleText = ref(null);
+const titleExpanded = ref(false);
+const titleOverflows = ref(false);
+
+function measureTitle() {
+  const title = titleText.value;
+  if (!title?.clientWidth) return;
+  const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
+  titleOverflows.value = title.scrollHeight > 2 * lineHeight + 1;
+  if (!titleOverflows.value) titleExpanded.value = false;
+}
+
+useResizeObserver(titleText, measureTitle);
+watch(() => props.track?.name, () => {
+  titleExpanded.value = false;
+  measureTitle();
+}, { flush: "post" });
 const editDescriptionButton = ref(null);
 
 const track = ref(props.track);
@@ -784,6 +817,10 @@ function startExportCooldown(seconds) {
 // --- Share state ---
 const copyingLink = ref(false);
 const linkCopied = ref(false);
+const shareError = ref("");
+const exportError = ref("");
+let copiedTimer;
+onUnmounted(() => clearTimeout(copiedTimer));
 
 // Computed property to safely parse time data
 const parsedTimeData = computed(() => {
@@ -1524,6 +1561,7 @@ function formatDataset(dataset) {
 async function exportTrack() {
   if (!track.value?.id) return;
 
+  exportError.value = "";
   exportingTrack.value = true;
   try {
     // Include session header so backend can apply per-session rate limits when available
@@ -1549,8 +1587,9 @@ async function exportTrack() {
       } catch (e) {
         retry = null;
       }
-      const seconds = retry ? parseInt(retry, 10) : 10;
-      if (!isNaN(seconds) && seconds > 0) startExportCooldown(seconds);
+      const delay = Number(retry);
+      const seconds = Number.isSafeInteger(delay) && delay > 0 ? delay : 10;
+      startExportCooldown(seconds);
       showToast(
         `Please wait ${seconds} seconds before exporting again.`,
         "error"
@@ -1685,7 +1724,7 @@ async function exportTrack() {
     }
   } catch (error) {
     console.error("Export failed:", error);
-    // You could emit an error event here or show a toast notification
+    exportError.value = "Could not export GPX. Select Export GPX to try again.";
   } finally {
     exportingTrack.value = false;
   }
@@ -1696,36 +1735,31 @@ async function shareTrack() {
   if (!track.value?.id) return;
 
   copyingLink.value = true;
+  shareError.value = "";
+  linkCopied.value = false;
+  clearTimeout(copiedTimer);
+  const url = `${window.location.origin}/track/${track.value.id}`;
   try {
-    // Create the shareable URL
-    const trackUrl = `${window.location.origin}/track/${track.value.id}`;
-
-    // Copy to clipboard
-    await navigator.clipboard.writeText(trackUrl);
-
-    // Show success feedback
-    linkCopied.value = true;
-    setTimeout(() => {
-      linkCopied.value = false;
-    }, 2000);
-  } catch (error) {
-    console.error("Failed to copy link:", error);
-    // Fallback for older browsers
     try {
-      const textArea = document.createElement("textarea");
-      textArea.value = `${window.location.origin}/track/${track.value.id}`;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textArea);
-
-      linkCopied.value = true;
-      setTimeout(() => {
-        linkCopied.value = false;
-      }, 2000);
-    } catch (fallbackError) {
-      console.error("Fallback copy failed:", fallbackError);
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const field = document.createElement("textarea");
+      field.value = url;
+      field.className = "sr-only";
+      const previous = document.activeElement;
+      document.body.appendChild(field);
+      try {
+        field.select();
+        if (!document.execCommand("copy")) throw new Error("Copy was declined");
+      } finally {
+        field.remove();
+        if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+      }
     }
+    linkCopied.value = true;
+    copiedTimer = setTimeout(() => { linkCopied.value = false; }, 2500);
+  } catch {
+    shareError.value = "Could not copy. Copy the link from the address bar.";
   } finally {
     copyingLink.value = false;
   }
@@ -3058,7 +3092,22 @@ defineExpose({
 
 .track-name-block .header-actions { flex: 1 1 100%; justify-content: space-between; }
 .track-name-block .title-with-edit { flex: 1 1 100%; }
-.track-header .title-with-edit h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.track-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  text-align: start;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+button.track-title { cursor: pointer; min-height: 44px; }
+button.track-title:hover { color: var(--color-action); }
+.track-title-text { min-width: 0; overflow-wrap: anywhere; }
+.title-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .track-name-block .share-track-btn,
 .track-name-block .edit-track-geometry-btn,
 .secondary-track-actions .export-gpx-btn,

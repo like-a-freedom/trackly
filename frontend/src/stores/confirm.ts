@@ -1,19 +1,21 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
-interface ConfirmDialog {
+export interface ConfirmDialog {
     id: number;
     title: string;
     message: string;
+    items?: string[];
     confirmText: string;
     cancelText: string;
     closeOnOverlay: boolean;
     resolve: (value: boolean) => void;
 }
 
-interface ConfirmOptions {
+export interface ConfirmOptions {
     title?: string;
     message: string;
+    items?: string[];
     confirmText?: string;
     cancelText?: string;
     closeOnOverlay?: boolean;
@@ -29,6 +31,7 @@ export const useConfirmStore = defineStore('confirm', () => {
                 id,
                 title: options.title || '',
                 message: options.message,
+                items: options.items,
                 confirmText: options.confirmText || 'Confirm',
                 cancelText: options.cancelText || 'Cancel',
                 closeOnOverlay: options.closeOnOverlay !== false,

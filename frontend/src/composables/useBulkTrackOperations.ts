@@ -4,6 +4,7 @@ import { http } from '../http-instance';
 interface TrackItem {
   id: string;
   is_public: boolean;
+  name?: string | null;
 }
 
 interface UseBulkOperationsOptions {
@@ -13,7 +14,7 @@ interface UseBulkOperationsOptions {
   allVisibleSelected: Ref<boolean>;
   someSelected: Ref<boolean>;
   removeTracks: (ids: string[]) => void;
-  confirm: (options: { title: string; message: string; confirmText: string }) => Promise<boolean>;
+  confirm: (options: { title: string; message: string; items: string[]; confirmText: string }) => Promise<boolean>;
 }
 
 interface BulkOperationsState {
@@ -33,7 +34,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
 
   // Selection is scoped to the tracks the user can actually see: narrowing the
   // collection (search, deletions) must never leave bulk actions aiming at
-  // hidden tracks. See docs/audit/2026-10-04-design-mitigation-plan.md (F25).
+  // hidden tracks.
   if (options.visibleTracks) {
     watch(options.visibleTracks, (visible) => {
       if (selectedIds.value.length === 0) return;
@@ -97,13 +98,14 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
     bulkOperating.value = true;
     error.value = null;
     try {
-    const confirmed = await confirm({
-      title: 'Delete Tracks',
-      message: `Are you sure you want to delete ${operationIds.length} track(s)? This action cannot be undone.`,
-      confirmText: 'Delete',
-    });
-
-    if (!confirmed) return;
+      const selected = new Set(operationIds);
+      const confirmed = await confirm({
+        title: 'Delete Tracks',
+        message: `Delete ${operationIds.length} selected track${operationIds.length === 1 ? '' : 's'}? This action cannot be undone.`,
+        items: tracks.value.filter(track => selected.has(track.id)).map(track => track.name || 'Unnamed Track'),
+        confirmText: 'Delete',
+      });
+      if (!confirmed) return;
       const response = await http('/api/account/tracks/bulk', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },

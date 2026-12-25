@@ -119,6 +119,8 @@ test('account button has the same target size as map tools', async ({ page }, in
 
 test('callback announces loading and success before completing the existing redirect', async ({ page }, info) => {
     await page.addInitScript(() => sessionStorage.setItem('oauth_state', 'fixture-state'));
+    let refreshes = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/auth/refresh') refreshes++; });
     let complete!: () => void;
     const waiting = new Promise<void>((resolve) => {
         complete = resolve;
@@ -131,6 +133,8 @@ test('callback announces loading and success before completing the existing redi
     await expect(page.getByRole('status')).toContainText('Completing sign in');
     await page.screenshot({ path: info.outputPath('callback-loading.png'), animations: 'disabled' });
     complete();
+    await expect(page).toHaveURL('/auth/google/callback');
+    expect(refreshes).toBe(0);
     await expect(page.locator('.callback-success')).toContainText('Signed in successfully!');
     await page.screenshot({ path: info.outputPath('callback-success.png'), animations: 'disabled' });
     await expect(page).toHaveURL('/');
@@ -159,6 +163,8 @@ test('signed-out account offers sign in and announces a failed attempt', async (
 });
 
 test('collection loading and retry retain their roles and empty upload path', async ({ page }, info) => {
+    let refreshes = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/auth/refresh') refreshes++; });
     let complete!: () => void;
     const waiting = new Promise<void>((resolve) => {
         complete = resolve;
@@ -248,4 +254,111 @@ test('nickname and deletion use one backdrop and keep their actions reachable on
     await page.getByText('Delete Account', { exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Delete Account?' })).toBeVisible();
     expect(await backdrop()).toBe(shade);
+});
+
+test('settings discloses state and Escape returns focus from its first action', async ({ page }) => {
+    await page.goto('/account');
+    const settings = page.getByRole('button', { name: 'Settings', exact: true });
+    await settings.press('Enter');
+    const edit = page.getByRole('button', { name: 'Edit Nickname' });
+    await expect(edit).toBeVisible();
+    await expect(settings).toHaveAttribute('aria-expanded', 'true');
+    await expect(settings).toHaveAttribute('aria-controls', 'account-settings');
+    await edit.press('Escape');
+    await expect(edit).toBeHidden();
+    await expect(settings).toBeFocused();
+    await expect(settings).toHaveAttribute('aria-expanded', 'false');
+    await settings.press('Enter');
+    await settings.press('Escape');
+    await expect(edit).toBeHidden();
+});
+
+test('selection reveals a complete long name and zero metrics remain distinct from missing data', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.route('**/api/account/tracks*', r => r.fulfill({ json: { tracks: [
+        { ...tracks[0], length_km: 0, elevation_gain: 0 },
+        { ...tracks[1], length_km: null, elevation_gain: null },
+    ], total: 2 } }));
+    await page.goto('/account');
+    const item = page.locator('.track-card').first();
+    await item.getByRole('checkbox').check();
+    const name = item.locator('.track-name');
+    expect(await name.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(item).toContainText('0.0 km');
+    await expect(item).toContainText('0 m');
+    await expect(page.locator('.track-card').last()).not.toContainText(/N\/A|0\.0 km|0 m/);
+});
+
+test('deletion identifies exactly which long names are selected before confirmation', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/account');
+    await page.getByRole('checkbox', { name: 'Select ' + tracks[0].name, exact: true }).check();
+    await page.getByRole('button', { name: 'Delete (1)' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete Tracks' });
+    await expect(dialog.getByRole('listitem')).toHaveText([tracks[0].name]);
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.track-card')).toHaveCount(2);
+});
+
+test('linking guest tracks can be retried without replaying the Google code', async ({ page }) => {
+    await page.addInitScript(() => {
+        sessionStorage.setItem('oauth_state', 'fixture-state');
+        sessionStorage.setItem('auth_return_to', '/account');
+        sessionStorage.setItem('pending_migration_session_id', 'guest');
+    });
+    let exchanges = 0;
+    let attempts = 0;
+    await page.route('**/api/auth/google/callback', route => {
+        exchanges++;
+        return route.fulfill({ json: { access_token: token, user } });
+    });
+    await page.route('**/api/auth/migrate-session-tracks', route => {
+        attempts++;
+        return attempts === 1
+            ? route.fulfill({ status: 503 })
+            : route.fulfill({ json: { tracks_migrated: 2, pois_migrated: 1 } });
+    });
+    await page.goto('/auth/callback?code=fixture-code&state=fixture-state');
+    await page.getByRole('button', { name: 'Link tracks' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Could not link tracks');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByRole('status')).toContainText('Linked 2 tracks and 1 POI.');
+    await expect(page).toHaveURL('/account');
+    expect(exchanges).toBe(1);
+    expect(attempts).toBe(2);
+    expect(await page.evaluate(() => sessionStorage.getItem('pending_migration_session_id'))).toBeNull();
+});
+
+test('two tabs serialize refresh before the browser rotates a shared cookie', async ({ context, page }) => {
+    const second = await context.newPage();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const requests: string[] = [];
+    for (const [label, tab] of [['first', page], ['second', second]] as const) {
+        tab.on('request', request => {
+            if (request.url().endsWith('/api/auth/refresh')) requests.push(label);
+        });
+        await tab.route('**/api/feature-flags', route => route.fulfill({ json: { auth: true, editor: true } }));
+        await tab.route('**/api/auth/refresh', async route => {
+            await pending;
+            await route.fulfill({ status: 204 });
+        });
+    }
+    try {
+        await page.goto('/account');
+        await expect.poll(() => requests).toEqual(['first']);
+        await second.goto('/account');
+        await expect.poll(() => second.evaluate(async () => {
+            const locks = await navigator.locks.query();
+            return locks.pending?.some(lock => lock.name === 'trackly-session');
+        })).toBe(true);
+        expect(requests).toEqual(['first']);
+    } finally {
+        release();
+    }
+    await expect.poll(() => requests).toEqual(['first', 'second']);
+    await expect(second.getByRole('heading', { name: 'Sign in to view your tracks' })).toBeVisible();
+    await second.close();
 });

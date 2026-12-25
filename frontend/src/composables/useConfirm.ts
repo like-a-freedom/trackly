@@ -1,24 +1,6 @@
-import { useConfirmStore } from '../stores/confirm';
+import { useConfirmStore, type ConfirmDialog, type ConfirmOptions } from '../stores/confirm';
 import { storeToRefs } from 'pinia';
 import type { Ref } from 'vue';
-
-interface ConfirmDialog {
-    id: number;
-    title: string;
-    message: string;
-    confirmText: string;
-    cancelText: string;
-    closeOnOverlay: boolean;
-    resolve: (value: boolean) => void;
-}
-
-interface ConfirmOptions {
-    title?: string;
-    message: string;
-    confirmText?: string;
-    cancelText?: string;
-    closeOnOverlay?: boolean;
-}
 
 export function useConfirm() {
     const store = useConfirmStore();

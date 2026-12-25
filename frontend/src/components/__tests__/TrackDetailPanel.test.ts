@@ -1264,6 +1264,7 @@ describe('TrackDetailPanel', () => {
       await flushPromises();
 
       expect(consoleSpy).toHaveBeenCalledWith('Export failed:', expect.any(Error));
+      expect(wrapper.get('[role="alert"]').text()).toContain('Could not export GPX');
       expect(exportButton.attributes('disabled')).toBe(undefined);
 
       consoleSpy.mockRestore();
@@ -1395,7 +1396,7 @@ describe('TrackDetailPanel', () => {
 
       const chartToggleButtons = wrapper.findAll('button.chart-toggle');
       const bothButton = chartToggleButtons.find(btn =>
-        btn.text().includes('Both')
+        btn.text().includes('Combined')
       );
 
       await bothButton.trigger('click');
@@ -1482,11 +1483,11 @@ describe('TrackDetailPanel', () => {
 
       expect(buttonTexts).toContain('Elevation');
       expect(buttonTexts).toContain('Heart rate');
-      expect(buttonTexts).toContain('Both');
+      expect(buttonTexts).toContain('Combined');
       expect(buttonTexts).not.toContain('Temperature');
     });
 
-    it('should show Both button only when elevation and at least one other data type is available', () => {
+    it('should show Combined button only when elevation and at least one other data type is available', () => {
       const trackElevationAndTemp = {
         id: 1,
         name: 'Elevation and Temperature Track',
@@ -1504,11 +1505,11 @@ describe('TrackDetailPanel', () => {
 
       expect(buttonTexts).toContain('Elevation');
       expect(buttonTexts).toContain('Temperature');
-      expect(buttonTexts).toContain('Both');
+      expect(buttonTexts).toContain('Combined');
       expect(buttonTexts).not.toContain('Heart rate');
     });
 
-    it('should not show Both button when only one data type is available', () => {
+    it('should not show Combined button when only one data type is available', () => {
       const trackOnlyHR = {
         id: 1,
         name: 'HR Only Track',
@@ -1525,7 +1526,7 @@ describe('TrackDetailPanel', () => {
       const buttonTexts = chartToggleButtons.map(btn => btn.text());
 
       expect(buttonTexts).toContain('Heart rate');
-      expect(buttonTexts).not.toContain('Both');
+      expect(buttonTexts).not.toContain('Combined');
       expect(buttonTexts).not.toContain('Elevation');
       expect(buttonTexts).not.toContain('Temperature');
     });

@@ -76,6 +76,18 @@ describe('profile', () => {
     });
 
     describe('deleteAccount', () => {
+        it('serializes cookie removal with refresh in another tab', async () => {
+            const request = vi.fn((_name: string, send: () => Promise<Response>) => send());
+            vi.stubGlobal('navigator', { locks: { request } });
+            try {
+                global.fetch = vi.fn().mockResolvedValue({ ok: true });
+                await deleteAccount('valid-token');
+                expect(request).toHaveBeenCalledWith('trackly-session', expect.any(Function));
+            } finally {
+                vi.unstubAllGlobals();
+            }
+        });
+
         it('deletes account successfully', async () => {
             global.fetch = vi.fn().mockResolvedValue({
                 ok: true

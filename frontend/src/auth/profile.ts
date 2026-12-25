@@ -1,4 +1,5 @@
 import type { User } from '@/types';
+import { sessionRequest } from './session-request';
 
 const API_BASE = '';
 
@@ -53,7 +54,7 @@ export async function updateProfile(accessToken: string, updates: Partial<User>)
  * @param accessToken - Current access token
  */
 export async function deleteAccount(accessToken: string): Promise<void> {
-    const response = await fetch(`${API_BASE}/api/account`, {
+    const response = await sessionRequest(`${API_BASE}/api/account`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${accessToken}` },
         credentials: 'include'

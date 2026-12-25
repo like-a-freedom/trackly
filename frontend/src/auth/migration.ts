@@ -17,28 +17,21 @@ export async function migrateSessionTracks(accessToken: string, sessionId: strin
         return { tracks_migrated: 0, pois_migrated: 0 };
     }
 
-    try {
-        const response = await fetch(`${API_BASE}/api/auth/migrate-session-tracks`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${accessToken}`
-            },
-            body: JSON.stringify({ session_id: sessionId })
-        });
+    const response = await fetch(`${API_BASE}/api/auth/migrate-session-tracks`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ session_id: sessionId })
+    });
+    if (!response.ok) throw new Error('Could not link guest tracks');
 
-        if (!response.ok) {
-            console.error('Track migration failed');
-            return { tracks_migrated: 0, pois_migrated: 0 };
-        }
-
-        const data = await response.json();
-        return {
-            tracks_migrated: Number(data.tracks_migrated ?? data.migrated_count ?? 0),
-            pois_migrated: Number(data.pois_migrated ?? 0)
-        };
-    } catch (e) {
-        console.error('Track migration error:', e);
-        return { tracks_migrated: 0, pois_migrated: 0 };
+    const data = await response.json();
+    const tracks = data.tracks_migrated ?? data.migrated_count;
+    const pois = data.pois_migrated ?? 0;
+    if (!Number.isSafeInteger(tracks) || tracks < 0 || !Number.isSafeInteger(pois) || pois < 0) {
+        throw new Error('Invalid track linking response');
     }
+    return { tracks_migrated: tracks, pois_migrated: pois };
 }

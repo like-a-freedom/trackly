@@ -46,20 +46,18 @@ describe('migration', () => {
         expect(result.pois_migrated).toBe(0);
     });
 
-    it('returns zero counts on failed migration', async () => {
+    it('distinguishes a server error from zero linked tracks', async () => {
         global.fetch = vi.fn().mockResolvedValue({
             ok: false,
             status: 500
         });
 
-        const result = await migrateSessionTracks('token', 'session');
-        expect(result).toEqual({ tracks_migrated: 0, pois_migrated: 0 });
+        await expect(migrateSessionTracks('token', 'session')).rejects.toThrow();
     });
 
-    it('returns zero counts on network error', async () => {
+    it('distinguishes a network error from zero linked tracks', async () => {
         global.fetch = vi.fn().mockRejectedValue(new Error('Network error'));
 
-        const result = await migrateSessionTracks('token', 'session');
-        expect(result).toEqual({ tracks_migrated: 0, pois_migrated: 0 });
+        await expect(migrateSessionTracks('token', 'session')).rejects.toThrow();
     });
 });

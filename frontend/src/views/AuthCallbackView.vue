@@ -44,7 +44,7 @@
           </svg>
         </div>
         <h2>Sign in failed</h2>
-        <p class="error-message">
+        <p class="error-message text-balance">
           {{ error }}
         </p>
         <button
@@ -88,7 +88,8 @@
 
 <!-- eslint-disable vue/block-lang -->
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onMounted, onBeforeUnmount } from "vue";
+import { clearOAuthState } from "../auth/oauth-client";
 import { useRouter, useRoute } from "vue-router";
 import { useAuth } from "../composables/useAuth";
 import { useConfirm } from "../composables/useConfirm";
@@ -107,24 +108,19 @@ const error = ref<string | null>(null);
 const statusMessage = ref("Signed in successfully!");
 const secondaryMessage = ref("Redirecting...");
 
-async function handleSessionMigration() {
-  const pendingSessionId = sessionStorage.getItem(
-    "pending_migration_session_id"
-  );
+let active = true;
+let redirectTimer: ReturnType<typeof setTimeout> | undefined;
 
-  if (!pendingSessionId) {
-    return;
-  }
-
+async function handleSessionMigration(pendingSessionId: string) {
   const confirmed = await showConfirm({
     title: "Link your tracks?",
     message:
-      "We found tracks created before you signed in. Link them to your account so you can manage them from any device.",
+      "Link tracks saved as a guest in this browser to your account so you can manage them from any device?",
     confirmText: "Link tracks",
     cancelText: "Skip",
   });
 
-  sessionStorage.removeItem("pending_migration_session_id");
+  if (!active) return;
 
   if (!confirmed) {
     statusMessage.value = "Track linking skipped.";
@@ -132,7 +128,25 @@ async function handleSessionMigration() {
   }
 
   secondaryMessage.value = "Linking your tracks...";
-  const result = await migrateSessionTracks(pendingSessionId);
+  let result;
+  while (active) {
+    try {
+      result = await migrateSessionTracks(pendingSessionId);
+      break;
+    } catch {
+      if (!active) return;
+      const retry = await showConfirm({
+        title: "Could not link tracks",
+        message: "You’re signed in. Check your connection and try linking your guest tracks again.",
+        confirmText: "Retry",
+        cancelText: "Skip",
+      });
+      if (!retry) {
+        statusMessage.value = "Track linking skipped.";
+        return;
+      }
+    }
+  }
   const tracksMigrated = result?.tracks_migrated ?? 0;
   const poisMigrated = result?.pois_migrated ?? 0;
 
@@ -149,45 +163,54 @@ async function handleSessionMigration() {
 
 const retryMessage = "Please return to the map and sign in again.";
 
+function safeReturnPath(value: string | null): string {
+  if (!value?.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
+  const target = router.resolve(value);
+  return target.matched.length && !target.path.startsWith("/auth/") ? target.fullPath : "/";
+}
+
 async function processCallback() {
-  const code = route.query.code;
-  const state = route.query.state;
-  const errorParam = route.query.error;
-
-  // Check for OAuth error response
-  if (errorParam) {
-    error.value = errorParam === "access_denied"
-      ? "Sign in was cancelled. You can return to the map and try again."
-      : retryMessage;
-    isLoading.value = false;
-    return;
-  }
-
-  // Validate required params
-  if (typeof code !== "string" || !code || typeof state !== "string" || !state) {
-    error.value = retryMessage;
-    isLoading.value = false;
-    return;
-  }
-
+  const { code, state, error: providerError } = route.query;
   try {
-    await handleCallback(code, state);
-    isLoading.value = false;
+    if (location.search || location.hash) {
+      history.replaceState(history.state, "", location.pathname);
+    }
+    const savedState = sessionStorage.getItem("oauth_state");
+    const ownsFlow = !!savedState && savedState === state;
+    if (providerError !== undefined || typeof code !== "string" || !code || typeof state !== "string" || !state) {
+      if (ownsFlow || !savedState) clearOAuthState();
+      error.value = providerError === "access_denied"
+        ? "Sign in was cancelled. You can return to the map and try again."
+        : retryMessage;
+      return;
+    }
 
-    await handleSessionMigration();
-
-    // Brief pause to show success, then redirect
-    setTimeout(() => {
-      // Redirect to intended destination or home
-      const returnTo = sessionStorage.getItem("auth_return_to") || "/";
+    const returnTo = safeReturnPath(sessionStorage.getItem("auth_return_to"));
+    const pending = sessionStorage.getItem("pending_migration_session_id");
+    if (ownsFlow) {
       sessionStorage.removeItem("auth_return_to");
-      router.replace(returnTo);
-    }, 1000);
+      sessionStorage.removeItem("pending_migration_session_id");
+    }
+    const signedIn = await handleCallback(code, state);
+    if (!active) return;
+    if (!signedIn) {
+      error.value = retryMessage;
+      return;
+    }
+    isLoading.value = false;
+    if (ownsFlow && pending) await handleSessionMigration(pending);
+    if (active) redirectTimer = setTimeout(() => router.replace(returnTo), 1000);
   } catch {
     error.value = retryMessage;
+  } finally {
     isLoading.value = false;
   }
 }
+
+onBeforeUnmount(() => {
+  active = false;
+  clearTimeout(redirectTimer);
+});
 
 function goHome() {
   router.replace("/");

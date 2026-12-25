@@ -16,7 +16,7 @@
         @keydown="handleKeydown"
         @click.stop
       >
-        <div class="dialog-content">
+        <div class="dialog-content" :tabindex="items?.length ? 0 : undefined">
           <h3
             v-if="title"
             class="dialog-title"
@@ -26,6 +26,9 @@
           <p :id="messageId" class="dialog-message">
             {{ message }}
           </p>
+          <ul v-if="items?.length" class="mt-2 mb-0 ps-5 text-sm">
+            <li v-for="(item, index) in items" :key="index" class="mt-1">{{ item }}</li>
+          </ul>
         </div>
         <div class="dialog-actions">
           <button
@@ -53,6 +56,7 @@ import { useModalIsolation } from '../composables/useModalIsolation';
 interface Props {
   title?: string;
   message: string;
+  items?: string[];
   confirmText?: string;
   cancelText?: string;
   closeOnOverlay?: boolean;

@@ -1,4 +1,5 @@
 import { parseJwt } from './pkce';
+import { sessionRequest } from './session-request';
 import type { OAuthCallbackResult, User } from '@/types';
 
 const API_BASE = '';
@@ -12,10 +13,16 @@ const API_BASE = '';
 export async function startLogin({ onStateSet }: { onStateSet?: (state: string) => void } = {}): Promise<void> {
     const response = await fetch(`${API_BASE}/api/auth/google/login`, {credentials:'include'});
     if (!response.ok) throw new Error('Failed to get OAuth configuration');
-    const flow: {authorization_url:string;state:string} = await response.json();
-    sessionStorage.setItem('oauth_state',flow.state);
+    const flow: { authorization_url: string; state: string } = await response.json();
+    const target = new URL(flow.authorization_url);
+    if (target.origin !== 'https://accounts.google.com' || target.pathname !== '/o/oauth2/v2/auth' ||
+        target.username || target.password || !flow.state || target.searchParams.getAll('state').length !== 1 ||
+        target.searchParams.get('state') !== flow.state) {
+        throw new Error('Invalid Google authorization response');
+    }
+    sessionStorage.setItem('oauth_state', flow.state);
     onStateSet?.(flow.state);
-    window.location.href=flow.authorization_url;
+    window.location.href = target.href;
 }
 
 /**
@@ -27,11 +34,14 @@ export async function startLogin({ onStateSet }: { onStateSet?: (state: string) 
  */
 export async function handleCallback(code: string, state: string): Promise<OAuthCallbackResult> {
     const savedState = sessionStorage.getItem('oauth_state');
-    if (state !== savedState) {
+    if (!state || state !== savedState) {
         throw new Error('Invalid OAuth state - possible CSRF attack');
     }
 
-    const response = await fetch(`${API_BASE}/api/auth/google/callback`, {
+    // Consume this attempt before awaiting I/O. A late response must not erase a newer login.
+    sessionStorage.removeItem('oauth_state');
+    sessionStorage.removeItem('pkce_code_verifier');
+    const response = await sessionRequest(`${API_BASE}/api/auth/google/callback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -42,16 +52,12 @@ export async function handleCallback(code: string, state: string): Promise<OAuth
     });
 
     if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Failed to exchange authorization code');
+        throw new Error('Failed to exchange authorization code');
     }
-
     const data: { access_token: string; user?: User } = await response.json();
-
-    // Clean up sessionStorage
-    sessionStorage.removeItem('oauth_state');
-    sessionStorage.removeItem('pkce_code_verifier');
-
+    if (typeof data.access_token !== 'string' || !data.access_token.trim()) {
+        throw new Error('Invalid login response');
+    }
     const payload = parseJwt(data.access_token);
 
     return {
@@ -68,4 +74,5 @@ export function clearOAuthState(): void {
     sessionStorage.removeItem('oauth_state');
     sessionStorage.removeItem('pkce_code_verifier');
     sessionStorage.removeItem('pending_migration_session_id');
+    sessionStorage.removeItem('auth_return_to');
 }

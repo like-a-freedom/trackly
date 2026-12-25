@@ -1,6 +1,7 @@
 <script setup>
 import { hasMetric } from "../../domain/metricAvailability";
 import { computed,ref } from 'vue';
+import { ChevronDown } from 'lucide-vue-next';
 import {sensorValues,paceValues,profileAxis,cumulativeAscent} from '@/utils/profileAxis';
 import TrackActionButton from "../TrackActionButton.vue";
 import ElevationChart from '../ElevationChart.vue';
@@ -64,12 +65,25 @@ const hasAnyChartData = computed(() =>
     hasHeights.value || hasHeartRateData.value || hasTemperatureData.value || hasPaceData.value
 );
 
-const showModeControls = computed(() => hasHeartRateData.value || hasTemperatureData.value || hasPaceData.value || (hasSlopeData.value && hasHeights.value));
+const series = computed(() => [
+    { mode: 'elevation', label: 'Elevation', available: hasHeights.value },
+    { mode: 'pulse', label: 'Heart rate', available: hasHeartRateData.value },
+    { mode: 'temperature', label: 'Temperature', available: hasTemperatureData.value },
+    { mode: 'pace', label: 'Pace', available: hasPaceData.value },
+].filter(item => item.available));
+const modes = computed(() => {
+    const choices = series.value.map(({ mode, label }) => ({ mode, label }));
+    if (hasHeights.value && hasSlopeData.value) choices.push({ mode: 'elevation-with-slope', label: 'Elevation + Slope' });
+    if (hasHeights.value && series.value.length > 1) choices.push({ mode: 'both', label: 'Combined' });
+    return choices;
+});
+const combinedDescription = computed(() => new Intl.ListFormat('en-GB').format(
+    series.value.map(({ label }, index) => index ? label.toLowerCase() : label)
+));
+const showModeControls = computed(() => modes.value.length > 1 || !hasHeights.value);
 const hasElevationOrHeartRateData = computed(() => hasAnyChartData.value || hasElevationData.value);
 const activeMode = computed(() => {
-    if (hasHeights.value || !props.chartMode.startsWith('elevation')) return props.chartMode;
-    if (hasHeartRateData.value) return 'pulse';
-    return hasTemperatureData.value ? 'temperature' : 'pace';
+    return modes.value.some(item => item.mode === props.chartMode) ? props.chartMode : modes.value[0]?.mode;
 });
 
 const netElevation = computed(() => {
@@ -92,7 +106,7 @@ function handleChartModeChange(mode) {
     <!-- Elevation Stats with Chart -->
     <div v-if="hasElevationOrHeartRateData" class="stats-section">
         <div class="section-header">
-            <h3>{{ hasElevationData ? 'Elevation' : 'Recorded data' }}</h3>
+            <h3>{{ series.length > 1 ? 'Track profile' : (series[0]?.label || 'Elevation') }}</h3>
             <button v-if="hasAnyChartData" type="button" class="ui-control px-2 text-sm font-medium text-action"
                 :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? 'Hide profile' : 'Show profile' }}</button>
             <div class="header-actions">
@@ -120,59 +134,27 @@ function handleChartModeChange(mode) {
                 </button>
 
                 <div v-if="showModeControls && expanded" class="chart-toggles">
-                    <button
-                        v-if="hasHeights"
-                        class="chart-toggle"
-                        :class="{ active: activeMode === 'elevation' }"
-                        @click="handleChartModeChange('elevation')"
-                    >
-                        Elevation
-                    </button>
-                    <button
-                        v-if="hasHeartRateData"
-                        class="chart-toggle"
-                        :class="{ active: activeMode === 'pulse' }"
-                        @click="handleChartModeChange('pulse')"
-                    >
-                        Heart rate
-                    </button>
-                    <button
-                        v-if="hasTemperatureData"
-                        class="chart-toggle"
-                        :class="{ active: activeMode === 'temperature' }"
-                        @click="handleChartModeChange('temperature')"
-                    >
-                        Temperature
-                    </button>
-                    <button
-                        v-if="hasPaceData"
-                        class="chart-toggle"
-                        :class="{ active: activeMode === 'pace' }"
-                        @click="handleChartModeChange('pace')"
-                    >
-                        Pace
-                    </button>
-                    <button
-                        v-if="hasSlopeData && hasHeights"
-                        class="chart-toggle"
-                        :class="{ active: activeMode === 'elevation-with-slope' }"
-                        v-tooltip="'Elevation profile with slope gradient overlay'" :aria-label="'Elevation profile with slope gradient overlay'"
-                        data-testid="elevation-slope-toggle"
-                        @click="handleChartModeChange('elevation-with-slope')"
-                    >
-                        Elevation + Slope
-                    </button>
-                    <button
-                        v-if="(hasHeartRateData || hasTemperatureData || hasPaceData) && hasHeights"
-                        class="chart-toggle"
-                        :class="{ active: activeMode === 'both' }"
-                        @click="handleChartModeChange('both')"
-                    >
-                        Both
-                    </button>
+                    <label v-if="modes.length > 4" class="relative flex min-w-0 items-center gap-2 ps-2 text-sm text-muted">
+                        Profile
+                        <select class="ui-field h-11 min-w-0 w-auto appearance-none pe-8" :value="activeMode"
+                            @change="handleChartModeChange($event.target.value)">
+                            <option v-for="item in modes" :key="item.mode" :value="item.mode">{{ item.label }}</option>
+                        </select>
+                        <ChevronDown aria-hidden="true" class="pointer-events-none absolute end-2" :size="16" />
+                    </label>
+                    <template v-else>
+                        <button v-for="item in modes" :key="item.mode" type="button" class="chart-toggle"
+                            :class="{ active: activeMode === item.mode }" :aria-pressed="activeMode === item.mode"
+                            :data-testid="item.mode === 'elevation-with-slope' ? 'elevation-slope-toggle' : undefined"
+                            v-tooltip="item.mode === 'elevation-with-slope' ? 'Elevation profile with slope gradient overlay' : undefined"
+                            @click="handleChartModeChange(item.mode)">
+                            {{ item.label }}
+                        </button>
+                    </template>
                 </div>
             </div>
         </div>
+        <p v-if="expanded && activeMode === 'both'" role="status" class="my-1 text-sm text-muted">{{ combinedDescription }}</p>
 
         <!-- Elevation Chart -->
         <div v-if="hasAnyChartData" v-show="expanded" class="chart-section">

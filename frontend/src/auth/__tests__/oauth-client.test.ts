@@ -7,8 +7,6 @@ vi.mock('../pkce', () => ({
 }));
 
 describe('oauth-client', () => {
-    const originalLocation = window.location;
-
     beforeEach(() => {
         sessionStorage.clear();
 
@@ -16,14 +14,13 @@ describe('oauth-client', () => {
         global.fetch = vi.fn();
 
         // Mock window.location
-        delete (window as any).location;
-        (window as any).location = { href: '' };
+        vi.stubGlobal('location', { href: '' });
     });
 
     afterEach(() => {
         sessionStorage.clear();
         vi.restoreAllMocks();
-        (window as any).location = originalLocation;
+        vi.unstubAllGlobals();
     });
 
     describe('startLogin', () => {
@@ -31,7 +28,7 @@ describe('oauth-client', () => {
             (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
                 ok: true,
                 json: () => Promise.resolve({
-                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id',
+                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id&state=server-state',
                     state:'server-state',
                 }),
             });
@@ -46,7 +43,7 @@ describe('oauth-client', () => {
             (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
                 ok: true,
                 json: () => Promise.resolve({
-                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id',
+                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id&state=server-state',
                     state:'server-state',
                 }),
             });
@@ -61,7 +58,7 @@ describe('oauth-client', () => {
             (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
                 ok: true,
                 json: () => Promise.resolve({
-                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id',
+                    authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client-id&state=server-state',
                     state:'server-state',
                 }),
             });
@@ -71,6 +68,17 @@ describe('oauth-client', () => {
             expect(window.location.href).toContain('https://accounts.google.com/o/oauth2/v2/auth');
             expect(window.location.href).toContain('client_id=test-client-id');
             expect(global.fetch).toHaveBeenCalledWith('/api/auth/google/login',{credentials:'include'});
+        });
+
+        it.each([
+            'https://accounts.google.com.example.invalid/o/oauth2/v2/auth?state=s',
+            'https://accounts.google.com/o/oauth2/v2/auth?state=other',
+            'https://accounts.google.com/o/oauth2/v2/auth?state=s&state=other',
+        ])('rejects an invalid login target %s', async (authorization_url) => {
+            vi.mocked(fetch).mockResolvedValueOnce(Response.json({ authorization_url, state: 's' }));
+            await expect(startLogin()).rejects.toThrow();
+            expect(sessionStorage.getItem('oauth_state')).toBeNull();
+            expect(window.location.href).toBe('');
         });
 
         it('should throw error when OAuth config fetch fails', async () => {
@@ -131,7 +139,11 @@ describe('oauth-client', () => {
             });
 
             await expect(handleCallback('test-code', 'test-state'))
-                .rejects.toThrow('Invalid code');
+                .rejects.toThrow('Failed to exchange authorization code');
+            expect(sessionStorage.getItem('oauth_state')).toBeNull();
+            expect(sessionStorage.getItem('pkce_code_verifier')).toBeNull();
+            await expect(handleCallback('test-code', 'test-state')).rejects.toThrow('Invalid OAuth state');
+            expect(fetch).toHaveBeenCalledTimes(1);
         });
 
         it('should handle missing user in response', async () => {

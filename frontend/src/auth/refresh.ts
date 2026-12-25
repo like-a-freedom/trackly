@@ -1,4 +1,5 @@
 import { parseJwt } from './pkce';
+import { sessionRequest } from './session-request';
 
 const API_BASE = '';
 
@@ -18,7 +19,7 @@ interface RefreshResult {
  */
 export async function refreshToken(): Promise<RefreshResult | null> {
     try {
-        const response = await fetch(`${API_BASE}/api/auth/refresh`, {
+        const response = await sessionRequest(`${API_BASE}/api/auth/refresh`, {
             method: 'POST',
             credentials: 'include'
         });
@@ -52,7 +53,7 @@ export async function refreshToken(): Promise<RefreshResult | null> {
  */
 export async function logout(accessToken: string | null): Promise<void> {
     try {
-        const response = await fetch(`${API_BASE}/api/auth/logout`, {
+        const response = await sessionRequest(`${API_BASE}/api/auth/logout`, {
             method: 'POST',
             credentials: 'include',
             headers: accessToken

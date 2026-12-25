@@ -35,24 +35,24 @@
 </template>
 
 <script setup>
-import { onMounted } from "vue";
+import { onMounted, watch } from "vue";
+import { useRouter } from "vue-router";
 import ConfirmDialogProvider from "./components/ConfirmDialogProvider.vue";
 import { useAuth } from "./composables/useAuth";
 import { useFeatureFlagsStore } from "./stores/featureFlags";
 
 const featureFlags = useFeatureFlagsStore();
 const { initialize } = useAuth();
-const handleRetrySettings = async () => {
-  await featureFlags.fetchFlags();
-  if (featureFlags.isAuthEnabled) await initialize();
-};
+const router = useRouter();
+const handleRetrySettings = () => featureFlags.fetchFlags();
+onMounted(handleRetrySettings);
 
-onMounted(async () => {
-  await featureFlags.fetchFlags();
-  if (featureFlags.isAuthEnabled) {
+// A refresh also rotates the session cookie. Never race it against the code exchange.
+watch([router.currentRoute, () => featureFlags.isAuthEnabled], ([route, enabled]) => {
+  if (enabled && route.name && route.name !== "AuthCallback" && route.name !== "AuthGoogleCallback") {
     initialize();
   }
-});
+}, { immediate: true });
 
 // Generate component key that ignores URL query params to prevent unnecessary rerenders
 // This prevents map flicker when URL parameters like zoom, lat, lng change

@@ -59,6 +59,42 @@ describe('AuthCallbackView', () => {
         expect(wrapper.text()).toContain('Please return to the map and sign in again.');
     });
 
+    it('consumes canceled login data but preserves a different pending flow', async () => {
+        for (const state of ['earlier', 'current']) {
+            mocks.query = { error: 'access_denied', state };
+            sessionStorage.setItem('oauth_state', 'current');
+            sessionStorage.setItem('auth_return_to', '/account');
+            sessionStorage.setItem('pending_migration_session_id', 'guest');
+            const wrapper = mount(AuthCallbackView);
+            await flushPromises();
+            expect(sessionStorage.length).toBe(state === 'current' ? 0 : 3);
+            wrapper.unmount();
+        }
+    });
+
+    it('never reports a superseded login as successful', async () => {
+        mocks.query = { state: 's', code: 'c' };
+        mocks.handleCallback.mockResolvedValue(false);
+        const wrapper = mount(AuthCallbackView);
+        await flushPromises();
+        expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+        expect(wrapper.text()).not.toContain('Signed in successfully');
+        wrapper.unmount();
+    });
+
+    it('cancels the redirect if the callback has unmounted', async () => {
+        vi.useFakeTimers();
+        try {
+            mocks.query = { state: 's', code: 'c' };
+            mocks.handleCallback.mockResolvedValue(true);
+            const wrapper = mount(AuthCallbackView);
+            await flushPromises();
+            wrapper.unmount();
+            await vi.advanceTimersByTimeAsync(1500);
+            expect(mocks.replace).not.toHaveBeenCalled();
+        } finally { vi.useRealTimers(); }
+    });
+
     it('renders a safe fallback for a non-Error rejection', async () => {
         mocks.query = { code: 'code', state: 'state' };
         mocks.handleCallback.mockRejectedValue(null);

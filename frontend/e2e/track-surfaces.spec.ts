@@ -188,3 +188,80 @@ for (const viewport of [
         },
     );
 }
+
+test('failed GPX export explains how to retry and clears on a successful download', async ({ page, baseURL }) => {
+    await installFixture(page, baseURL!, false);
+    await page.route('**/api/tracks/*/export', r => r.fulfill({ status: 500, body: 'private error' }));
+    await page.goto('/track/' + id);
+    await page.getByRole('button', { name: 'More track actions' }).click();
+    const download = page.getByRole('button', { name: 'Export GPX' });
+    await download.click();
+    const alert = page.getByRole('alert').filter({ hasText: 'Could not export GPX' });
+    await expect(alert).toBeInViewport();
+    await expect(alert).not.toContainText('private error');
+    await page.route('**/api/tracks/*/export', r => r.fulfill({ body: '<gpx/>', contentType: 'application/gpx+xml' }));
+    const saved = page.waitForEvent('download');
+    await download.click();
+    expect((await saved).suggestedFilename()).toMatch(/\.gpx$/);
+    await expect(alert).toHaveCount(0);
+});
+
+test('share reports the actual clipboard result, including denied fallback', async ({ page, baseURL }) => {
+    await installFixture(page, baseURL!, true);
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', { value: undefined });
+        document.execCommand = () => false;
+    });
+    await page.goto('/track/' + id);
+    const share = page.getByRole('button', { name: 'Share track' });
+    await share.click();
+    await expect(page.getByRole('alert')).toContainText('Copy the link from the address bar');
+    await expect(page.locator('body > textarea')).toHaveCount(0);
+    await page.evaluate(() => { document.execCommand = () => true; });
+    await share.click();
+    await expect(share).toContainText('Copied');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('multi-sensor profile names the available series without a wall of buttons', async ({ page, baseURL }, info) => {
+    await installFixture(page, baseURL!, false);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.route(url => url.pathname === '/api/tracks/' + id, r => r.fulfill({ json: {
+        ...track, hr_data: [120,140,130], temp_data: [16,18,17], pace_data: [360,320,350],
+        slope_segments: [{ distance_m: 0, length_m: 2500, slope_percent: 3 }],
+    } }));
+    await page.goto('/track/' + id);
+    const profile = page.getByRole('combobox', { name: 'Profile' });
+    await expect(profile).toBeVisible();
+    await profile.selectOption('both');
+    await expect(profile).toHaveValue('both');
+    await expect(page.getByText('Elevation, heart rate, temperature and pace', { exact: true })).toBeVisible();
+    await profile.selectOption('temperature');
+    await expect(profile).toHaveValue('temperature');
+    await expect(page.getByRole('heading', { name: 'Track profile', exact: true })).toBeVisible();
+    await revealTarget(profile);
+    await page.screenshot({path:info.outputPath('sensors.png')});
+    await expect(page.locator('.track-detail-flyout').getByRole('button',{name:'Both'})).toHaveCount(0);
+});
+
+test('guests can read the entire title on touch and toggle it with the keyboard', async ({ page, baseURL }, info) => {
+    await installFixture(page, baseURL!, false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const name = longName + ' returning clockwise via the lake and the south ridge';
+    await page.route(url => url.pathname === '/api/tracks/' + id, r => r.fulfill({ json: { ...track, name } }));
+    await page.goto('/track/' + id);
+    const heading = page.getByRole('heading', { name, exact: true });
+    const toggle = heading.getByRole('button');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await revealTarget(toggle);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const text = heading.locator('.track-title-text');
+    expect(await text.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    await page.screenshot({path: info.outputPath('full-route-title.png')});
+    await toggle.press('Enter');
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await page.setViewportSize({ width: 1750, height: 800 });
+    await expect(heading.getByRole('button')).toHaveCount(0);
+});

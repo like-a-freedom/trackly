@@ -6,6 +6,7 @@
       :ref="el => setDialogRef(dialog.id, el)"
       :title="dialog.title"
       :message="dialog.message"
+      :items="dialog.items"
       :confirm-text="dialog.confirmText"
       :cancel-text="dialog.cancelText"
       :close-on-overlay="dialog.closeOnOverlay"

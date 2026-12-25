@@ -51,11 +51,14 @@
         <span class="header-user-name">{{ user?.name || "User" }}</span>
       </div>
 
-      <div v-if="user" class="header-actions">
+      <div v-if="user" class="header-actions" @keydown.esc.stop.prevent="handleCloseSettings"
+        @focusout="handleSettingsFocusOut">
         <button
           :ref="el => { settingsMenu.buttonRef.value = el }"
           class="settings-btn ui-secondary"
-          v-tooltip="'Settings'" :aria-label="'Settings'"
+          v-tooltip="settingsMenu.showMenu.value ? undefined : 'Settings'" aria-label="Settings"
+          :aria-expanded="settingsMenu.showMenu.value"
+          :aria-controls="settingsMenu.showMenu.value ? 'account-settings' : undefined"
           :disabled="!!accountActionPending"
           @click="settingsMenu.toggle"
         >
@@ -66,6 +69,7 @@
         <div
           v-if="settingsMenu.showMenu.value"
           :ref="el => { settingsMenu.menuRef.value = el }"
+          id="account-settings"
           class="settings-menu ui-surface ui-reveal"
         >
           <button
@@ -110,7 +114,7 @@
           </button>
           <div class="menu-separator" />
           <button
-            class="menu-item"
+            class="menu-item ui-control"
             @click="handleLogout"
           >
             <svg
@@ -239,7 +243,7 @@
 
     <section v-else-if="!user" class="mx-auto flex max-w-md flex-col items-center gap-4 px-6 py-12 text-center">
       <h2 class="text-xl font-semibold">Sign in to view your tracks</h2>
-      <p>Access your saved collection and account settings.</p>
+      <p class="text-balance">Access your saved collection and account settings.</p>
       <LoginButton show-label />
     </section>
 
@@ -426,11 +430,11 @@
                 >
               </label>
               <a class="track-info min-w-0 text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-action" :href="`/track/${track.id}`">
-                <h4 class="track-name">
+                <h4 class="track-name" :title="track.name || undefined">
                   {{ track.name || "Unnamed Track" }}
                 </h4>
                 <div class="track-meta">
-                  <span class="track-stat">
+                  <span v-if="hasMetric(track.length_km)" class="track-stat">
                     <svg
                       width="14"
                       height="14"
@@ -444,7 +448,7 @@
                     {{ formatDistance(track.length_km) }}
                   </span>
                   <span
-                    v-if="track.elevation_gain"
+                    v-if="hasMetric(track.elevation_gain)"
                     class="track-stat"
                   >
                     <svg
@@ -552,6 +556,7 @@
 import { ref, computed, onMounted } from "vue";
 import { Settings } from "lucide-vue-next";
 import { useRouter } from "vue-router";
+import { hasMetric } from "../domain/metricAvailability";
 import LoginButton from "../components/LoginButton.vue";
 import { useAuthStore } from "../stores/auth";
 import { useAuth } from "../composables/useAuth";
@@ -574,6 +579,14 @@ const { confirm } = useConfirm();
 
 // Composables
 const settingsMenu = useSettingsMenu();
+function handleCloseSettings() {
+  if (!settingsMenu.showMenu.value) return;
+  settingsMenu.close();
+  settingsMenu.buttonRef.value?.focus();
+}
+function handleSettingsFocusOut(event) {
+  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) settingsMenu.close();
+}
 const trackList = useTrackList({ limit: 20 });
 const search = useTrackSearch(trackList.tracks);
 const remainingTracks = computed(() => Math.max(0, (trackList.total?.value ?? trackList.tracks.value.length) - trackList.tracks.value.length));
@@ -621,7 +634,6 @@ const bulkOps = useBulkTrackOperations({
 
 // Utility functions
 function formatDistance(km) {
-  if (!km || isNaN(km)) return "N/A";
   return `${km.toFixed(1)} km`;
 }
 
@@ -1259,6 +1271,14 @@ onMounted(async () => {
   white-space: nowrap;
   overflow: clip;
   text-overflow: ellipsis;
+}
+
+.track-card.selected .track-name, .track-info:focus-visible .track-name {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  -webkit-line-clamp: unset;
 }
 
 .track-meta {

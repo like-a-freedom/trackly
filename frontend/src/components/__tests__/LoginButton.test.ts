@@ -67,12 +67,10 @@ describe('LoginButton.vue', () => {
             expect(button.html()).toContain('#4285F4'); // Google blue
         });
 
-        it('should be icon-only button (no text)', () => {
+        it('names the sign-in action on the map', () => {
             const wrapper = mount(LoginButton);
 
-            // Button should not contain text - just icon
-            const button = wrapper.find('.login-button');
-            expect(button.text()).toBe('');
+            expect(wrapper.get('.login-button').text()).toBe('Sign in');
         });
 
         it('should call login function when clicked', async () => {
