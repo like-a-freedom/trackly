@@ -9,8 +9,23 @@ pub fn generate_gpx(track: &TrackDetail) -> String {
         .unwrap_or(Utc::now())
         .format("%Y-%m-%dT%H:%M:%SZ");
 
-    let coordinates = extract_coordinates(&track.geom_geojson);
-    let track_points = generate_track_points(&coordinates, track);
+    let segments = extract_segments_from_geojson(&track.geom_geojson).unwrap_or_default();
+    let point_count = segments.iter().map(Vec::len).sum();
+    let mut point_index = 0;
+    let mut track_segments = String::new();
+    for segment in segments {
+        track_segments.push_str("    <trkseg>\n");
+        for (lat, lon) in segment {
+            let elevation = get_elevation_xml(track, point_index, point_count);
+            let sensors = get_sensor_xml(track, point_index, point_count);
+            let time = get_time_xml(track, point_index, point_count);
+            track_segments.push_str(&format!(
+                "      <trkpt lat=\"{lat:.7}\" lon=\"{lon:.7}\">{elevation}{time}{sensors}</trkpt>\n"
+            ));
+            point_index += 1;
+        }
+        track_segments.push_str("    </trkseg>\n");
+    }
 
     let track_name = xml_escape(&track.name);
     let track_description = track
@@ -34,8 +49,7 @@ pub fn generate_gpx(track: &TrackDetail) -> String {
   <trk>
     <name>{track_name}</name>
     <desc>{track_description}</desc>
-    <trkseg>
-{track_points}    </trkseg>
+{track_segments}
   </trk>
 </gpx>"#
     )
@@ -57,60 +71,80 @@ pub fn sanitize_filename(name: &str) -> String {
         .replace(' ', "_")
 }
 
-fn extract_coordinates(geom_geojson: &serde_json::Value) -> Vec<(f64, f64)> {
-    match extract_segments_from_geojson(geom_geojson) {
-        Ok(segments) => segments.into_iter().flatten().collect(),
-        Err(_) => Vec::new(),
+/// Read a sensor value only when the complete series aligns with geometry vertices.
+/// Nulls retain their original indices; sparse/distance-only series are not resampled.
+pub(crate) fn aligned_numeric_sample(
+    series: Option<&serde_json::Value>,
+    index: usize,
+    point_count: usize,
+    keys: &[&str],
+) -> Option<f64> {
+    let samples = series?.as_array()?;
+    if samples.len() != point_count {
+        return None;
     }
+    let sample = samples.get(index)?;
+    let value = if let Some(pair) = sample.as_array() {
+        pair.get(1)?.as_f64()?
+    } else if sample.is_object() {
+        keys.iter()
+            .find_map(|key| sample.get(key).and_then(serde_json::Value::as_f64))?
+    } else {
+        sample.as_f64()?
+    };
+    value.is_finite().then_some(value)
 }
 
-fn generate_track_points(coordinates: &[(f64, f64)], track: &TrackDetail) -> String {
-    let mut track_points = String::new();
-    for (i, (lat, lon)) in coordinates.iter().enumerate() {
-        let elevation = get_elevation_xml(track, i);
-        let hr_data = get_hr_xml(track, i);
-        let time_data = get_time_xml(track, i);
-
-        track_points.push_str(&format!(
-            "      <trkpt lat=\"{lat:.7}\" lon=\"{lon:.7}\">{elevation}{time_data}{hr_data}</trkpt>\n"
-        ));
-    }
-    track_points
+fn get_elevation_xml(track: &TrackDetail, index: usize, count: usize) -> String {
+    aligned_numeric_sample(
+        track.elevation_profile.as_ref(),
+        index,
+        count,
+        &["ele", "elevation"],
+    )
+    .map(|value| format!("<ele>{value:.1}</ele>"))
+    .unwrap_or_default()
 }
 
-fn get_elevation_xml(track: &TrackDetail, index: usize) -> String {
-    if let Some(elevation_profile) = &track.elevation_profile
-        && let Some(elevation_array) = elevation_profile.as_array()
-        && index < elevation_array.len()
-        && let Some(ele_val) = elevation_array[index].as_f64()
+fn get_sensor_xml(track: &TrackDetail, index: usize, count: usize) -> String {
+    let mut sensors = String::new();
+    if let Some(hr) = aligned_numeric_sample(track.hr_data.as_ref(), index, count, &["hr", "pulse"])
+        .filter(|value| *value > 0.0 && *value <= u8::MAX as f64 && value.fract() == 0.0)
     {
-        return format!("<ele>{ele_val:.1}</ele>");
+        sensors.push_str(&format!("<gpxtpx:hr>{hr:.0}</gpxtpx:hr>"));
     }
-    String::new()
+    if let Some(temp) = aligned_numeric_sample(
+        track.temp_data.as_ref(),
+        index,
+        count,
+        &["temp", "temperature"],
+    ) {
+        sensors.push_str(&format!("<gpxtpx:atemp>{temp}</gpxtpx:atemp>"));
+    }
+    if sensors.is_empty() {
+        return sensors;
+    }
+    format!(
+        "<extensions><gpxtpx:TrackPointExtension>{sensors}</gpxtpx:TrackPointExtension></extensions>"
+    )
 }
 
-fn get_hr_xml(track: &TrackDetail, index: usize) -> String {
-    if let Some(hr_data) = &track.hr_data
-        && let Some(hr_array) = hr_data.as_array()
-        && index < hr_array.len()
-        && let Some(hr_val) = hr_array[index].as_i64()
-    {
-        return format!(
-            "<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>{hr_val}</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>"
-        );
+fn get_time_xml(track: &TrackDetail, index: usize, count: usize) -> String {
+    let Some(times) = track
+        .time_data
+        .as_ref()
+        .and_then(serde_json::Value::as_array)
+    else {
+        return String::new();
+    };
+    if times.len() != count {
+        return String::new();
     }
-    String::new()
-}
-
-fn get_time_xml(track: &TrackDetail, index: usize) -> String {
-    if let Some(time_data) = &track.time_data
-        && let Some(time_array) = time_data.as_array()
-        && index < time_array.len()
-        && let Some(time_str) = time_array[index].as_str()
-    {
-        return format!("<time>{}</time>", xml_escape(time_str));
-    }
-    String::new()
+    times
+        .get(index)
+        .and_then(serde_json::Value::as_str)
+        .map(|time| format!("<time>{}</time>", xml_escape(time)))
+        .unwrap_or_default()
 }
 
 fn xml_escape(input: &str) -> String {
@@ -143,9 +177,8 @@ mod tests {
         assert_eq!(xml_escape("Track \"quoted\""), "Track &quot;quoted&quot;");
     }
 
-    #[test]
-    fn test_generate_gpx_from_track() {
-        let track = TrackDetail {
+    fn make_test_track() -> TrackDetail {
+        TrackDetail {
             id: Uuid::new_v4(),
             name: "Test Track".to_string(),
             description: Some("Test Description".to_string()),
@@ -194,8 +227,12 @@ mod tests {
             is_owner: false,
             speed_data: None,
             pace_data: None,
-        };
+        }
+    }
 
+    #[test]
+    fn test_generate_gpx_from_track() {
+        let track = make_test_track();
         let gpx = generate_gpx(&track);
         assert!(gpx.contains("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
         assert!(gpx.contains("<name>Test Track</name>"));
@@ -203,5 +240,75 @@ mod tests {
         assert!(gpx.contains("lat=\"55.7558000\" lon=\"37.6176000\""));
         assert!(gpx.contains("<ele>200.0</ele>"));
         assert!(gpx.contains("<gpxtpx:hr>120</gpxtpx:hr>"));
+    }
+    #[test]
+    fn export_preserves_segment_boundaries_and_sensor_indices() {
+        let mut track = make_test_track();
+        track.geom_geojson = json!({"type":"MultiLineString","coordinates":[
+            [[37.0,55.0],[37.01,55.01]],[[38.0,56.0],[38.01,56.01]]
+        ]});
+        track.elevation_profile = Some(json!([100.0,null,{"elevation":250.0},[2.0,300.0]]));
+        track.hr_data = Some(json!([null,{"hr":121},[2.0,133],{"pulse":144}]));
+        track.time_data = Some(json!([
+            "2026-12-25T10:00:00Z",
+            null,
+            "2026-12-25T10:02:00Z",
+            null
+        ]));
+        let gpx = generate_gpx(&track);
+        assert_eq!(gpx.matches("<trkseg>").count(), 2);
+        let points: Vec<_> = gpx
+            .split("<trkpt ")
+            .skip(1)
+            .map(|p| p.split("</trkpt>").next().unwrap())
+            .collect();
+        assert_eq!(points.len(), 4);
+        assert!(points[0].contains("<ele>100.0</ele>"));
+        assert!(!points[1].contains("<ele>"));
+        assert!(points[2].contains("<ele>250.0</ele>"));
+        assert!(points[3].contains("<ele>300.0</ele>"));
+        assert!(points[1].contains("<gpxtpx:hr>121</gpxtpx:hr>"));
+        assert!(points[2].contains("<gpxtpx:hr>133</gpxtpx:hr>"));
+        assert!(points[3].contains("<gpxtpx:hr>144</gpxtpx:hr>"));
+        assert!(points[2].contains("<time>2026-12-25T10:02:00Z</time>"));
+    }
+
+    #[test]
+    fn export_does_not_assign_sparse_measurements_to_vertices() {
+        let mut track = make_test_track();
+        track.elevation_profile = Some(json!([{"distance":0.05,"elevation":900.0}]));
+        track.hr_data = Some(json!([180]));
+        track.time_data = Some(json!(["2026-12-25T10:00:00Z"]));
+        let gpx = generate_gpx(&track);
+        assert!(!gpx.contains("<ele>"));
+        assert!(!gpx.contains("<gpxtpx:hr>"));
+        assert_eq!(gpx.matches("<time>").count(), 1); // Metadata only.
+    }
+    #[test]
+    fn export_roundtrips_nullable_recorded_samples() {
+        let mut track = make_test_track();
+        track.hr_data = Some(json!([null,{"hr":125}]));
+        track.temp_data = Some(json!([{"temperature":-5.0},null]));
+        track.time_data = Some(json!(["2026-12-25T10:00:00Z", "2026-12-25T10:01:00Z"]));
+        let gpx = generate_gpx(&track);
+        let parsed = crate::track_utils::parse_gpx(gpx.as_bytes()).unwrap();
+        assert_eq!(parsed.hr_data, Some(vec![None, Some(125)]));
+        assert_eq!(parsed.temp_data, Some(vec![Some(-5.0), None]));
+        assert_eq!(
+            parsed.elevation_profile,
+            Some(vec![Some(200.0), Some(210.0)])
+        );
+        assert_eq!(parsed.time_data.as_ref().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn export_omits_invalid_pulse_without_losing_valid_zero_altitude() {
+        let mut track = make_test_track();
+        track.hr_data = Some(json!([0, 256]));
+        track.elevation_profile = Some(json!([0, -10]));
+        let gpx = generate_gpx(&track);
+        assert!(!gpx.contains("<gpxtpx:hr>"));
+        assert!(gpx.contains("<ele>0.0</ele>"));
+        assert!(gpx.contains("<ele>-10.0</ele>"));
     }
 }

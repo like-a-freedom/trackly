@@ -3,12 +3,14 @@
 //! Generates KML (Keyhole Markup Language) from track data for use with
 //! Google Earth and other geospatial applications.
 
+use super::gpx_export::aligned_numeric_sample;
 use crate::models::TrackDetail;
 use crate::track_utils::extract_segments_from_geojson;
 
 /// Generate KML content from track data.
 pub fn generate_kml(track: &TrackDetail) -> String {
-    let coordinates = extract_coordinates(&track.geom_geojson);
+    let segments = extract_segments_from_geojson(&track.geom_geojson).unwrap_or_default();
+    let point_count = segments.iter().map(Vec::len).sum();
     let track_name = xml_escape(&track.name);
     let track_description = track
         .description
@@ -16,11 +18,44 @@ pub fn generate_kml(track: &TrackDetail) -> String {
         .map(|d| xml_escape(d))
         .unwrap_or_default();
 
-    let coordinates_str = coordinates
-        .iter()
-        .map(|(lat, lon)| format!("{lon},{lat},0"))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut geometry = String::new();
+    if segments.len() > 1 {
+        geometry.push_str("<MultiGeometry>\n");
+    }
+    let mut point_index = 0;
+    for segment in &segments {
+        let mut coordinates = Vec::with_capacity(segment.len());
+        let mut all_elevations = true;
+        for &(lat, lon) in segment {
+            let elevation = aligned_numeric_sample(
+                track.elevation_profile.as_ref(),
+                point_index,
+                point_count,
+                &["ele", "elevation"],
+            );
+            coordinates.push(match elevation {
+                Some(height) => format!("{lon},{lat},{height}"),
+                None => {
+                    all_elevations = false;
+                    format!("{lon},{lat}")
+                }
+            });
+            point_index += 1;
+        }
+        // KML defaults to ground clamping. Only use absolute heights for a complete segment.
+        let altitude_mode = if all_elevations {
+            "<altitudeMode>absolute</altitudeMode>"
+        } else {
+            ""
+        };
+        geometry.push_str(&format!(
+            "<LineString>{altitude_mode}<coordinates>{}</coordinates></LineString>\n",
+            coordinates.join(" ")
+        ));
+    }
+    if segments.len() > 1 {
+        geometry.push_str("</MultiGeometry>");
+    }
 
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -31,20 +66,11 @@ pub fn generate_kml(track: &TrackDetail) -> String {
     <Placemark>
       <name>{track_name}</name>
       <description>{track_description}</description>
-      <LineString>
-        <coordinates>{coordinates_str}</coordinates>
-      </LineString>
+      {geometry}
     </Placemark>
   </Document>
 </kml>"#
     )
-}
-
-fn extract_coordinates(geom_geojson: &serde_json::Value) -> Vec<(f64, f64)> {
-    match extract_segments_from_geojson(geom_geojson) {
-        Ok(segments) => segments.into_iter().flatten().collect(),
-        Err(_) => Vec::new(),
-    }
 }
 
 fn xml_escape(input: &str) -> String {
@@ -124,7 +150,7 @@ mod tests {
         assert!(kml.contains("Test Track"));
         assert!(kml.contains("kml"));
         assert!(kml.contains("LineString"));
-        assert!(kml.contains("37.61,55.75,0"));
+        assert!(kml.contains("37.61,55.75"));
     }
 
     #[test]
@@ -142,5 +168,52 @@ mod tests {
         assert!(kml.contains("&lt;script&gt;"));
         assert!(kml.contains("&amp;"));
         assert!(kml.contains("&quot;"));
+    }
+    #[test]
+    fn export_preserves_segments_and_only_known_elevations() {
+        let mut track = make_test_track(
+            "Two segments",
+            serde_json::json!({"type":"MultiLineString","coordinates":[
+                [[37.0,55.0],[37.01,55.01]],[[38.0,56.0],[38.01,56.01]]
+            ]}),
+        );
+        track.elevation_profile = Some(serde_json::json!([100.0,null,{"ele":250.0},[2.0,300.0]]));
+        let kml = generate_kml(&track);
+        assert_eq!(kml.matches("<LineString>").count(), 2);
+        assert!(kml.contains("<MultiGeometry>"));
+        let coords: Vec<_> = kml
+            .split("<coordinates>")
+            .skip(1)
+            .map(|p| p.split("</coordinates>").next().unwrap())
+            .collect();
+        assert_eq!(
+            coords,
+            vec!["37,55,100 37.01,55.01", "38,56,250 38.01,56.01,300"]
+        );
+    }
+
+    #[test]
+    fn export_omits_unaligned_elevation_and_uses_ground_geometry() {
+        let mut track = make_test_track(
+            "Sparse",
+            serde_json::json!({"type":"LineString","coordinates":[[37.0,55.0],[37.01,55.01]]}),
+        );
+        track.elevation_profile = Some(serde_json::json!([999.0]));
+        let kml = generate_kml(&track);
+        assert!(kml.contains("<coordinates>37,55 37.01,55.01</coordinates>"));
+        assert!(!kml.contains("999"));
+    }
+    #[test]
+    fn export_uses_absolute_altitude_only_for_complete_segments() {
+        let mut track = make_test_track(
+            "Height",
+            serde_json::json!({"type":"LineString","coordinates":[[37.0,55.0],[37.01,55.01]]}),
+        );
+        track.elevation_profile = Some(serde_json::json!([0.0, -10.0]));
+        let kml = generate_kml(&track);
+        assert!(kml.contains("<altitudeMode>absolute</altitudeMode>"));
+        assert!(kml.contains("<coordinates>37,55,0 37.01,55.01,-10</coordinates>"));
+        let parsed: kml::Kml<f64> = kml.parse().unwrap();
+        assert!(matches!(parsed, kml::Kml::KmlDocument(_)));
     }
 }
