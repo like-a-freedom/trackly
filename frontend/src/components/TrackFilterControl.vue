@@ -7,7 +7,7 @@
          but hidden from assistive tech. -->
     <button
       v-show="!isOpen"
-      class="filter-button-compact map-disclosure-button"
+      class="filter-button-compact map-disclosure-button map-tool"
       type="button"
       v-tooltip="'Show filters'" :aria-label="'Show filters'"
       :aria-expanded="isOpen"
@@ -31,15 +31,16 @@
       <div
         v-if="isOpen"
         id="track-filter-panel"
-        class="track-filter-control map-disclosure-panel ui-reveal"
+        class="track-filter-control map-disclosure-panel ui-reveal ui-surface"
         role="group"
         aria-label="Track filters"
       >
-        <div class="panel-header">
+        <div class="panel-header map-panel-header">
           <span class="panel-title">Filters</span>
-          <div class="header-controls">
+          <div class="header-controls flex gap-1">
             <button
-              class="filter-options-btn"
+              class="filter-options-btn ui-control"
+              :aria-expanded="showFilterOptions"
               type="button"
               v-tooltip="'Filter options'"
               aria-label="Toggle filter options"
@@ -57,7 +58,7 @@
               </svg>
             </button>
             <button
-              class="collapse-btn map-disclosure-close"
+              class="collapse-btn map-disclosure-close ui-control"
               type="button"
               v-tooltip="'Collapse'"
               aria-label="Collapse filters"
@@ -210,7 +211,7 @@
               class="filter-section"
             >
               <div class="filter-range-heading">
-                <span id="filter-length-label">Track length (km)</span>
+                <span id="filter-length-label">Track length<span class="sr-only"> (km)</span></span>
                 <output class="filter-range-value">{{ formatRange(lengthRange, 2, 'km') }}</output>
               </div>
               <Slider
@@ -231,7 +232,7 @@
               class="filter-section"
             >
               <div class="filter-range-heading">
-                <span id="filter-elevation-label">Elevation gain (m)</span>
+                <span id="filter-elevation-label">Elevation gain<span class="sr-only"> (m)</span></span>
                 <output class="filter-range-value">{{ formatRange(elevationGainRange, 0, 'm') }}</output>
               </div>
               <Slider
@@ -252,7 +253,7 @@
               class="filter-section"
             >
               <div class="filter-range-heading">
-                <span id="filter-slope-label">Slope (%)</span>
+                <span id="filter-slope-label">Slope<span class="sr-only"> (%)</span></span>
                 <output class="filter-range-value">{{ formatRange(slopeRange, 1, '%') }}</output>
               </div>
               <Slider
@@ -269,7 +270,7 @@
               />
             </div>
             <div class="filter-actions">
-              <button @click="resetFilters">
+              <button class="ui-secondary" type="button" @click="resetFilters">
                 Reset
               </button>
             </div>
@@ -869,150 +870,26 @@ onUnmounted(() => {
 
 .track-filter-wrapper {
   position: fixed;
-  inset-block-start: calc(16px + env(safe-area-inset-top, 0px));
-  inset-inline-end: calc(16px + env(safe-area-inset-right, 0px));
-  z-index: 1300; /* Higher than SearchButton's 1200 */
+  inset-block-start: var(--map-top);
+  inset-inline-end: var(--map-right);
+  z-index: 1300;
+  pointer-events: none;
 }
-
-/* The collapsed toggle is a real button now, so it needs the same reset a
-   native control gets — no inherited background, border, or padding. */
-.filter-button-compact {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border-radius: var(--control-radius);
-  background: var(--control-bg);
-  backdrop-filter: blur(10px);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  user-select: none;
-  box-shadow: var(--control-shadow);
-  color: var(--control-icon);
-  border: 1px solid var(--control-border);
-  /* Force layer creation for better rendering */
-  transform: translateZ(0);
-  will-change: transform;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .filter-button-compact:hover {
-    background: var(--control-bg-solid);
-    color: var(--control-icon-hover);
-    box-shadow: var(--control-shadow-hover);
-    transform: translateY(-1px);
-  }
-}
-
-.filter-button-compact:active {
-  transform: translateY(0);
-}
-
-.filter-icon {
-  width: 20px;
-  height: 20px;
-}
+.track-filter-wrapper > * { pointer-events: auto; }
 
 .track-filter-control {
-  position: relative !important;
-  background: var(--color-surface);
-  border-radius: 8px;
-  box-shadow: 0 2px 8px oklch(0% 0 none / 0.12) !important;
-  padding: 16px !important;
-  z-index: 1300; /* Same as wrapper */
-  min-width: 210px;
-  max-width: 320px;
-  inline-size: min(320px, calc(100dvw - 32px)) !important;
-  width: min(320px, calc(100dvw - 32px)) !important;
-  overflow: clip;
-  box-sizing: border-box !important;
-  margin-block-start: 8px; /* space from button */
+  inline-size: min(320px, var(--map-panel-width));
+  margin-block-start: var(--map-step);
 }
 
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: -8px -8px 8px -8px; /* pull to edges visually */
-  padding: 8px;
-  border-block-end: 1px solid oklch(0% 0 none / 0.06);
-}
-
-.header-controls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.panel-title {
-  font-size: var(--text-md);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-tight);
-  color: var(--color-ink);
-}
-
-.filter-options-btn,
-.collapse-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-muted);
-  cursor: pointer;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .filter-options-btn:hover,
-  .collapse-btn:hover {
-    background: oklch(97% 0 none);
-    color: var(--color-ink);
-    transform: translateY(-1px);
-  }
-}
-
-.filter-options-btn:active,
-.collapse-btn:active {
-  transform: scale(0.95);
-}
-
-.options-icon,
-.collapse-icon {
-  display: block;
-  flex-shrink: 0;
-}
-
-/* Filter options panel */
 .filter-options-panel {
-  background: oklch(98.2% 0.0017 none);
-  border: 1px solid oklch(94.2% 0.0052 247.9);
-  border-radius: 6px;
+  background: var(--color-canvas);
+  border-radius: var(--radius-control);
   padding: 12px;
   margin-block-end: 12px;
 }
-
-.options-header {
-  margin-block-end: 10px;
-}
-
-.options-title {
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  color: oklch(42.8% 0.0147 248.2);
-}
-
-.options-checkboxes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px;
-}
+.options-title { font-size: var(--text-xs); font-weight: var(--weight-bold); color: var(--color-muted); }
+.options-header { margin-block-end: 4px; }
 
 .option-checkbox,
 .category-checkbox {
@@ -1040,16 +917,6 @@ onUnmounted(() => {
   color: var(--color-muted);
 }
 
-@keyframes fadeInDown {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 .filter-section {
   display: grid;
   gap: 8px;
@@ -1098,8 +965,8 @@ onUnmounted(() => {
 
 /* Harmonize checkbox styling with form text */
 .category-checkboxes {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--category-column), 100%), 1fr));
   gap: 8px;
   margin: 0;
   min-inline-size: 0;
@@ -1124,35 +991,14 @@ onUnmounted(() => {
   padding-block-start: 0;
 }
 
-/* Reset button sizing for the panel's own controls. The header buttons set
-   their own size above, so this must not cascade over them. */
-.track-filter-control,
-.filter-section label,
-.track-filter-control .filter-actions button {
-  font-size: var(--text-sm);
+.filter-actions { text-align: end; }
+@media (max-height: 600px) {
+  .filter-section { margin-block-end: 8px; }
+  .filter-actions { margin-block-start: 8px; }
+  .map-panel-header { margin-block-end: 8px; }
 }
-
-.filter-actions {
-  text-align: end;
-}
-.track-filter-control .filter-actions button {
-  background: oklch(94.9% 0 none);
-  border: none;
-  border-radius: 4px;
-  padding: 6px 14px;
-  cursor: pointer;
-}
-
-.track-filter-control .filter-actions button:active {
-  transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .track-filter-control .filter-actions button:hover {
-    background: oklch(89.8% 0 none);
-  }
-}
-
+.my-tracks-section { gap: 0; margin-block-end: 8px; }
+.checkbox-label { display: flex; align-items: center; min-height: 44px; }
 .no-tracks-placeholder {
   display: flex;
   flex-direction: column;
@@ -1203,84 +1049,4 @@ onUnmounted(() => {
   text-wrap: pretty;
 }
 
-/* Transition for panel (declared inside the no-preference block below) */
-.filter-slide-fade-enter-from,
-.filter-slide-fade-leave-to {
-  opacity: 0;
-
-}
-
-/* Touch sizing keys on the input mode, not the viewport — a touch iPad is
-   768px wide and still needs 44px targets. */
-@media (max-width: 640px), (pointer: coarse) {
-  .track-filter-wrapper {
-    inset-block-start: calc(12px + env(safe-area-inset-top, 0px));
-    inset-inline-end: calc(12px + env(safe-area-inset-right, 0px));
-  }
-  .filter-button-compact {
-    inset-block-start: 0;
-    inset-inline-end: 0;
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    background: var(--color-surface);
-    backdrop-filter: none;
-    border: 1px solid oklch(0% 0 none / 0.12);
-    box-shadow: 0 4px 12px oklch(0% 0 none / 0.15);
-  }
-
-  .filter-icon {
-    width: 22px;
-    height: 22px;
-  }
-
-
-  .collapse-btn {
-    width: 44px;
-    height: 44px;
-  }
-}
-
-/* Motion is opt-in: height collapse, slide animations and press motion only
-   run when the visitor has not asked for reduced motion. */
-@media (prefers-reduced-motion: no-preference) {
-  .filter-button-compact {
-    transition:
-      background-color 0.2s var(--ease-out, ease-out),
-      box-shadow 0.2s var(--ease-out, ease-out),
-      color 0.2s var(--ease-out, ease-out),
-      transform 0.2s var(--ease-out, ease-out);
-  }
-
-  .track-filter-control {
-    transition: height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-
-  .filter-options-btn,
-  .collapse-btn {
-    transition:
-      background-color 0.2s var(--ease-out, ease-out),
-      color 0.2s var(--ease-out, ease-out),
-      transform 0.2s var(--ease-out, ease-out);
-  }
-
-  .filter-options-panel {
-    animation: fadeInDown 0.2s var(--ease-out, ease-out);
-  }
-
-  .track-filter-control .filter-actions button {
-    transition:
-      background-color 0.2s var(--ease-out, ease-out),
-      transform 0.2s var(--ease-out, ease-out);
-  }
-
-  .filter-slide-fade-enter-active,
-  .filter-slide-fade-leave-active {
-    transition:
-      opacity 0.25s var(--ease-out, ease-out),
-      transform 0.25s var(--ease-out, ease-out);
-  }
-}
-.filter-button-compact.map-disclosure-button { inline-size:auto !important; padding-inline:12px !important; display:flex; align-items:center; gap:8px; font-size:var(--text-sm); }
-.track-filter-control.map-disclosure-panel { margin-block-start:56px !important; max-block-size:calc(100dvh - 144px); }
 </style>

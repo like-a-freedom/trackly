@@ -1,9 +1,9 @@
 <template>
   <div id="app-container">
     <template v-if="featureFlags.isLoaded">
-      <div v-if="featureFlags.error" role="alert" class="fixed inset-x-3 inset-bs-3 z-[5000] flex items-center gap-3 rounded border border-line bg-surface p-3 text-sm text-ink shadow-md">
-        <span>{{ featureFlags.error }}</span>
-        <button type="button" class="min-h-11 shrink-0 rounded bg-action px-3 font-semibold text-white disabled:opacity-50" :disabled="featureFlags.isLoading" @click="handleRetrySettings">{{ featureFlags.isLoading ? 'Retrying…' : 'Retry settings' }}</button>
+      <div v-if="featureFlags.error" role="alert" class="ui-surface fixed inset-x-3 top-3 z-[5000] mx-auto flex max-w-lg flex-wrap items-center justify-between gap-3 p-3 text-sm">
+        <span class="min-w-32 flex-1">{{ featureFlags.error }}</span>
+        <button type="button" class="ui-primary shrink-0" :disabled="featureFlags.isLoading" @click="handleRetrySettings">{{ featureFlags.isLoading ? 'Retrying…' : 'Retry settings' }}</button>
       </div>
       <router-view v-slot="{ Component, route }">
         <transition
@@ -27,7 +27,7 @@
       <ConfirmDialogProvider />
     </template>
     <template v-else>
-      <div class="loading-screen">
+      <div class="loading-screen bg-canvas" role="status" aria-label="Loading Trackly">
         <div class="app-loading-spinner"></div>
       </div>
     </template>
@@ -88,16 +88,16 @@ function getComponentKey(route) {
   --accent-hover: var(--color-action-hover);
   --accent-active: var(--color-active);
 
-  /* Floating control surface */
-  --control-bg: oklch(100% 0 none / 0.95);
+  --overlay-scrim: color-mix(in srgb, var(--color-ink) 40%, transparent);
+  --control-bg: var(--color-surface);
   --control-bg-solid: var(--color-surface);
-  --control-border: oklch(0% 0 none / 0.08);
-  --control-border-strong: oklch(0% 0 none / 0.12);
-  --control-icon: var(--color-muted);
-  --control-icon-hover: oklch(32.1% 0 none);
-  --control-shadow: 0 2px 8px oklch(0% 0 none / 0.08);
-  --control-shadow-hover: 0 4px 12px oklch(0% 0 none / 0.12);
-  --control-radius: 8px;
+  --control-border: var(--color-line);
+  --control-border-strong: var(--color-line);
+  --control-icon: var(--color-ink);
+  --control-icon-hover: var(--color-action);
+  --control-shadow: 0 1px 3px #162b4814, 0 4px 14px #162b4814;
+  --control-shadow-hover: var(--control-shadow);
+  --control-radius: var(--radius-control);
 
   /* Focus ring. The control plane is white cards floating on map tiles, so a
      dark ring is the one colour that reads on both. box-shadow is not usable
@@ -201,9 +201,10 @@ body,
 }
 
 /* Page transition styles for smooth route changes */
-.page-enter-active,
-.page-leave-active {
-  transition: opacity 0.15s var(--ease-out, ease-out);
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter-active, .page-leave-active {
+    transition: opacity 0.15s var(--ease-out, ease-out);
+  }
 }
 
 .page-enter-from {

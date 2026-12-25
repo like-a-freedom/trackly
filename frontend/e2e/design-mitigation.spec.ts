@@ -496,8 +496,10 @@ for (const width of [1280, 390]) {
   const editBox = await editAction.boundingBox();
   const labelBox = await categories.locator('legend > span > span').boundingBox();
   expect(editBox!.x - labelBox!.x - labelBox!.width).toBeCloseTo(8, 0);
-  expect(editBox!.height).toBe(28);
-  expect(await editAction.evaluate(el => { const box = el.getBoundingClientRect(); const inset = parseFloat(getComputedStyle(el, "::after").top); return box.height - 2 * inset; })).toBeGreaterThanOrEqual(44);
+  expect(editBox!.height).toBe(44);
+  expect(editBox!.width).toBe(44);
+  // Verify hits near both edges of the real button, including the former pseudo-element area.
+  for (const y of [2, 42]) await editAction.click({trial:true,position:{x:22,y}});
   await categories.scrollIntoViewIfNeeded();
   await categories.screenshot({path:`${evidence}/review/categories-view-${width}.png`});
   await categories.getByRole('button',{name:'Edit categories',exact:true}).click();

@@ -1,6 +1,6 @@
 <template>
   <button
-    class="geolocation-button"
+    type="button" class="geolocation-button map-tool"
     :disabled="gettingLocation"
     v-tooltip="
       gettingLocation ? 'Getting location...' : 'Center map on current location'
@@ -91,96 +91,8 @@ const getCurrentLocation = async () => {
 </script>
 
 <style scoped>
-.geolocation-button {
-  background: oklch(100% 0 none / 0.95);
-  backdrop-filter: blur(10px);
-  border: 1px solid oklch(0% 0 none / 0.08);
-  border-radius: 8px;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 2px 8px oklch(0% 0 none / 0.08);
-  color: var(--color-muted);
-  /* Force layer creation for better rendering */
-  transform: translateZ(0);
-  will-change: transform;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .geolocation-button:hover:not(:disabled) {
-    background: oklch(100% 0 none);
-    box-shadow: 0 4px 12px oklch(0% 0 none / 0.12);
-    transform: translateY(-1px);
-  }
-}
-
-.geolocation-button:active {
-  transform: translateY(0);
-  box-shadow: 0 2px 8px oklch(0% 0 none / 0.08);
-}
-
-.geolocation-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.geolocation-icon {
-  width: 20px;
-  height: 20px;
-  stroke: oklch(51% 0 none);
-  transition: stroke 0.2s var(--ease-out, ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .geolocation-button:hover:not(:disabled) .geolocation-icon {
-    stroke: oklch(32.1% 0 none);
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .spinning {
-    animation: spin 1s linear infinite;
-  }
+  .spinning { animation: spin 1s linear infinite; }
 }
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Touch sizing keys on the input mode, not the viewport — a touch iPad is
-   768px wide and still needs 44px targets. */
-@media (max-width: 640px), (pointer: coarse) {
-  .geolocation-button {
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    background: var(--color-surface);
-    backdrop-filter: none;
-    border: 1px solid oklch(0% 0 none / 0.12);
-    box-shadow: 0 4px 12px oklch(0% 0 none / 0.15);
-  }
-
-  .geolocation-button svg {
-    width: 22px;
-    height: 22px;
-    stroke: oklch(51% 0 none) !important;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .geolocation-button {
-    transition: background-color 0.2s var(--ease-out, ease-out),
-      box-shadow 0.2s var(--ease-out, ease-out),
-      transform 0.2s var(--ease-out, ease-out);
-  }
-}
+@keyframes spin { to { transform: rotate(360deg); } }
 </style>

@@ -67,6 +67,20 @@ describe('TrackSearch recovery and query identity', () => {
         } finally { wrapper.unmount(); }
     });
 
+    it('distinguishes missing distance from a short or zero-length route', async () => {
+        vi.useFakeTimers();
+        const results = [undefined, 0, 0.15, 8.5].map((length_km, id) => ({ id: String(id), name: 'Forest', length_km }));
+        mockHttp.mockResolvedValueOnce(new Response(JSON.stringify(results)));
+        const wrapper = await openSearch();
+        try {
+            await wrapper.get('input').setValue('Forest');
+            await vi.advanceTimersByTimeAsync(300);
+            await flushPromises();
+            const lengths = wrapper.findAll('.track-length').map(el => el.text());
+            expect(lengths).toEqual(['0 m', '150 m', '8.5 km']);
+        } finally { wrapper.unmount(); }
+    });
+
     it('ignores a previous response after the query changes or is cleared', async () => {
         vi.useFakeTimers();
         let resolveOld!: (response: Response) => void;

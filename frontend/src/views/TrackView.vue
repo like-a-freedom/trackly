@@ -103,9 +103,9 @@
       />
 
     </TrackMap>
-    <aside v-if="selectedPlace" class="absolute inset-x-2 bottom-6 z-[1100] max-h-[45dvh] overflow-auto rounded-xl bg-surface px-4 pb-4 text-ink shadow-lg md:left-4 md:right-auto md:w-80"
+    <aside v-if="selectedPlace" class="ui-surface absolute inset-x-2 bottom-6 z-[1100] max-h-[45dvh] overflow-auto px-4 pb-4 md:left-4 md:right-auto md:w-80"
       aria-label="Place details" @keydown.esc.stop="handleBackToTrack">
-      <button ref="backToTrack" type="button" class="min-h-11 border-0 bg-transparent px-0 text-action" @click="handleBackToTrack">Back to track</button>
+      <button ref="backToTrack" type="button" class="ui-control px-0 text-sm text-action" @click="handleBackToTrack">Back to track</button>
       <h2 class="m-0 break-words text-lg">{{ selectedPlace.name || 'Place' }}</h2>
       <p v-if="selectedPlace.category" class="my-1 text-sm text-muted">{{ selectedPlace.category }}</p>
       <p v-if="selectedPlace.description" class="mb-0 mt-2 break-words text-sm">{{ selectedPlace.description }}</p>
@@ -135,7 +135,7 @@
     <div v-if="!track && !loading" class="error-message">
       <h2>Track not found</h2>
       <p>The track you're looking for doesn't exist or has been removed.</p>
-      <button class="btn-home" @click="goHome">Go to Home</button>
+      <button class="btn-home ui-primary" @click="goHome">Go to Home</button>
     </div>
   </div>
   <div v-else class="loading-container" role="status" aria-live="polite">
@@ -1130,11 +1130,11 @@ defineExpose({
   align-items: center;
   height: 100vh;
   width: 100vw;
-  background: oklch(97% 0 none);
+  background: var(--color-canvas);
 }
 
 .track-loading-label {
-  font-size: 18px;
+  font-size: 1rem;
   color: var(--color-muted);
 }
 
@@ -1145,7 +1145,7 @@ defineExpose({
   align-items: center;
   height: 100vh;
   width: 100vw;
-  background: oklch(97% 0 none);
+  background: var(--color-canvas);
   text-align: center;
   padding: 20px;
 }
@@ -1158,27 +1158,6 @@ defineExpose({
 .error-message p {
   color: var(--color-muted);
   margin-block-end: 20px;
-}
-
-.btn-home {
-  background: var(--accent-hover);
-  color: oklch(100% 0 none);
-  border: none;
-  padding: 12px 24px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 16px;
-  transition: background-color 0.2s var(--ease-out, ease-out);
-}
-
-.btn-home:active {
-  transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .btn-home:hover {
-    background: var(--accent);
-  }
 }
 
 </style>

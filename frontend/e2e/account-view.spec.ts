@@ -318,7 +318,8 @@ test.describe('Account View - Nickname Editing', () => {
         await page.locator('.menu-item').filter({ hasText: 'Edit Nickname' }).click();
 
         const hint = page.locator('.form-hint');
-        await expect(hint).toContainText('alphanumeric');
+        await expect(hint).toContainText('3-30 characters');
+        await expect(hint).toContainText('Latin letters, numbers, underscores and hyphens');
     });
 
     test('save button is disabled when nickname is unchanged', async ({ page }) => {

@@ -41,16 +41,32 @@
   button, a, input, select, textarea { touch-action: manipulation; }
 }
 @layer components {
-  .editor-surface {
-    @apply rounded-xl border border-line bg-surface text-ink;
-    box-shadow: 0 1px 3px #162b4814, 0 4px 14px #162b4814;
+  .editor-surface, .ui-surface {
+    @apply rounded-xl border border-solid border-line bg-surface text-ink;
+    box-shadow: var(--control-shadow);
   }
-  .editor-control {
+  .editor-control, .ui-control {
     @apply inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-sm font-medium text-ink no-underline;
   }
-  .editor-control:disabled { @apply cursor-default opacity-40; }
+  .editor-control:disabled, .ui-control:disabled { @apply cursor-default opacity-40; }
   @media (hover: hover) {
-    .editor-control:hover:not(:disabled) { @apply bg-canvas text-action; }
+    .editor-control:hover:not(:disabled), .ui-control:hover:not(:disabled) { @apply bg-canvas text-action; }
+  }
+  .map-tool {
+    @apply inline-flex h-11 min-w-11 shrink-0 cursor-pointer select-none items-center justify-center gap-2 rounded-xl border border-solid border-line bg-surface p-0 text-sm font-medium text-ink;
+    box-sizing: border-box;
+    box-shadow: var(--control-shadow);
+  }
+  .map-tool svg { @apply h-5 w-5 shrink-0; }
+  .map-tool:disabled { @apply cursor-wait text-muted; }
+  .map-tool:active:not(:disabled) { @apply bg-soft text-active; }
+  @media (hover: hover) and (pointer: fine) {
+    .map-tool:hover:not(:disabled) { @apply bg-canvas text-action; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .map-tool, .ui-control {
+      transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+    }
   }
   .ui-field {
     @apply min-h-11 w-full border border-line bg-surface px-3 py-2 text-base text-ink;
@@ -122,11 +138,6 @@
     animation: ui-reveal var(--motion-reveal-duration) var(--ease-out);
   }
 }
-/* Remove legacy nested entry animations: the outer surface owns motion. */
-.dialog-overlay.ui-reveal > .dialog,
-.toast.ui-reveal {
-  animation: none;
-}
 @media (prefers-reduced-motion: reduce) {
   .ui-reveal,
   .ui-reveal > .dialog,
@@ -135,72 +146,72 @@
   }
 }
 
-.ui-reveal.filter-slide-fade-enter-active,
-.ui-reveal.filter-slide-fade-leave-active,
-.ui-reveal.dialog-fade-enter-active,
-.ui-reveal.dialog-fade-leave-active,
-.ui-reveal.toast-fade-enter-active,
-.ui-reveal.toast-fade-leave-active {
-  transition: opacity var(--motion-reveal-duration) var(--ease-out) !important;
-}
-
-/* One contract for corner-anchored filter/import disclosures. Overrides
-   legacy component rules until those surfaces no longer carry local skins. */
-.map-disclosure-button {
-  position: relative !important;
-  inline-size: 44px !important;
-  block-size: 44px !important;
-  padding: 0 !important;
-  border: 1px solid var(--control-border) !important;
-  border-radius: var(--control-radius) !important;
-  background: var(--control-bg) !important;
-  color: var(--color-action) !important;
-  box-shadow: var(--control-shadow) !important;
-  transform: none !important;
-  will-change: auto !important;
-  backdrop-filter: none !important;
-  transition: background-color var(--motion-reveal-duration) var(--ease-out),
-    box-shadow var(--motion-reveal-duration) var(--ease-out) !important;
-}
-.map-disclosure-button svg {
-  inline-size: 20px !important;
-  block-size: 20px !important;
-  color: inherit !important;
-}
-.map-disclosure-button:active { background: var(--color-soft) !important; }
-@media (hover: hover) and (pointer: fine) {
-  .map-disclosure-button:hover {
-    background: var(--color-surface) !important;
-    box-shadow: var(--control-shadow-hover) !important;
-    color: var(--color-action-hover) !important;
+@media (prefers-reduced-motion: no-preference) {
+  .ui-reveal.dialog-fade-enter-active, .ui-reveal.dialog-fade-leave-active,
+  .ui-reveal.toast-fade-enter-active, .ui-reveal.toast-fade-leave-active {
+    transition: opacity var(--motion-reveal-duration) var(--ease-out);
   }
 }
-.map-disclosure-panel {
-  inline-size: min(360px, calc(100dvw - 32px)) !important;
-  width: min(360px, calc(100dvw - 32px)) !important;
-  min-inline-size: 0 !important;
-  max-inline-size: none !important;
-  max-width: none !important;
-  max-block-size: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-  margin-block-start: 0 !important;
-  padding: 16px !important;
-  border-radius: var(--radius-control) !important;
-  background: var(--color-surface);
-  box-shadow: var(--control-shadow) !important;
-  overflow-y: auto;
-  transition: none !important;
-}
 
-.map-disclosure-close {
-  inline-size: 44px !important;
-  block-size: 44px !important;
-  color: var(--color-muted) !important;
-  transform: none !important;
+/* The map keeps its top row and its import/account actions available
+   when a disclosure is open. Each panel owns a single scrolling region. */
+:root {
+  --map-edge: 16px;
+  --map-top: calc(var(--map-edge) + env(safe-area-inset-top, 0px));
+  --map-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  --map-left: calc(var(--map-edge) + env(safe-area-inset-left, 0px));
+  --map-right: calc(var(--map-edge) + env(safe-area-inset-right, 0px));
+  --map-step: calc(2.75rem + 8px);
+  --map-panel-height: calc(100dvh - var(--map-top) - var(--map-bottom) - 2 * var(--map-step));
+  --map-panel-width: calc(100dvw - var(--map-left) - var(--map-right) - var(--map-step));
 }
-.map-disclosure-close svg { inline-size: 20px; block-size: 20px; }
-.map-disclosure-close:active { background: var(--color-soft); }
-@media (hover: hover) and (pointer: fine) {
-  .map-disclosure-close:hover { background: var(--color-canvas); color: var(--color-ink) !important; }
+@media (max-width: 640px), (pointer: coarse) {
+  :root { --map-edge: 12px; }
+}
+.map-disclosure-button, .create-track-btn {
+  @apply px-3;
+  white-space: nowrap;
+}
+.map-disclosure-button svg, .create-track-btn svg { color: var(--color-action); }
+.map-disclosure-panel {
+  @apply box-border p-4 text-sm;
+  --category-column: 6.5rem;
+  inline-size: min(360px, var(--map-panel-width));
+  max-block-size: var(--map-panel-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 68px 12px;
+}
+.map-disclosure-panel .track-tag-option { padding-inline: 8px; overflow-wrap: anywhere; }
+.map-panel-header {
+  @apply sticky z-10 mb-3 flex items-center justify-between gap-2 border-b border-line bg-surface font-semibold;
+  top: -16px;
+  margin-block-start: -16px;
+  padding-block: 8px;
+  font-size: var(--text-md);
+  line-height: var(--leading-tight);
+}
+.map-panel-header .ui-control { @apply p-0 text-muted; }
+.map-panel-header .ui-control svg { @apply h-5 w-5; }
+.map-panel-header .ui-control[aria-expanded=true] { @apply bg-soft text-active; }
+@media (max-width: 359px) {
+  .map-disclosure-panel { padding-inline: 12px; }
+  .map-panel-header { gap: 4px; }
+  .map-disclosure-button, .create-track-btn { @apply gap-1 px-2; font-size: 0.875rem; }
+  .filter-button-compact .filter-icon { display: none; }
+}
+/* A local cover hides the bottom shadow once the last row is in view. */
+.map-disclosure-panel {
+  background-image:
+    linear-gradient(var(--color-surface), var(--color-surface)),
+    linear-gradient(transparent, rgb(22 43 72 / 13%));
+  background-size: 100% 16px, 100% 12px;
+  background-repeat: no-repeat;
+  background-position: bottom;
+  background-attachment: local, scroll;
+}
+@media (max-height: 360px) {
+  .map-panel-header { position: static; }
 }
 
 @layer components {
@@ -209,8 +220,8 @@
     align-items: center;
     padding-block: 4px;
     padding-inline: 12px;
-    border-radius: 6px;
-    background: oklch(95.3% 0.0218 239.4);
+    border-radius: var(--radius-control);
+    background: var(--color-soft);
     color: var(--color-action);
     font-size: 0.875rem;
     line-height: 1.5;
@@ -222,20 +233,22 @@
     color: oklch(45.3% 0.1988 313);
   }
   .track-tag-option {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 8px;
     min-block-size: 44px;
     padding-inline: 12px;
     border: 1px solid var(--color-line);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--color-surface);
     color: var(--color-ink);
     font-size: 0.875rem;
     cursor: pointer;
   }
+  .track-tag-option input { margin: 0; flex-shrink: 0; }
   .track-tag-option:is(.selected-category, :has(input:checked)) {
-    background: oklch(95.3% 0.0218 239.4);
+    background: var(--color-soft);
     border-color: var(--color-action);
     color: var(--color-action);
     font-weight: 600;

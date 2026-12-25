@@ -6,12 +6,12 @@
     "shadows": [
       {
         "name": "control",
-        "value": "0 2px 8px rgba(0, 0, 0, 0.08)",
+        "value": "0 1px 3px #162b4814, 0 4px 14px #162b4814",
         "purpose": "Shared floating map controls."
       },
       {
         "name": "control-hover",
-        "value": "0 4px 12px rgba(0, 0, 0, 0.12)",
+        "value": "0 1px 3px #162b4814, 0 4px 14px #162b4814",
         "purpose": "Shared floating map-control hover."
       },
       {
@@ -53,9 +53,9 @@
     ],
     "focus": {
       "shared-control": "2px solid var(--focus-ring), offset 2px",
-      "foundation": "3px solid var(--color-focus-ring), offset 3px",
+      "foundation": "2px solid var(--focus-ring), offset 2px",
       "forced-colors": "2px solid Highlight",
-      "note": "App.vue unlayered control rule currently overrides the layered foundation on matching controls. Preserve this cascade until an explicit focus migration."
+      "note": "App.vue defines one shared ring with a forced-colors fallback."
     },
     "coverage": {
       "sources": [
@@ -67,15 +67,25 @@
         "frontend/src/components/editor/TrackEditorPointControls.vue",
         "frontend/src/views/TrackEditorView.vue",
         "frontend/src/composables/useRouting.ts",
-        "frontend/src/auth/pkce.ts",
         "frontend/src/components/editor/TrackEditorProfile.vue",
-        "frontend/src/components/editor/TrackEditorShortcuts.vue"
+        "frontend/src/components/editor/TrackEditorShortcuts.vue",
+        "frontend/src/auth/oauth-client.ts",
+        "frontend/src/views/HomeView.vue",
+        "frontend/src/views/TrackView.vue",
+        "frontend/src/views/AccountView.vue",
+        "frontend/src/views/AuthCallbackView.vue",
+        "frontend/src/components/AppHint.vue",
+        "frontend/src/components/TrackFilterControl.vue",
+        "frontend/src/components/TrackSearch.vue",
+        "frontend/src/components/UploadForm.vue",
+        "frontend/src/components/TrackDetailPanel.vue",
+        "frontend/src/components/ConfirmDialog.vue"
       ],
-      "evidence": "docs/audit/2026-12-25-ux/implemented-profile.png",
-      "migration": "Shared ui-field/ui-primary/ui-secondary/ui-danger primitives have incremental adoption in editor, upload, account, authentication and confirmation flows. Local unlayered component styling coexists with layered primitives; complete migration or computed-style conformance is not claimed.",
+      "evidence": "docs/audit/2026-12-25-app-surfaces.md",
+      "migration": "The map, editor, track viewer, account and sign-in use a shared focus ring, surfaces, field and action styles. Each screen keeps its own layout and access rules.",
       "typography": "App.vue role tokens coexist with local component sizes and an explicit native body stack.",
-      "browserLimits": "Evidence uses built-frontend interception and synthetic fixtures. Physical device keyboard, VoiceOver and touch remain external checks.",
-      "behaviorConstraints": "Auto-routing displays manifest coverage when present and rejects endpoints outside declared bounds with manual-mode guidance. Sign-in reports missing browser cryptography; HTTPS or localhost is required. These describe implementation constraints, not verified routing/auth acceptance."
+      "browserLimits": "Chromium and WebKit mobile emulation with fixtures and an isolated local API. Physical devices, VoiceOver and the Google provider remain external checks.",
+      "behaviorConstraints": "Auto-routing displays manifest coverage when present. Outside that area, offer a straight segment. A failed sign-in offers recovery without exposing provider diagnostics."
     },
     "colorMeta": {
       "ink": {
@@ -341,7 +351,7 @@
   ],
   "narrative": {
     "northStar": "The Map Workspace",
-    "overview": "Trackly uses white working surfaces, cool neutrals, dark ink and blue actions. Geography provides the visual content; controls provide a quiet structure around it. System typography keeps the interface familiar and compact.\n\nThis document captures the implemented shared foundation and the new editor workspace. It is not a claim that every surface has migrated. Shared field and button primitives now appear in the editor, upload, account, authentication and confirmation flows. Existing component classes and local layout styles coexist with them; track detail, map controls, nested sections and status chips still contain compatibility styling. This is a shared foundation with incremental adoption, not complete migration.",
+    "overview": "Trackly uses white working surfaces, cool neutrals, dark ink and blue actions. Geography provides the visual content; controls provide a quiet structure around it. System typography keeps the interface familiar and compact.\n\nThe map, track viewer, account and sign-in share the editor’s surfaces, control sizes, type scale and focus treatment. These screens retain their existing layouts and interaction patterns. See the [screen review](docs/audit/2026-12-25-app-surfaces.md) for before and after examples.",
     "keyCharacteristics": [
       "Calm neutral surfaces with a functional blue accent.",
       "Compact, readable system typography.",
@@ -370,7 +380,7 @@
     "donts": [
       "**Don't** add decorative color or imagery that competes with geography.",
       "**Don't** duplicate editing controls across competing panes in the editor.",
-      "**Don't** claim legacy components already conform to the shared system.",
+      "**Don't** hide adjacent map tools behind panels or hints.",
       "**Don't** replace visible state, labels or status copy with color alone."
     ]
   }

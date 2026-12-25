@@ -1,6 +1,3 @@
-import "../src/types/e2e.d.ts"
-
-// @ts-expect-error: Playwright test types may not be resolvable in the static analysis environment
 import { test, expect } from '@playwright/test';
 
 test.describe('Auth Button UI', () => {
@@ -49,12 +46,12 @@ test.describe('Auth Button UI', () => {
         const pathCount = await paths.count();
         expect(pathCount).toBe(4); // Google G icon has 4 paths with different colors
 
-        // Check button dimensions (40x40 on desktop)
+        // Check button dimensions (44x44 on desktop)
         const box = await loginButton.boundingBox();
         expect(box).toBeTruthy();
         if (box) {
-            expect(box.width).toBeCloseTo(40, 0);
-            expect(box.height).toBeCloseTo(40, 0);
+            expect(box.width).toBeCloseTo(44, 0);
+            expect(box.height).toBeCloseTo(44, 0);
         }
 
         // Button should not contain visible text
@@ -76,24 +73,10 @@ test.describe('Auth Button UI', () => {
         const loginButton = page.locator('button.login-button');
         await expect(loginButton).toBeVisible();
 
-        // Get initial box shadow
-        const initialBoxShadow = await loginButton.evaluate((el) => {
-            return window.getComputedStyle(el).boxShadow;
-        });
-
-        // Hover over the button
+        const surface = () => loginButton.evaluate(el => getComputedStyle(el).backgroundColor);
+        const initial = await surface();
         await loginButton.hover();
-
-        // Wait for transition
-        await page.waitForTimeout(300);
-
-        // Check box shadow changed on hover
-        const hoverBoxShadow = await loginButton.evaluate((el) => {
-            return window.getComputedStyle(el).boxShadow;
-        });
-
-        // Box shadow should change on hover (become more prominent)
-        expect(hoverBoxShadow).not.toBe(initialBoxShadow);
+        await expect.poll(surface).not.toBe(initial);
     });
 
     test('login button does not overlap with filter control', async ({ page }) => {
@@ -181,16 +164,13 @@ test.describe('Auth Button UI', () => {
     });
 
     test('avatar button navigates to account when authenticated', async ({ page }) => {
-        // Simulate authenticated state via dev-only hook
-        await page.evaluate(() => {
-            if (window.__tracklyAuthE2E?.setAuthenticated) {
-                window.__tracklyAuthE2E.setAuthenticated({
-                    name: 'Test User',
-                    email: 'test@example.com',
-                    avatar_url: null
-                });
-            }
-        });
+        const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
+        await page.route('**/api/auth/refresh', route => route.fulfill({ json: { access_token: `fixture.${payload}.fixture` } }));
+        await page.route('**/api/account/me', route => route.fulfill({ json: {
+            user_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Test User', email: 'account@example.invalid',
+        } }));
+        await page.route('**/api/account/tracks*', route => route.fulfill({ json: { tracks: [], total: 0 } }));
+        await page.reload();
 
         const userButton = page.locator('button.user-button');
         await expect(userButton).toBeVisible();

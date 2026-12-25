@@ -8,7 +8,7 @@ const titleId = useId();
 </script>
 
 <template>
-  <section role="alert" aria-atomic="true" :aria-labelledby="titleId" tabindex="-1" class="min-w-0 rounded border border-danger bg-surface p-3 text-sm text-ink [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">
+  <section role="alert" aria-atomic="true" :aria-labelledby="titleId" tabindex="-1" class="min-w-0 rounded-control border border-danger bg-surface p-3 text-sm text-ink [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">
     <div class="flex items-start gap-2">
       <CircleAlert aria-hidden="true" class="mt-0.5 h-5 w-5 shrink-0 text-danger" />
       <div class="min-w-0 flex-1">

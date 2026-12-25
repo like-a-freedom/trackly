@@ -6,7 +6,7 @@
       class="user-menu"
     >
       <button
-        class="user-button"
+        class="user-button map-tool"
         v-tooltip="user?.name || 'Account'" :aria-label="user?.name || 'Account'"
         @click="goToAccount"
       >
@@ -38,9 +38,12 @@
     <!-- Not authenticated: show login button -->
     <button
       v-else
-      class="login-button"
+      class="login-button map-tool"
+      :class="{ 'px-4': showLabel }"
       :disabled="isLoading"
-      v-tooltip="'Sign in with Google'" :aria-label="'Sign in with Google'"
+      :aria-busy="isLoading"
+      v-tooltip="showLabel ? undefined : 'Sign in with Google'"
+      aria-label="Sign in with Google"
       @click="handleLogin"
     >
       <svg
@@ -85,8 +88,16 @@
           d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
         />
       </svg>
+      <span v-if="showLabel">Sign in with Google</span>
     </button>
-    <p v-if="error" role="alert" class="fixed inset-be-20 end-4 z-50 m-0 max-w-xs rounded border border-line bg-surface p-3 text-sm text-danger">{{ error }}</p>
+    <p
+      v-if="error && !isAuthenticated"
+      role="alert"
+      class="m-0 text-sm text-danger"
+      :class="showLabel ? 'mt-3' : 'ui-surface absolute bottom-full start-0 mb-2 w-max max-w-[min(20rem,calc(100dvw-2rem))] border-danger p-3'"
+    >
+      Could not start sign-in. Please try again.
+    </p>
   </div>
 </template>
 
@@ -94,6 +105,7 @@
 import { useRouter } from "vue-router";
 import { useAuth } from "../composables/useAuth";
 
+defineProps<{ showLabel?: boolean }>();
 const router = useRouter();
 const { isAuthenticated, isLoading, user, login, error } = useAuth();
 
@@ -116,154 +128,23 @@ function goToAccount() {
 </script>
 
 <style scoped>
-.auth-button-container {
-  position: relative;
-}
-
-.login-button {
-  background: oklch(100% 0 none / 0.95);
-  backdrop-filter: blur(10px);
-  border: 1px solid oklch(0% 0 none / 0.08);
-  border-radius: 8px;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 2px 8px oklch(0% 0 none / 0.08);
-  color: var(--color-muted);
-  /* Force layer creation for better rendering */
-  transform: translateZ(0);
-  will-change: transform;
-  padding: 0;
-}
-
-.login-button svg {
-  width: 20px;
-  height: 20px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .login-button:hover:not(:disabled) {
-    background: oklch(100% 0 none);
-    box-shadow: 0 4px 12px oklch(0% 0 none / 0.12);
-    transform: translateY(-1px);
-  }
-
-  .login-button:hover:not(:disabled) svg {
-    transform: scale(1.05);
-  }
-}
-
-.login-button:active {
-  transform: translateY(0);
-  box-shadow: 0 2px 8px oklch(0% 0 none / 0.08);
-}
-
-.login-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* Touch sizing keys on the input mode, not the viewport — a touch iPad is
-   768px wide and still needs 44px targets. */
-@media (max-width: 640px), (pointer: coarse) {
-  .login-button {
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    background: var(--color-surface);
-    backdrop-filter: none;
-    border: 1px solid oklch(0% 0 none / 0.12);
-    box-shadow: 0 4px 12px oklch(0% 0 none / 0.15);
-  }
-
-  .login-button svg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .user-button {
-    width: 44px;
-    height: 44px;
-  }
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.user-menu {
-  position: relative;
-}
-
-.user-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  width: 36px;
-  height: 36px;
-  background: var(--color-surface);
-  border: 2px solid oklch(92.8% 0.0058 264.5);
-  border-radius: 50%;
-  cursor: pointer;
-  overflow: clip;
-  transition:
-    border-color 0.2s var(--ease-out, ease-out),
-    box-shadow 0.2s var(--ease-out, ease-out);
-}
-
-.user-button:active {
-  transform: scale(0.95);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .user-button:hover {
-    border-color: var(--accent);
-    box-shadow: 0 2px 8px color-mix(in oklch, var(--color-action) 20%, transparent);
-  }
-}
-
-.user-avatar {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
+.auth-button-container,
+.user-menu { position: relative; }
+.user-avatar,
 .avatar-placeholder-small {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  background: oklch(92.8% 0.0058 264.5);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.user-avatar { object-fit: cover; }
+.avatar-placeholder-small {
+  display: grid;
+  place-items: center;
+  background: var(--color-canvas);
   color: var(--color-muted);
 }
-
-/* Motion is opt-in: hover lift, icon scale and the loading spinner only run
-   when the visitor has not asked for reduced motion. */
+@keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
-  .login-button {
-    transition:
-      background-color 0.2s var(--ease-out, ease-out),
-      box-shadow 0.2s var(--ease-out, ease-out),
-      color 0.2s var(--ease-out, ease-out),
-      transform 0.2s var(--ease-out, ease-out);
-  }
-
-  .login-button svg {
-    transition: transform 0.2s var(--ease-out, ease-out);
-  }
-
-  .spinner {
-    animation: spin 1s linear infinite;
-  }
+  .spinner { animation: spin 1s linear infinite; }
 }
 </style>

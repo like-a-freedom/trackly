@@ -19,27 +19,21 @@ const icon = computed(() => props.loading ? LoaderCircle : ({edit:Pencil,save:Ch
 </template>
 <style scoped>
 .track-action-button {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   flex-shrink: 0;
-  min-block-size: 36px;
+  min-block-size: 44px;
   padding-block: 6px;
   padding-inline: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 0.8125rem;
   line-height: 1.5;
 }
-.track-action-button::after {
-  content: "";
-  position: absolute;
-  inset: min(0px, (100% - 44px) / 2);
-}
 .track-action-icon {
-  inline-size: 28px;
-  min-block-size: 28px;
+  inline-size: 44px;
+  min-block-size: 44px;
   padding: 0;
   border-color: transparent;
   background: transparent;
@@ -51,7 +45,7 @@ const icon = computed(() => props.loading ? LoaderCircle : ({edit:Pencil,save:Ch
     color: var(--color-action);
   }
 }
-.track-action-glyph { inline-size:1.15em; block-size:1.15em; flex-shrink:0; }
+.track-action-glyph { inline-size:18px; block-size:18px; flex-shrink:0; }
 @media (prefers-reduced-motion: no-preference) {
   .track-action-loading { animation: track-action-spin 1s linear infinite; }
 }

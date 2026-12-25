@@ -42,15 +42,16 @@
       />
     </TrackMap>
 
-    <!-- Map tools: search, geolocation, zoom, create — one vertical stack, top-left -->
-    <div class="map-controls-overlay">
-      <SearchButton @open-search="openSearch" />
+    <!-- The create action shares the first row with search. -->
+    <div class="map-controls-overlay" data-hint-placement="side">
+      <SearchButton data-hint-placement="corner" @open-search="openSearch" />
       <GeolocationButton @location-found="onLocationFound" />
       <MapZoomControl :map="mapInstance" />
       <button
         v-if="featureFlags.isEditorEnabled"
-        class="create-track-btn"
+        class="create-track-btn map-tool"
         data-testid="map-create-route"
+        data-hint-placement="below"
         type="button"
         v-tooltip="'Create route'"
         aria-label="Create route"
@@ -90,7 +91,7 @@
                <button> cannot reliably receive a drop in every browser. -->
           <button
             v-if="!uploadFormExpanded"
-            class="upload-button-compact map-disclosure-button"
+            class="upload-button-compact map-disclosure-button map-tool"
             :class="{ 'drag-active': dragActive }"
             type="button"
             v-tooltip="'Upload track file'"
@@ -113,11 +114,11 @@
           </button>
 
           <!-- Expanded state: full upload form -->
-          <div v-if="uploadHasOpened" v-show="uploadFormExpanded" class="upload-form-expanded map-disclosure-panel ui-reveal">
-            <div class="upload-form-header">
+          <div v-if="uploadHasOpened" v-show="uploadFormExpanded" class="upload-form-expanded map-disclosure-panel ui-surface ui-reveal">
+            <div class="upload-form-header map-panel-header">
               <span class="upload-form-title">Upload track</span>
               <button
-                class="collapse-button map-disclosure-close"
+                class="collapse-button map-disclosure-close ui-control"
                 v-tooltip="'Collapse upload form'" :aria-label="'Collapse upload form'"
                 type="button"
                 @click="toggleUploadForm"
@@ -866,16 +867,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
-html,
-body,
-#app {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto",
-    "Helvetica Neue", Arial, sans-serif;
-}
-
 /* Hide Leaflet Ukraine flag */
 .leaflet-control-attribution .leaflet-attribution-flag {
   display: none !important;
@@ -890,318 +881,32 @@ body,
 }
 
 .app-container {
-  height: 100vh;
-  width: 100vw;
   position: relative;
-  /* Optimize rendering performance */
-  will-change: transform, opacity;
-  transform: translateZ(0); /* Force hardware acceleration */
-  backface-visibility: hidden;
-  /* Optimize font rendering */
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  height: 100dvh;
+  width: 100%;
+  isolation: isolate;
 }
 
-/* Map controls overlay - positioned absolutely to appear above map */
 .map-controls-overlay {
   position: fixed;
-  inset-block-start: 16px;
-  inset-inline-start: 16px;
-  z-index: 1200; /* Above map layers (tile: 200, overlay: 400, popup: 700) */
+  inset-block-start: var(--map-top);
+  inset-inline-start: var(--map-left);
+  z-index: 1200;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  pointer-events: none; /* Allow click-through for container */
+  pointer-events: none;
 }
-
-.map-controls-overlay > * {
-  pointer-events: auto; /* Re-enable pointer events for buttons */
-}
-
-/* Create Track — the last item in the top-left map-tool stack, so drawing a
-   track sits with the other map commands instead of across the map. It uses
-   the same square floating-control surface as search, geolocation and zoom,
-   which is why it carries no text label: a labelled pill in a column of
-   squares would be the odd one out. */
-.create-track-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  background: var(--control-bg);
-  backdrop-filter: blur(10px);
-  color: var(--control-icon);
-  border: 1px solid var(--control-border);
-  border-radius: var(--control-radius);
-  cursor: pointer;
-  box-shadow: var(--control-shadow);
-  transition: background-color 0.2s var(--ease-out, ease-out),
-    box-shadow 0.2s var(--ease-out, ease-out),
-    color 0.2s var(--ease-out, ease-out);
-  user-select: none;
-  pointer-events: auto;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .create-track-btn:hover {
-    background: var(--control-bg-solid);
-    color: var(--control-icon-hover);
-    box-shadow: var(--control-shadow-hover);
-    transform: translateY(-1px);
-  }
-
-  .create-track-btn:hover svg {
-    stroke: var(--accent-hover);
-  }
-}
-
-.create-track-btn:active {
-  transform: translateY(0);
-  box-shadow: var(--control-shadow);
-}
-
-.create-track-btn svg {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  stroke: var(--accent);
-  transition: stroke 0.2s var(--ease-out, ease-out);
-}
-
-/* Touch sizing keys on the input mode, not the viewport — a touch iPad is
-   768px wide and still needs a 44px target. */
-@media (max-width: 640px), (pointer: coarse) {
-  .create-track-btn {
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    background: var(--color-surface);
-    backdrop-filter: none;
-    border: 1px solid var(--control-border-strong);
-    box-shadow: 0 4px 12px oklch(0% 0 none / 0.15);
-  }
-
-  .create-track-btn svg {
-    width: 22px;
-    height: 22px;
-  }
-}
-
-/* Auth button overlay - positioned in bottom left */
-.auth-button-overlay {
+.map-controls-overlay > button { pointer-events: auto; }
+.create-track-btn { position: absolute; inset-block-start: 0; inset-inline-start: calc(100% + 8px); }
+.auth-button-overlay, .upload-form-container {
   position: fixed;
-  inset-block-end: 16px;
-  inset-inline-start: 16px;
+  inset-block-end: var(--map-bottom);
   z-index: 1200;
-  pointer-events: auto;
 }
-
-/* Safe-area offsets for the fixed corner clusters. Logical properties so
-   the clusters follow the writing direction if the app ever ships RTL. */
-@media (max-width: 640px), (pointer: coarse) {
-  .auth-button-overlay {
-    inset-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
-    inset-inline-start: calc(12px + env(safe-area-inset-left, 0px));
-  }
-}
-
-@media (max-width: 640px), (pointer: coarse) {
-  .map-controls-overlay {
-    inset-block-start: calc(12px + env(safe-area-inset-top, 0px));
-    inset-inline-start: calc(12px + env(safe-area-inset-left, 0px));
-  }
-}
-
-.upload-form-container {
-  /* Fix visibility on mobile Safari: pin to viewport and respect safe areas */
-  position: fixed;
-  inset-inline-end: 16px;
-  inset-block-end: 16px;
-  /* iOS safe area support (older constant() first, then env()) */
-  inset-inline-end: calc(16px + constant(safe-area-inset-right));
-  inset-inline-end: calc(16px + env(safe-area-inset-right));
-  inset-block-end: calc(16px + constant(safe-area-inset-bottom));
-  inset-block-end: calc(16px + env(safe-area-inset-bottom));
-  z-index: 2000; /* Above map panes and controls */
-  /* Only the upload control lives here now; Create Track moved to the
-     top-left map-tool stack. Right-aligned so the compact button keeps the
-     corner position the expanded form grows from. */
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  /* Remove any inherited sizing */
-  width: auto;
-  height: auto;
-  padding: 0;
-  background: none;
-  box-shadow: none;
-  border-radius: 0;
-  pointer-events: auto;
-}
-
-.collapsible-upload {
-  transition: border-radius 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  border-radius: 6px;
-  /* Adaptive sizing */
-  width: auto;
-  height: auto;
-}
-
-.collapsible-upload.expanded {
-  /* Background and shadow styles are applied to .upload-form-expanded */
-  border-radius: 8px;
-}
-
-/* Compact upload button styles */
-.upload-button-compact {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border-radius: var(--control-radius);
-  background: var(--control-bg);
-  backdrop-filter: blur(10px);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.2s var(--ease-out, ease-out),
-    box-shadow 0.2s var(--ease-out, ease-out);
-  border: 1px solid var(--control-border);
-  user-select: none;
-  box-shadow: var(--control-shadow);
-  color: var(--control-icon);
-  /* Ensure visibility across different zoom levels */
-  position: relative;
-  z-index: 1100;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .upload-button-compact:hover {
-    background: oklch(100% 0 none);
-    box-shadow: 0 4px 12px oklch(0% 0 none / 0.12);
-  }
-
-  .upload-button-compact:hover .upload-icon {
-    color: oklch(51.3% 0.1603 255.7);
-  }
-}
-
-
-.upload-button-compact.drag-active {
-  border-color: var(--accent);
-  background: oklch(95.3% 0.0218 239.4 / 0.95);
-  box-shadow: 0 4px 12px color-mix(in oklch, var(--color-action) 25%, transparent);
-}
-
-.upload-icon {
-  width: 24px;
-  height: 24px;
-  color: oklch(56.5% 0.1633 253.3);
-  transition: color 0.2s var(--ease-out, ease-out);
-}
-
-/* Expanded form styles */
-.upload-form-expanded {
-  width: 320px;
-  min-width: 210px;
-  max-width: 320px;
-  padding: 16px;
-  background: var(--color-surface);
-  border-radius: 8px;
-  box-shadow: 0 2px 8px oklch(0% 0 none / 0.12);
-  box-sizing: border-box;
-  font-size: var(--text-sm);
-}
-
-.upload-form-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-block-end: 12px;
-  padding-block-end: 8px;
-  border-block-end: 1px solid oklch(92.2% 0 none);
-}
-
-.upload-form-title {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-tight);
-  color: var(--color-ink);
-}
-
-.collapse-button {
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: none;
-  cursor: pointer;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-muted);
-  transition: background-color 0.2s var(--ease-out, ease-out),
-    color 0.2s var(--ease-out, ease-out);
-  padding: 0;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .collapse-button:hover {
-    background: oklch(97% 0 none);
-    color: var(--color-ink);
-  }
-}
-
-.collapse-button:active {
-  transform: scale(0.95);
-}
-
-.collapse-button svg {
-  width: 18px;
-  height: 18px;
-}
-
-/* Responsive design for smaller screens - matching other components */
-@media (max-width: 640px), (pointer: coarse) {
-  .upload-form-container {
-    /* Safe-area aware offsets on small screens */
-    inset-inline-end: calc(12px + env(safe-area-inset-right, 0px));
-    inset-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .upload-button-compact {
-    width: 44px; /* Same as other buttons */
-    height: 44px;
-    border-radius: 10px;
-    background: var(--color-surface);
-    backdrop-filter: none;
-    border: 1px solid oklch(0% 0 none / 0.12);
-    box-shadow: 0 4px 12px oklch(0% 0 none / 0.15);
-  }
-
-  .upload-icon {
-    width: 22px; /* Match other icons */
-    height: 22px;
-    color: var(--accent) !important;
-  }
-
-  .upload-form-expanded {
-    min-width: 260px;
-    max-width: calc(100vw - 24px);
-  }
-}
-
-.create-track-btn { position:fixed; inset-block-start:12px; inset-inline-start:64px; width:auto; min-height:44px; display:flex; gap:8px; padding:0 12px; font-size:14px; color:var(--color-ink); }
-.create-track-btn svg { width:20px; height:20px; flex-shrink:0; }
-.upload-form-container { max-width:calc(100% - 32px); }
-
-.upload-button-compact.map-disclosure-button { inline-size:auto !important; width:auto; padding-inline:12px !important; gap:8px; font-size:var(--text-sm); }
-.upload-form-header { position:sticky; top:-16px; z-index:1; background:var(--color-surface); }
-.upload-form-expanded.map-disclosure-panel { max-block-size:calc(100dvh - 152px); }
-.collapsible-upload.expanded { padding-bottom:56px; }
-.upload-button-compact .upload-icon { width:20px; height:20px; }
-.collapsible-upload.expanded .upload-form-expanded { width:100%; min-width:0; max-width:100%; }
-.collapsible-upload.expanded { width:min(360px,calc(100dvw - 32px)); max-height:calc(100dvh - 32px); overflow-y:auto; }
+.auth-button-overlay { inset-inline-start: var(--map-left); }
+.upload-form-container { inset-inline-end: var(--map-right); z-index: 1301; }
+.collapsible-upload { display: flex; }
+.collapsible-upload.expanded { margin-block-end: var(--map-step); }
+.upload-button-compact.drag-active { background: var(--color-soft); border-color: var(--color-action); }
 </style>

@@ -1048,11 +1048,11 @@ watch(
    when the visitor has not asked for reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   :deep(.track-zoom-animating) path {
-    animation: track-zoom-out-anim 0.5s cubic-bezier(0.22, 1.1, 0.36, 1) both;
+    animation: track-zoom-out-anim 0.5s var(--ease-out) both;
     transition:
-      stroke-width 0.75s cubic-bezier(0.34, 1.56, 0.64, 1),
-      stroke-opacity 0.75s cubic-bezier(0.34, 1.56, 0.64, 1),
-      filter 0.75s cubic-bezier(0.34, 1.56, 0.64, 1);
+      stroke-width 0.75s var(--ease-out),
+      stroke-opacity 0.75s var(--ease-out),
+      filter 0.75s var(--ease-out);
   }
 
   :deep(.chart-hover-marker) {

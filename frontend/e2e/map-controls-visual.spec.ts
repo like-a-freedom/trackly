@@ -6,7 +6,7 @@ async function checkControl(control: Locator, screenshot: string): Promise<void>
     // These reference images were captured on macOS. DOM visibility and native
     // browser hit-testing remain enforced on every platform, including Linux CI.
     if (process.platform === 'darwin') {
-        await expect(control).toHaveScreenshot(screenshot, { maxDiffPixels: 100, threshold: 0.2 });
+        await expect(control).toHaveScreenshot(screenshot, { maxDiffPixels: 100, threshold: 0.2, style: '.leaflet-pane { opacity: 0 !important; }' });
     }
 }
 

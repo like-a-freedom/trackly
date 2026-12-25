@@ -2,25 +2,27 @@
   <transition name="toast-fade">
     <div
       v-if="internalVisible"
-      class="toast ui-reveal"
+      class="toast ui-surface ui-reveal"
       :class="type"
       role="status"
       aria-live="polite"
     >
-      <span>{{ message }}</span>
+      <component :is="statusIcon" aria-hidden="true" :size="20" class="shrink-0" />
+      <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ message }}</span>
       <button
-        class="toast-close"
+        class="toast-close ui-control shrink-0"
         type="button"
         aria-label="Dismiss notification"
         @click="close"
       >
-        &times;
+        <X aria-hidden="true" :size="18" />
       </button>
     </div>
   </transition>
 </template>
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue';
+import { computed, ref, watch, onUnmounted } from 'vue';
+import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-vue-next';
 
 interface Props {
   message: string;
@@ -36,6 +38,14 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   close: [];
 }>();
+const statusIcon = computed(() => {
+  switch (props.type) {
+    case 'error': return CircleAlert;
+    case 'success': return CircleCheck;
+    case 'warning': return TriangleAlert;
+    default: return Info;
+  }
+});
 const internalVisible = ref(false);
 let timer: ReturnType<typeof setTimeout> | null = null;
 function close() {
@@ -59,56 +69,22 @@ onUnmounted(() => { if (timer) clearTimeout(timer); });
 <style scoped>
 .toast {
   position: fixed;
-  inset-block-end: 32px;
+  z-index: 3000;
+  inset-block-end: calc(var(--map-bottom) + 52px);
   inset-inline-start: 50%;
   transform: translateX(-50%);
-  min-width: 180px;
-  max-width: 90vw;
-  background: var(--color-surface);
-  color: var(--color-ink);
-  border-radius: 8px;
-  box-shadow: 0 2px 12px oklch(0% 0 none / 0.18);
-  padding: 12px 24px 12px 16px;
-  font-size: var(--text-sm);
-  line-height: var(--leading-snug);
-  z-index: 3000;
   display: flex;
   align-items: center;
-  gap: 12px;
-  border: 1px solid oklch(90.7% 0 none);
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(440px, calc(100dvw - var(--map-left) - var(--map-right)));
+  font: 500 var(--text-sm)/var(--leading-snug) system-ui, sans-serif;
 }
-.toast.info { border-inline-start: 4px solid var(--accent); }
-.toast.success { border-inline-start: 4px solid var(--success); }
-.toast.warning { border-inline-start: 4px solid var(--warning); }
-.toast.error { border-inline-start: 4px solid var(--danger); }
-.toast-close {
-  background: none;
-  border: none;
-  color: var(--color-muted);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  margin-inline-start: 8px;
-  padding: 2px;
-  border-radius: 4px;
-}
-.toast-close:active {
-  transform: scale(0.95);
-}
-@media (hover: hover) and (pointer: fine) {
-  .toast-close:hover {
-    color: var(--color-ink);
-    background: oklch(0% 0 none / 0.06);
-  }
-}
-.toast-fade-enter-active, .toast-fade-leave-active { transition: opacity 0.22s var(--ease-out, ease-out); }
+.toast > svg { color: var(--color-action); }
+.toast.success > svg { color: var(--color-success); }
+.toast.warning > svg { color: var(--color-warning); }
+.toast.error > svg { color: var(--color-danger); }
 .toast-fade-enter-from, .toast-fade-leave-to { opacity: 0; }
-@keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(20px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
-
-/* Motion is opt-in: the entrance slide only runs without reduced motion. */
-@media (prefers-reduced-motion: no-preference) {
-  .toast {
-    animation: toast-in 0.22s var(--ease-out, ease-out);
-  }
-}
 </style>

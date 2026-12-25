@@ -1,6 +1,6 @@
 <template>
   <div
-    class="track-detail-flyout ui-reveal"
+    class="track-detail-flyout ui-surface ui-reveal"
     :class="{ closing: isClosing, collapsed: isCollapsed }"
     @wheel="handleWheel"
     @touchstart="handleTouchStart"
@@ -16,7 +16,7 @@
     <!-- Panel Controls "Tab" - only when collapsed -->
     <div v-show="isCollapsed" class="panel-controls-tab">
       <button
-        class="collapse-toggle-btn"
+        class="collapse-toggle-btn ui-control"
         v-tooltip="'Expand panel'"
         aria-label="Expand panel"
         @click="toggleCollapse"
@@ -60,12 +60,12 @@
             <input
               ref="nameInput"
               v-model="editedName"
-              class="edit-name-input"
+              class="edit-name-input ui-field"
               aria-label="Track name"
               placeholder="Enter track name..."
               maxlength="255"
               @keydown.enter="saveName"
-              @keydown.esc="cancelEditName"
+              @keydown.esc.stop="cancelEditName"
               @mousedown.stop
               @mouseup.stop
               @click.stop
@@ -104,12 +104,12 @@
           <div v-else class="track-name-block" :class="{ editable: isOwner }">
             <div class="title-with-edit">
               <h2 :title="track.name || 'Unnamed Track'">{{ track.name || "Unnamed Track" }}</h2>
-              <TrackActionButton v-if="isOwner" action="edit" label="Edit track name" class="edit-name-btn" hint="Edit track name" @click="startEditName" />
+              <TrackActionButton v-if="isOwner" ref="editNameButton" action="edit" label="Edit track name" class="edit-name-btn" hint="Edit track name" @click="startEditName" />
             </div>
             <div class="header-actions grouped">
               <div class="action-group track-actions" aria-label="Track actions">
                 <button
-                  class="share-track-btn"
+                  class="share-track-btn ui-control"
                   :disabled="copyingLink"
                   v-tooltip="copyingLink ? 'Copying...' : 'Copy shareable link'"
                   aria-label="Share track"
@@ -134,7 +134,7 @@
                 </button>
                 <button
                   v-if="isOwner && featureFlags.isEditorEnabled"
-                  class="edit-track-geometry-btn"
+                  class="edit-track-geometry-btn ui-control"
                   v-tooltip="'Edit track geometry'"
                   aria-label="Edit track geometry"
                   @click="goToEditor"
@@ -159,12 +159,12 @@
                 <span>Edit route</span>
                 </button>
                 <div class="relative" @keydown.esc.capture.stop.prevent="closeMoreActions">
-                  <button ref="moreActionsButton" type="button" class="more-track-actions min-h-11 shrink-0 rounded border border-line bg-surface px-2 text-sm text-ink" aria-label="More track actions" :aria-expanded="showMoreActions" aria-controls="secondary-track-actions" @click="showMoreActions = !showMoreActions">More</button>
+                  <button ref="moreActionsButton" type="button" class="more-track-actions ui-secondary shrink-0" aria-label="More track actions" :aria-expanded="showMoreActions" aria-controls="secondary-track-actions" @click="showMoreActions = !showMoreActions">More</button>
                 </div>
               </div>
               <div class="action-group panel-actions" aria-label="Panel layout controls">
                 <button
-                  class="collapse-toggle-btn"
+                  class="collapse-toggle-btn ui-control"
                   v-tooltip="'Collapse panel'"
                   aria-label="Collapse panel"
                   @click="toggleCollapse"
@@ -181,7 +181,7 @@
                   </svg>
                 </button>
                 <button
-                  class="close-button"
+                  class="close-button ui-control"
                   v-tooltip="'Close panel'"
                   aria-label="Close panel"
                   @click="handleClose"
@@ -204,10 +204,10 @@
                 </button>
               </div>
             </div>
-            <div v-show="showMoreActions" ref="secondaryActions" id="secondary-track-actions" class="secondary-track-actions flex w-full flex-wrap items-center gap-3 rounded border border-line bg-surface p-2" role="group" aria-label="Additional track actions" @keydown.esc.capture.stop.prevent="closeMoreActions">
+            <div v-show="showMoreActions" ref="secondaryActions" id="secondary-track-actions" class="secondary-track-actions flex w-full flex-wrap items-center gap-2 rounded-control border border-line bg-canvas p-2" role="group" aria-label="Additional track actions" @keydown.esc.capture.stop.prevent="closeMoreActions">
               <DistanceMarkersButton :enabled="distanceMarkersEnabled" :persisted="preferencePersisted" @toggle="handleDistanceMarkersToggle" />
               <button
-                  class="export-gpx-btn"
+                  class="export-gpx-btn ui-control"
                   :disabled="exportDisabled"
                   v-tooltip="
                     exportingTrack
@@ -235,7 +235,7 @@
                 </button>
               <button
                   v-if="isOwner"
-                  class="delete-track-btn"
+                  class="delete-track-btn ui-control"
                   v-tooltip="'Delete track permanently'"
                   aria-label="Delete track"
                   @click="confirmDelete"
@@ -275,10 +275,11 @@
             <textarea
               ref="descriptionTextarea"
               v-model="editedDescription"
-              class="edit-description-input"
+              class="edit-description-input ui-field"
+              aria-label="Track description"
               placeholder="Add a description for this track..."
               @keydown.ctrl.enter="saveDescription"
-              @keydown.esc="cancelEditDescription"
+              @keydown.esc.stop="cancelEditDescription"
               @mousedown.stop
               @mouseup.stop
               @click.stop
@@ -331,7 +332,7 @@
               />
 
             </div>
-            <TrackActionButton action="edit" :label="track.description ? 'Edit description' : 'Add description'"
+            <TrackActionButton ref="editDescriptionButton" action="edit" :label="track.description ? 'Edit description' : 'Add description'"
               v-if="isOwner"
               class="edit-description-btn"
               :hint="
@@ -378,7 +379,7 @@
 
 
 
-          <button v-if="isOwner && !track.description && !isEditingDescription" type="button" class="mb-2 min-h-11 border-0 bg-transparent px-0 text-sm text-action underline underline-offset-2" aria-label="Add description" @click="startEditDescription">Add description</button>
+          <button ref="editDescriptionButton" v-if="isOwner && !track.description && !isEditingDescription" type="button" class="mb-2 min-h-11 border-0 bg-transparent px-0 text-sm text-action underline underline-offset-2" aria-label="Add description" @click="startEditDescription">Add description</button>
         </div>
 
         <!-- Categories (extracted to CategoriesPanel component) -->
@@ -637,6 +638,8 @@ const chartUpdateKey = ref(Date.now()); // Force chart updates
 const flyoutContent = ref(null);
 const descriptionTextarea = ref(null);
 const nameInput = ref(null);
+const editNameButton = ref(null);
+const editDescriptionButton = ref(null);
 
 const track = ref(props.track);
 
@@ -1393,6 +1396,7 @@ async function confirmDelete() {
 function cancelEditName() {
   isEditingName.value = false;
   nameError.value = "";
+  nextTick(() => editNameButton.value?.$el?.focus());
 }
 
 async function saveName() {
@@ -1450,6 +1454,10 @@ function autoResizeTextarea() {
 function cancelEditDescription() {
   isEditingDescription.value = false;
   descriptionError.value = "";
+  nextTick(() => {
+    const trigger = editDescriptionButton.value;
+    (trigger?.$el ?? trigger)?.focus();
+  });
 }
 async function saveDescription() {
   savingDescription.value = true;
@@ -1895,11 +1903,12 @@ defineExpose({
   inset-inline-end: 0;
   inset-block-end: 0;
   z-index: 1001;
-  background: oklch(100% 0 none / 0.98);
-  border-start-start-radius: 18px;
-  border-start-end-radius: 18px;
-  box-shadow: 0 -4px 24px oklch(0% 0 none / 0.18);
-  padding: 24px 0 0 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-block-end: 0;
+  border-radius: 12px 12px 0 0;
+  box-shadow: 0 -2px 12px #162b4814;
+  padding: 16px 0 0;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -1930,7 +1939,7 @@ defineExpose({
   width: 100%;
   max-width: 100%;
   margin: 0;
-  padding: 0 20px 32px 20px;
+  padding: 0 16px 24px;
   box-sizing: border-box;
   overflow-y: auto;
   flex: 1;
@@ -1979,12 +1988,11 @@ defineExpose({
   inset-block-end: 16px;
   inset-inline-end: 16px;
   z-index: 1300; /* Same as TrackFilterControl */
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  background: var(--control-bg);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--control-border);
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
   box-shadow: var(--control-shadow);
   display: flex;
   align-items: center;
@@ -2009,20 +2017,20 @@ defineExpose({
   cursor: pointer;
   color: var(--color-muted);
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
   user-select: none;
   box-sizing: border-box;
-  min-width: 28px;
-  height: 28px;
+  min-width: 44px;
+  height: 44px;
 }
 
 /* When the collapse button is inside the floating tab, keep it small and centered */
 .panel-controls-tab .collapse-toggle-btn {
-  width: auto;
-  height: auto;
+  width: 44px;
+  height: 44px;
   padding: 6px;
 }
 
@@ -2030,29 +2038,29 @@ defineExpose({
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--color-danger);
+  color: var(--color-muted);
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 44px;
+  height: 44px;
   box-sizing: border-box;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .close-button:hover {
-    background: color-mix(in oklch, var(--color-danger) 10%, transparent);
-    color: var(--color-danger);
-    transform: scale(1.05);
+    background: var(--color-canvas);
+    color: var(--color-ink);
+
   }
 
   .collapse-toggle-btn:hover {
     /* Neutral, subtle highlight to match other icon buttons */
     background: oklch(0% 0 none / 0.06);
     color: var(--color-ink);
-    transform: scale(1.05);
+
   }
 }
 
@@ -2080,6 +2088,12 @@ defineExpose({
   gap: 16px;
 }
 
+.header-actions svg {
+  inline-size: 18px;
+  block-size: 18px;
+  flex-shrink: 0;
+}
+
 .header-actions .action-group {
   display: flex;
   align-items: center;
@@ -2105,12 +2119,12 @@ defineExpose({
   color: var(--color-muted);
   cursor: pointer;
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 44px;
+  height: 44px;
   font-size: 13px;
   gap: 6px;
 }
@@ -2119,8 +2133,8 @@ defineExpose({
   .distance-markers-btn:hover,
 .share-track-btn:hover {
     background: color-mix(in oklch, var(--color-action) 10%, transparent);
-    color: var(--accent);
-    transform: scale(1.05);
+    color: var(--color-action);
+
   }
 }
 
@@ -2142,19 +2156,19 @@ defineExpose({
   color: var(--color-muted);
   cursor: pointer;
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 44px;
+  height: 44px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .export-gpx-btn:hover {
     background: color-mix(in oklch, var(--color-action) 10%, transparent);
-    color: var(--accent);
-    transform: scale(1.05);
+    color: var(--color-action);
+
   }
 }
 
@@ -2174,41 +2188,41 @@ defineExpose({
   color: var(--color-danger);
   cursor: pointer;
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 44px;
+  height: 44px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .delete-track-btn:hover {
     background: color-mix(in oklch, var(--color-danger) 10%, transparent);
     color: var(--color-danger);
-    transform: scale(1.05);
+
   }
 }
 
 .edit-track-geometry-btn {
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--color-action);
   cursor: pointer;
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 44px;
+  height: 44px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .edit-track-geometry-btn:hover {
     background: color-mix(in oklch, var(--color-action) 10%, transparent);
     color: var(--color-action);
-    transform: scale(1.05);
+
   }
 }
 
@@ -2228,7 +2242,7 @@ defineExpose({
 
 .track-header h2 {
   margin: 0 0 8px 0;
-  font-size: 1.6em;
+  font-size: 1.40625rem;
   color: var(--color-ink);
   font-weight: 600;
 }
@@ -2252,7 +2266,7 @@ defineExpose({
 .track-header .title-with-edit h2 {
   margin: 0;
   line-height: 1.2;
-  font-size: 1.6em;
+  font-size: 1.40625rem;
   color: var(--color-ink);
   font-weight: 600;
 }
@@ -2265,23 +2279,19 @@ defineExpose({
 
 /* Name Edit Mode */
 .name-edit-block {
-  background: oklch(98.2% 0.0017 none);
-  border-radius: 12px;
-  padding: 20px;
-  margin: 0 0 18px 0;
-  border: 2px solid oklch(95.3% 0.0218 239.4);
-  box-shadow: 0 4px 16px color-mix(in oklch, var(--color-action) 8%, transparent);
+  padding: 0;
+  margin: 0 0 16px;
 }
 
 .edit-name-input {
   width: 100%;
-  font-size: 1.6em;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 500;
   color: var(--color-ink);
   background: var(--color-surface);
-  border: 2px solid oklch(89.8% 0 none);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
-  padding: 12px 16px;
+  padding: 8px 12px;
   margin-block-end: 16px;
   font-family: inherit;
   box-sizing: border-box;
@@ -2291,13 +2301,9 @@ defineExpose({
 }
 
 .edit-name-input:focus-visible {
-  /* A border-colour shift alone is not a focus indicator. The ring carries
-     the state; the tint and lift are supporting cues. */
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-  border-color: var(--accent);
-  background: var(--control-bg-solid);
-  box-shadow: 0 0 0 4px color-mix(in oklch, var(--color-action) 18%, transparent);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-color: var(--color-action);
 }
 
 .edit-name-actions {
@@ -2307,13 +2313,13 @@ defineExpose({
 }
 
 .edit-name-error {
-  color: oklch(56.8% 0.2002 26.4);
+  color: var(--color-danger);
   font-size: 0.9em;
   margin-block-start: 8px;
   padding: 8px 12px;
-  background: oklch(95.7% 0.0221 7.2);
-  border-radius: 6px;
-  border: 1px solid oklch(56.8% 0.2002 26.4);
+  background: color-mix(in oklch, var(--color-danger) 6%, var(--color-surface));
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-danger);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2324,12 +2330,9 @@ defineExpose({
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  background: oklch(98.2% 0.0017 none);
-  border-radius: 12px;
-  padding: 16px 20px;
-  margin: 0 0 18px 0;
+  padding: 0;
+  margin: 0 0 16px;
   position: relative;
-  border: 2px solid transparent;
 }
 
 .track-description-block.editable {
@@ -2338,10 +2341,8 @@ defineExpose({
 
 @media (hover: hover) and (pointer: fine) {
   .track-description-block.editable:hover {
-    background: oklch(96.5% 0.0069 247.9);
-    border-color: oklch(95.3% 0.0218 239.4);
-    transform: translateY(-1px);
-    box-shadow: 0 3px 12px color-mix(in oklch, var(--color-action) 8%, transparent);
+    background: var(--color-canvas);
+
   }
 }
 
@@ -2351,8 +2352,8 @@ defineExpose({
 }
 
 .track-description-text {
-  color: oklch(38.7% 0 none);
-  font-size: 1.08em;
+  color: var(--color-muted);
+  font-size: 0.9375rem;
   line-height: 1.6;
   margin: 0;
   word-break: break-word;
@@ -2360,12 +2361,8 @@ defineExpose({
 }
 
 .description-edit-block {
-  background: oklch(98.2% 0.0017 none);
-  border-radius: 12px;
-  padding: 20px;
-  margin: 0 0 18px 0;
-  border: 2px solid oklch(95.3% 0.0218 239.4);
-  box-shadow: 0 4px 16px color-mix(in oklch, var(--color-action) 8%, transparent);
+  padding: 0;
+  margin: 0 0 16px;
 }
 
 .edit-description-input {
@@ -2373,9 +2370,9 @@ defineExpose({
   min-height: 80px;
   max-height: 300px;
   border-radius: 8px;
-  border: 2px solid oklch(89.8% 0 none);
-  padding: 12px 16px;
-  font-size: 1.08em;
+  border: 1px solid var(--color-line);
+  padding: 8px 12px;
+  font-size: 1rem;
   margin-block-end: 16px;
   resize: none;
   background: var(--color-surface);
@@ -2390,11 +2387,9 @@ defineExpose({
 }
 
 .edit-description-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-  border-color: var(--accent);
-  background: var(--control-bg-solid);
-  box-shadow: 0 0 0 4px color-mix(in oklch, var(--color-action) 18%, transparent);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-color: var(--color-action);
 }
 
 .edit-description-input::placeholder {
@@ -2409,13 +2404,13 @@ defineExpose({
 }
 
 .edit-description-error {
-  color: oklch(56.8% 0.2002 26.4);
+  color: var(--color-danger);
   font-size: 0.9em;
   margin-block-start: 8px;
   padding: 8px 12px;
-  background: oklch(95.7% 0.0221 7.2);
-  border-radius: 6px;
-  border: 1px solid oklch(56.8% 0.2002 26.4);
+  background: color-mix(in oklch, var(--color-danger) 6%, var(--color-surface));
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-danger);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2425,7 +2420,7 @@ defineExpose({
 :deep(.stats-section) {
   margin-block-end: 24px;
   padding-block-end: 20px;
-  border-block-end: 1px solid oklch(94.9% 0 none);
+  border-block-end: 1px solid var(--color-line);
 }
 
 :deep(.stats-section:last-of-type) {
@@ -2434,7 +2429,7 @@ defineExpose({
 
 :deep(.stats-section h3) {
   margin: 0 0 12px 0;
-  font-size: 1.3em;
+  font-size: 1.125rem;
   color: var(--color-ink);
   font-weight: 600;
 }
@@ -2448,7 +2443,7 @@ defineExpose({
 
 :deep(.section-header-with-tooltip h3) {
   margin: 0;
-  font-size: 1.3em;
+  font-size: 1.125rem;
   color: var(--color-ink);
   font-weight: 600;
 }
@@ -2476,16 +2471,16 @@ defineExpose({
 @media (hover: hover) and (pointer: fine) {
   :deep(.info-icon:hover) {
     opacity: 1;
-    color: var(--accent-hover);
+    color: var(--color-action-hover);
     background-color: color-mix(in oklch, var(--color-action) 10%, transparent);
   }
 }
 
 :deep(.info-icon:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--color-action);
   outline-offset: 2px;
   box-shadow: 0 0 0 4px color-mix(in oklch, var(--color-action) 18%, transparent);
-  color: var(--accent);
+  color: var(--color-action);
   background-color: color-mix(in oklch, var(--color-action) 8%, transparent);
 }
 
@@ -2509,17 +2504,19 @@ defineExpose({
 /* Unit Toggles */
 :deep(.unit-toggles) {
   display: flex;
-  background: oklch(95.5% 0 none);
-  border-radius: 6px;
+  background: var(--color-canvas);
+  border-radius: var(--radius-control);
   padding: 2px;
 }
 
 :deep(.unit-toggle) {
+  min-block-size: 44px;
+  min-inline-size: 44px;
   background: transparent;
   border: none;
   padding: 6px 12px;
   border-radius: 4px;
-  font-size: 0.85em;
+  font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
   color: var(--color-muted);
@@ -2544,17 +2541,19 @@ defineExpose({
 /* Chart Toggles */
 :deep(.chart-toggles) {
   display: flex;
-  background: oklch(95.5% 0 none);
-  border-radius: 6px;
+  background: var(--color-canvas);
+  border-radius: var(--radius-control);
   padding: 2px;
 }
 
 :deep(.chart-toggle) {
+  min-block-size: 44px;
+  min-inline-size: 44px;
   background: transparent;
   border: none;
   padding: 6px 12px;
   border-radius: 4px;
-  font-size: 0.85em;
+  font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
   color: var(--color-muted);
@@ -2597,12 +2596,12 @@ defineExpose({
   color: var(--color-danger);
   cursor: pointer;
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 44px;
+  height: 44px;
   box-sizing: border-box;
 }
 
@@ -2610,7 +2609,7 @@ defineExpose({
   .stop-polling-btn-header:hover {
     background: color-mix(in oklch, var(--color-danger) 10%, transparent);
     color: var(--color-danger);
-    transform: scale(1.05);
+
   }
 }
 
@@ -2638,8 +2637,8 @@ defineExpose({
    stats, tabs and tags all fell back to unstyled defaults. :deep() crosses
    that boundary while keeping these rules in one place. */
 :deep(.stats-section .stat-item) {
-  background: oklch(98.2% 0.0017 none);
-  border-radius: 6px;
+  background: var(--color-canvas);
+  border-radius: var(--radius-control);
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -2647,14 +2646,15 @@ defineExpose({
 }
 
 :deep(.stats-section .stat-label) {
-  font-size: 0.85em;
+  font-size: 0.8125rem;
   color: var(--color-muted);
   font-weight: 500;
 }
 
 :deep(.stats-section .stat-value) {
-  font-size: 1.1em;
+  font-size: 1rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--color-ink);
 }
 
@@ -2815,7 +2815,7 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.85em;
+  font-size: 0.8125rem;
   color: var(--color-muted);
   padding: 4px 0;
 }
@@ -2837,9 +2837,9 @@ defineExpose({
 
 .edit-error {
   padding: 8px 12px;
-  background: oklch(95.7% 0.0221 7.2);
+  background: color-mix(in oklch, var(--color-danger) 6%, var(--color-surface));
   border: 1px solid oklch(65.4% 0.1926 25.1);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--color-danger);
   font-size: 0.9em;
 }
@@ -2895,7 +2895,7 @@ defineExpose({
 
 :deep(.track-metadata h3) {
   margin: 0 0 16px 0;
-  font-size: 1.3em;
+  font-size: 1.125rem;
   color: var(--color-ink);
   font-weight: 600;
 }
@@ -2907,8 +2907,8 @@ defineExpose({
 }
 
 :deep(.metadata-item) {
-  background: oklch(98.2% 0.0017 none);
-  border-radius: 6px;
+  background: var(--color-canvas);
+  border-radius: var(--radius-control);
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -2916,13 +2916,13 @@ defineExpose({
 }
 
 :deep(.metadata-label) {
-  font-size: 0.85em;
+  font-size: 0.8125rem;
   color: var(--color-muted);
   font-weight: 500;
 }
 
 :deep(.metadata-value) {
-  font-size: 1.1em;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--color-ink);
 }
@@ -2934,7 +2934,7 @@ defineExpose({
     inset-inline-end: 12px;
     width: 44px;
     height: 44px;
-    border-radius: 10px;
+    border-radius: 12px;
     /* Solid background for better visibility on mobile */
     background: var(--color-surface);
     backdrop-filter: none;
@@ -2951,8 +2951,8 @@ defineExpose({
 /* Mobile responsiveness */
 @media (max-width: 700px) {
   .track-detail-flyout {
-    border-radius: 16px 16px 0 0;
-    padding: 18px 0 0 0;
+    border-radius: 12px 12px 0 0;
+    padding: 16px 0 0;
   }
 
   .flyout-content {
@@ -3013,9 +3013,7 @@ defineExpose({
   }
 }
 
-/* Touch targets. The panel's icon buttons render at 28x28 for density, which
-   is a cursor target. On touch the hit area grows to 44x44 while the icon
-   stays the same size, so the visual weight does not change. */
+/* Keep the same touch target in every input mode. */
 @media (max-width: 640px), (pointer: coarse) {
   .close-button,
   .distance-markers-btn,

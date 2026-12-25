@@ -59,12 +59,12 @@
       <transition name="fade-slide">
         <div
           v-if="trackExists"
-          class="upload-warning upload-warning-centered"
+          class="upload-warning upload-warning-centered" role="status"
         >
           <span>Track already exists</span>
           <button
             v-if="existingTrackId"
-            type="button" class="track-link-btn"
+            type="button" class="track-link-btn ui-secondary"
             v-tooltip="'View existing track'"
             aria-label="View existing track"
             @click="navigateToExistingTrack"
@@ -75,7 +75,7 @@
       </transition>
       <transition name="fade-slide">
         <div
-          v-if="!trackExists && warning"
+          v-if="!trackExists && warning" role="alert"
           :class="['upload-warning', { 'upload-warning-centered': warning && warning.includes('exists') }]"
         >
           {{ warning }}
@@ -95,7 +95,7 @@
             class="success-actions"
           >
             <button
-              type="button" class="track-link-btn"
+              type="button" class="track-link-btn ui-secondary"
               v-tooltip="'View uploaded track'"
               aria-label="View track"
               @click="navigateToTrack"
@@ -103,7 +103,7 @@
               Show track
             </button>
             <button
-              type="button" class="copy-link-btn"
+              type="button" class="copy-link-btn ui-control"
               :disabled="copyingLink"
               v-tooltip="copyingLink ? 'Copying...' : linkCopied ? 'Link copied!' : 'Copy track link'"
               aria-label="Copy track link"
@@ -351,215 +351,47 @@ async function copyTrackUrl() {
   }
 }
 </script>
-<style>
-
-.upload-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0;
-  background: none;
-  border-radius: 0;
-  box-shadow: none;
-}
+<style scoped>
 .upload-label {
-  font-size: var(--text-xs);
-  margin-block-end: 4px;
-  color: var(--color-muted);
-  cursor: pointer;
-  font-weight: var(--weight-medium);
-  padding: 0 2px;
-  line-height: var(--leading-snug);
-}
-.upload-input {
-  /* 16px minimum: anything smaller makes iOS Safari zoom the viewport on
-     focus, which breaks the bottom-anchored form out of the screen. */
-  font-size: 1rem;
-  padding: 6px 8px;
-  border: 1px solid oklch(85.8% 0 none);
-  border-radius: 4px;
-  background: oklch(98.8% 0.0017 none);
-  margin-block-end: 1px;
-}
-.upload-btn { margin-block-start: 4px; }
-
-
-.drop-area {
-  border: 2px dashed var(--accent);
-  border-radius: 6px;
-  padding: 12px 4px;
-  text-align: center;
-  background: oklch(98.4% 0.0074 260.7);
-  transition:
-    border-color 0.2s var(--ease-out, ease-out),
-    background-color 0.2s var(--ease-out, ease-out);
-  cursor: pointer;
-  margin-block-end: 6px;
-  min-height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
+  cursor: pointer;
+  border: 1px dashed var(--color-action);
+  border-radius: var(--radius-control);
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
   color: var(--color-ink);
-  font-weight: var(--weight-normal);
 }
-.drop-area.drag-active {
-  border-color: var(--accent);
-  background: oklch(95.3% 0.0218 239.4);
-}
-.upload-label input[type="file"] {
-  position: absolute; width:1px; height:1px; opacity:0;
-}
-.upload-label:focus-within { outline:3px solid var(--color-action); outline-offset:3px; }
-.track-name-input { margin-block: 6px; }
-
-.upload-warning {
+.upload-label input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.upload-label:focus-within { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.upload-form .drop-area.drag-active { background: var(--color-canvas); border-style: solid; }
+.upload-warning, .upload-success-harmonized {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
   gap: 8px;
-  background: oklch(97.6% 0.0118 17.4);
-  color: var(--color-danger);
-  border: 1px solid oklch(84.5% 0.0636 18.5);
-  border-radius: 5px;
-  padding: 8px 12px;
-  font-size: var(--text-xs);
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  color: var(--color-warning);
+  font-weight: var(--weight-medium);
   line-height: var(--leading-snug);
-  margin-block-end: 2px;
-  margin-block-start: 2px;
-  min-height: 32px;
-  font-weight: var(--weight-medium);
-  text-wrap: pretty;
-  box-shadow: 0 1px 2px color-mix(in oklch, var(--color-danger) 4%, transparent);
 }
-
-/* Centered layout for prominent single-line warnings (e.g., duplicate detection) */
-.upload-warning-centered {
-  justify-content: center;
-  text-align: center;
-}
-
-/* Harmonized success notification: matches warning style exactly */
-.upload-success-harmonized {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: oklch(97.8% 0.0148 158.3);
-  color: var(--color-success);
-  border: 1px solid oklch(93.4% 0.0323 155.4);
-  border-radius: 5px;
-  padding: 8px 12px;
-  font-size: var(--text-xs);
-  line-height: var(--leading-snug);
-  margin-block-start: 2px;
-  margin-block-end: 2px;
-  min-height: 32px;
-  font-weight: var(--weight-medium);
-  text-wrap: pretty;
-  box-shadow: 0 1px 2px color-mix(in oklch, var(--color-success) 4%, transparent);
-}
-
-.success-text {
-  color: var(--color-success);
-}
-
-.success-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: 4px;
-}
-.track-link-btn {
-  background: oklch(62.7% 0.1699 149.2);
-  color: var(--color-surface);
-  border: none;
-  border-radius: 4px;
-  padding: 5px 10px;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-  min-height: 26px;
-}
-
-.track-link-btn:active {
-  transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .track-link-btn:hover {
-    background: oklch(52.7% 0.1371 150.1);
-  }
-}
-
-.copy-link-btn {
-  background: transparent;
-  color: var(--color-success);
-  border: 1px solid color-mix(in oklch, var(--color-success) 40%, transparent);
-  border-radius: 4px;
-  padding: 4px 6px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 26px;
-  min-width: 26px;
-}
-
-.copy-link-btn:active:not(:disabled) {
-  transform: scale(0.95);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .copy-link-btn:hover:not(:disabled) {
-    background: color-mix(in oklch, var(--color-success) 8%, transparent);
-  }
-}
-
-.copy-link-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.fade-slide-enter-from, .fade-slide-leave-to {
-  opacity: 0;
-  transform: translateY(-10px);
-}
-
-.fade-slide-enter-to, .fade-slide-leave-from {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-/* Motion is opt-in: the slide-fade transition and button press motion only
-   run when the visitor has not asked for reduced motion. */
+.upload-success-harmonized { color: var(--color-success); }
+.success-actions { display: flex; align-items: center; gap: 8px; }
+.copy-link-btn { color: var(--color-action); }
+.copy-link-btn svg { width: 18px; height: 18px; }
+.fade-slide-enter-from, .fade-slide-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .fade-slide-enter-active,
-  .fade-slide-leave-active {
-    transition:
-      opacity 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-      transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  .fade-slide-enter-active, .fade-slide-leave-active {
+    transition: opacity var(--motion-reveal-duration) var(--ease-out);
   }
-
-  .track-link-btn {
-    transition:
-      background-color 0.15s var(--ease-out, ease-out),
-      transform 0.15s var(--ease-out, ease-out);
-  }
-
-  .copy-link-btn {
-    transition:
-      background-color 0.15s var(--ease-out, ease-out),
-      transform 0.15s var(--ease-out, ease-out);
-  }
+  .copy-link-btn:disabled svg { animation: spin 0.6s linear infinite; }
 }
-</style>
 
-<style scoped>
 /* Border-box is explicit here: ui-field includes padding and a border. */
 .upload-form,
 .upload-form :deep(*) { box-sizing: border-box; }
@@ -588,17 +420,17 @@ async function copyTrackUrl() {
   padding: 10px 12px;
 }
 .upload-form > label:not(.drop-area) { margin-block-end: -6px; font-size: var(--text-sm); }
-.upload-categories { border: 1px solid var(--color-line); border-radius: var(--radius-control); }
+.upload-categories { border-block-start: 1px solid var(--color-line); }
 .upload-categories summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-block-size: 44px;
-  padding: 10px 12px;
+  padding: 8px 0;
   list-style: none;
   cursor: pointer;
-  color: var(--color-muted);
+  color: var(--color-ink);
   font-size: var(--text-sm);
 }
 .upload-categories summary::-webkit-details-marker { display: none; }
@@ -609,7 +441,7 @@ async function copyTrackUrl() {
 @media (hover: hover) and (pointer: fine) {
   .upload-categories summary:hover { background: var(--color-canvas); }
 }
-.upload-categories-content { padding: 0 12px 12px; }
+.upload-categories-content :deep(.track-tag-option) { flex: 1 1 var(--category-column, 116px); }
 .upload-categories-content :deep(legend) { display: none; }
-.upload-form .upload-btn { inline-size: 100%; margin: 0; min-block-size: 44px; }
+.upload-form .upload-btn { inline-size: 100%; margin: 0; min-block-size: 44px; font-size: var(--text-sm); }
 </style>

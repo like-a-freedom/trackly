@@ -26,12 +26,37 @@ describe('AuthCallbackView', () => {
         sessionStorage.clear();
     });
 
+    it('announces token exchange progress without requiring a visual spinner', async () => {
+        mocks.query = { code: 'code', state: 'state' };
+        mocks.handleCallback.mockReturnValue(new Promise(() => {}));
+        const wrapper = mount(AuthCallbackView);
+        expect(wrapper.find('[role="status"]').text()).toContain('Completing sign in');
+        wrapper.unmount();
+    });
+
+    it('announces a callback error and exposes recovery', async () => {
+        const wrapper = mount(AuthCallbackView);
+        await flushPromises();
+        expect(wrapper.find('[role="alert"]').text()).toContain('Sign in failed');
+        await wrapper.find('button').trigger('click');
+        expect(mocks.replace).toHaveBeenCalledWith('/');
+        wrapper.unmount();
+    });
+
+    it('keeps provider diagnostics out of the recovery message', async () => {
+        mocks.query = { error: 'access_denied', error_description: 'Internal error AUTH42' };
+        const wrapper = mount(AuthCallbackView);
+        await flushPromises();
+        expect(wrapper.text()).toContain('Sign in was cancelled');
+        expect(wrapper.text()).not.toContain('AUTH42');
+    });
+
     it.each(['code', 'state'] as const)('rejects repeated %s query parameters before token exchange', async (parameter) => {
         mocks.query = { code: 'code', state: 'state', [parameter]: ['first', 'second'] };
         const wrapper = mount(AuthCallbackView);
         await flushPromises();
         expect(mocks.handleCallback).not.toHaveBeenCalled();
-        expect(wrapper.text()).toContain('Invalid callback - missing required parameters');
+        expect(wrapper.text()).toContain('Please return to the map and sign in again.');
     });
 
     it('renders a safe fallback for a non-Error rejection', async () => {
@@ -39,6 +64,6 @@ describe('AuthCallbackView', () => {
         mocks.handleCallback.mockRejectedValue(null);
         const wrapper = mount(AuthCallbackView);
         await flushPromises();
-        expect(wrapper.text()).toContain('Failed to complete sign in');
+        expect(wrapper.text()).toContain('Please return to the map and sign in again.');
     });
 });

@@ -575,6 +575,8 @@ describe('confirmation dialog', () => {
   const dialog = wrapper.get('[role="dialog"]');
   expect(dialog.attributes('aria-modal')).toBe('true');
   expect(dialog.attributes('aria-label')).toBe('Delete track');
+  expect(dialog.attributes('aria-describedby')).toBeTruthy();
+  expect(dialog.attributes('aria-describedby')).toBe(wrapper.get('.dialog-message').attributes('id'));
   await dialog.trigger('keydown', { key:'Escape' });
   expect(wrapper.emitted('cancel')).toHaveLength(1);
   wrapper.unmount();

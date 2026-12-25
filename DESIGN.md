@@ -99,7 +99,7 @@ components:
 
 Trackly uses white working surfaces, cool neutrals, dark ink and blue actions. Geography provides the visual content; controls provide a quiet structure around it. System typography keeps the interface familiar and compact.
 
-This document captures the implemented shared foundation and the new editor workspace. It is not a claim that every surface has migrated. Shared field and button primitives now appear in the editor, upload, account, authentication and confirmation flows. Existing component classes and local layout styles coexist with them; track detail, map controls, nested sections and status chips still contain compatibility styling. This is a shared foundation with incremental adoption, not complete migration.
+The map, track viewer, account and sign-in share the editor’s surfaces, control sizes, type scale and focus treatment. These screens retain their existing layouts and interaction patterns. See the [screen review](docs/audit/2026-12-25-app-surfaces.md) for before and after examples.
 
 **Key Characteristics:**
 - Calm neutral surfaces with a functional blue accent.
@@ -146,15 +146,19 @@ Points, Details and Tools share one optional left pane, 318–374px wide. Below 
 
 Track details use a full-width bottom panel on every screen, capped at half the viewport height with independently scrolling content. The map retains the full viewport width when details are expanded or collapsed. The title and actions share a row when space permits and wrap on narrow screens; long titles must not push actions outside the panel. This differs from the editor task pane.
 
+The home map uses 44px tools with an 8px gap and a 16px edge inset, reduced to 12px on narrow screens or coarse pointers. Include safe-area insets. Keep hints clear of nearby buttons. Filters and import preserve access to the zoom column and use one scroll region each, a sticky heading and a bottom shadow while more content is available.
+
+Search keeps the selected result visible as the user moves with the arrow keys. Escape returns focus to the trigger. In track details, Escape first cancels an active inline edit. Account rows keep selection, title and visibility as separate actions. Allow two lines for names on smaller screens.
+
 ## Elevation & Depth
 
-New task panes are flat, white and separated with thin borders. Floating map controls use the shared control shadows; their translucent white surface keeps the control plane distinct from arbitrary tile imagery. The editor heading, tools and overflow menu share the editor surface shadow. Exact shadow and focus values are captured in the sidecar.
+Use opaque white surfaces and thin neutral borders over map imagery. Map tools, the editor heading and floating panels share one shadow. Hover changes the surface and icon colors while the shadow stays steady. Modal content uses a 40% ink scrim.
 
 **The Structural Depth Rule.** Use elevation to separate controls from geography or to identify an overlay; do not add decorative shadows to every section.
 
 ## Shapes
 
-Shared floating controls use softly curved corners; individual tool and coordinate controls use tighter corners. Task panes remain square-edged structural regions. Existing top-bar buttons, metric pills and menus retain their distinct local shapes. Do not silently normalize those shapes while implementing an unrelated feature.
+Floating map tools and panels use 12px corners. Nested controls and fields use the 8px control radius. Coordinate inputs keep their tighter corners. The edge of a structural pane remains straight where it meets the map.
 
 ## Components
 
@@ -168,7 +172,7 @@ The shared field primitive uses a surface background, neutral border, control ra
 
 ### Navigation
 
-Task tabs divide available pane width equally. A blue bottom rule, blue text and heavier weight identify the selected tab. Map tools expose their accessible names and selected state. Native menus provide activity and method labels. Preserve focus visibility rather than relying on color alone. Auto-routing displays the manifest coverage name when available. Requests outside its declared bounds receive an explicit coverage message with manual-mode guidance; do not imply worldwide routing. Sign-in requires the browser cryptography capability provided by HTTPS or localhost; surface the explicit sign-in error rather than a silent failure. These constraints describe current behavior, not browser or routing acceptance evidence.
+Task tabs divide available pane width equally. A blue bottom rule, blue text and heavier weight identify the selected tab. Map tools expose their accessible names and selected state. Native menus provide activity and method labels. Preserve focus visibility rather than relying on color alone. Auto-routing displays the manifest coverage name when available. Requests outside its declared bounds receive an explicit coverage message with manual-mode guidance; do not imply worldwide routing. On an unsuccessful sign-in, explain the next action without showing provider diagnostics. Keep account settings out of the signed-out state.
 
 ### Chips / Containers
 
@@ -186,7 +190,7 @@ Existing top-bar metrics use pale blue rounded pills on desktop and transparent 
 ### Don't:
 - **Don't** add decorative color or imagery that competes with geography.
 - **Don't** duplicate editing controls across competing panes in the editor.
-- **Don't** claim legacy components already conform to the shared system.
+- **Don't** hide adjacent map tools behind panels or hints.
 - **Don't** replace visible state, labels or status copy with color alone.
 
 ### Disclosure motion

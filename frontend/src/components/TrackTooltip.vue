@@ -1,8 +1,14 @@
 <template>
   <div
     v-if="visible && data"
-    class="custom-tooltip ui-reveal"
-    :style="{ insetInlineStart: x + 'px', insetBlockStart: y + 'px', position: 'fixed', zIndex: 2000 }"
+    class="custom-tooltip ui-surface ui-reveal"
+    :style="{
+      insetInlineStart: x + 'px',
+      insetBlockStart: y + 'px',
+      position: 'fixed',
+      zIndex: 2000,
+      translate: `min(0px, calc(100dvw - ${x + 8}px - 100%)) min(0px, calc(100dvh - ${y + 8}px - 100%))`,
+    }"
   >
     <div class="upload-form">
       <div
@@ -120,31 +126,16 @@ function formatDataset(dataset: string | undefined): string {
 </script>
 <style scoped>
 .custom-tooltip {
-  position: fixed;
-  background: oklch(100% 0 none / 0.98);
-  border-radius: 8px;
-  box-shadow: 0 2px 12px oklch(0% 0 none / 0.18);
-  padding: 10px 16px 12px 16px; /* increased padding for better spacing */
-  color: var(--color-ink);
-  font-size: 15px;
-  min-width: 260px;
-  max-width: 500px;
-  width: auto;
-  min-height: unset; /* remove fixed min-height */
-  max-height: 440px;
-  height: auto;
+  pointer-events: none;
+  padding: 12px 16px;
+  font: 400 var(--text-sm)/var(--leading-snug) system-ui, sans-serif;
+  width: max-content;
+  max-width: min(500px, calc(100dvw - 16px));
+  max-height: min(440px, calc(100dvh - 16px));
   white-space: normal;
-  border: 1px solid oklch(90.7% 0 none);
-  opacity: 0.98;
-  z-index: 2000;
-  inset-inline-start: 0;
-  inset-block-start: 0;
   box-sizing: border-box;
-  transition: opacity 0.22s var(--ease-out, ease-out);
-  overflow-y: auto;
-  overflow-x: clip;
+  overflow: hidden;
 }
-.custom-tooltip > div { pointer-events: none; }
 .upload-form { background: none; box-shadow: none; border-radius: 0; padding: 0; gap: 0; height: auto; }
 
 /* Metric rows: distance, elevation, dates. Distances and elevations are
@@ -155,7 +146,7 @@ function formatDataset(dataset: string | undefined): string {
   margin-block-end: 4px;
   line-height: var(--leading-snug);
   padding: 0 1px;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .upload-label:last-child { margin-block-end: 0; }
@@ -171,7 +162,7 @@ function formatDataset(dataset: string | undefined): string {
 .upload-label.description {
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
-  color: oklch(38.7% 0 none);
+  color: var(--color-ink);
   margin-block-end: 10px;
   text-wrap: pretty;
 }
@@ -197,15 +188,7 @@ function formatDataset(dataset: string | undefined): string {
 }
 @media (max-width: 600px) {
   .custom-tooltip {
-    font-size: 13px;
-    min-width: 200px;
-    max-width: 95vw;
-    width: auto;
-    padding: 8px 12px 10px 12px;
-    height: auto;
-    min-height: unset;
-    max-height: 350px;
-    overflow-x: clip;
+    padding: 8px 12px;
   }
 }
 </style>

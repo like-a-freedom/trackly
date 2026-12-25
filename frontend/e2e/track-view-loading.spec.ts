@@ -182,7 +182,7 @@ test.describe("Track View — Loading & Rendering", () => {
     await expect(page).toHaveURL("/", { timeout: 5000 });
   });
 
-  test("Share and Export buttons are visible in detail panel header", async ({
+  test("Share stays visible and More reveals GPX export", async ({
     page,
   }: {
     page: Page;
@@ -194,12 +194,11 @@ test.describe("Track View — Loading & Rendering", () => {
       timeout: 10000,
     });
 
-    // Share and Export buttons
-    await expect(page.locator(".share-track-btn").first()).toBeVisible({
-      timeout: 3000,
-    });
-    await expect(page.locator(".export-gpx-btn").first()).toBeVisible({
-      timeout: 3000,
-    });
+    await expect(page.getByRole("button", { name: "Share track", exact: true })).toBeVisible();
+    const more = page.getByRole("button", { name: "More track actions" });
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Export GPX" })).toBeVisible();
   });
 });

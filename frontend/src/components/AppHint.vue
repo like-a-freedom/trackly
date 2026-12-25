@@ -6,6 +6,7 @@ let closeActiveHint: (() => void) | undefined;
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 const props = defineProps<{target: HTMLElement; text: string}>();
 const tooltip = ref<HTMLElement>();
+const placement = props.target.closest<HTMLElement>('[data-hint-placement]')?.dataset.hintPlacement;
 // The module-scoped counter is read by the next mounted instance.
 // eslint-disable-next-line no-useless-assignment
 const id = `hint-${nextHintId++}`;
@@ -73,7 +74,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <span ref="tooltip" :id="id" popover="manual" role="tooltip" class="app-hint"
+  <span ref="tooltip" :id="id" popover="manual" role="tooltip" class="app-hint" :data-placement="placement"
     :style="{'position-anchor':anchor}" @click.stop @mouseenter="handleKeepOpen" @mouseleave="handleLeave">{{ text }}</span>
 </template>
 <style scoped>
@@ -88,10 +89,10 @@ onBeforeUnmount(() => {
   padding-block: 8px;
   padding-inline: 12px;
   border: 1px solid var(--color-line);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-ink);
-  box-shadow: 0 2px 12px oklch(0% 0 none / 0.15);
+  box-shadow: var(--control-shadow);
   font: 400 0.8125rem/1.4 var(--font-family, system-ui, sans-serif);
   text-align: start;
   white-space: normal;
@@ -104,6 +105,9 @@ onBeforeUnmount(() => {
     position-area: block-start;
     position-try-fallbacks: --hint-inline-end, --hint-inline-start, flip-block;
   }
+  .app-hint[data-placement="side"] { position-area: inline-end; }
+  .app-hint[data-placement="below"] { position-area: block-end; }
+  .app-hint[data-placement="corner"] { position-area: block-end inline-end; }
 }
 @position-try --hint-inline-end { position-area: inline-end; }
 @position-try --hint-inline-start { position-area: inline-start; }

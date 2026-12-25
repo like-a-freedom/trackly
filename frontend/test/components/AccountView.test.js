@@ -154,8 +154,8 @@ describe('AccountView', () => {
             // Find elevation stat (contains "m" suffix)
             const elevationStats = stats.filter((s) => s.text().includes('m') && !s.text().includes('km'));
             expect(elevationStats.length).toBeGreaterThan(0);
-            // First track: 150.5 -> "151m" (rounded)
-            expect(elevationStats[0].text()).toContain('151m');
+            // First track: 150.5 -> "151 m" (rounded)
+            expect(elevationStats[0].text()).toContain('151 m');
         });
     });
 
@@ -1115,7 +1115,7 @@ describe('AccountView', () => {
             );
             if (elevationStats.length > 0) {
                 // Should be a whole number followed by 'm'
-                expect(elevationStats[0].text()).toMatch(/^\d+m$/);
+                expect(elevationStats[0].text()).toMatch(/^\d+ m$/);
             }
         });
 

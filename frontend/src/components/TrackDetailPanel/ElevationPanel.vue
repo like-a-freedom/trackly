@@ -93,7 +93,7 @@ function handleChartModeChange(mode) {
     <div v-if="hasElevationOrHeartRateData" class="stats-section">
         <div class="section-header">
             <h3>{{ hasElevationData ? 'Elevation' : 'Recorded data' }}</h3>
-            <button v-if="hasAnyChartData" type="button" class="min-h-11 border-0 bg-transparent text-sm font-medium text-action"
+            <button v-if="hasAnyChartData" type="button" class="ui-control px-2 text-sm font-medium text-action"
                 :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? 'Hide profile' : 'Show profile' }}</button>
             <div class="header-actions">
                 <!-- Force Update Elevation Button -->

@@ -8,12 +8,13 @@ const hint = computed(() => props.persisted
   : 'Distance markers. For this visit only. Browser storage is unavailable.');
 </script>
 <template>
-  <button v-tooltip="hint" type="button" class="distance-markers-btn"
+  <button v-tooltip="hint" type="button" class="distance-markers-btn ui-control"
     aria-label="Distance markers" :aria-pressed="enabled" @click="emit('toggle', !enabled)">
     <Ruler :size="16" aria-hidden="true" />
   </button>
 </template>
 <style scoped>
+.distance-markers-btn { min-inline-size: 44px; min-block-size: 44px; }
 .distance-markers-btn[aria-pressed="true"] {
   color: var(--color-action);
   background: color-mix(in oklch, var(--color-action) 10%, transparent);

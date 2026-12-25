@@ -7,7 +7,8 @@
     >
       <div
         ref="dialogElement"
-        class="dialog"
+        class="dialog ui-surface"
+        :aria-describedby="messageId"
         role="dialog"
         aria-modal="true"
         :aria-label="title || 'Confirm action'"
@@ -22,7 +23,7 @@
           >
             {{ title }}
           </h3>
-          <p class="dialog-message">
+          <p :id="messageId" class="dialog-message">
             {{ message }}
           </p>
         </div>
@@ -46,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, onBeforeUnmount } from 'vue';
+import { ref, nextTick, onBeforeUnmount, useId } from 'vue';
 import { useModalIsolation } from '../composables/useModalIsolation';
 
 interface Props {
@@ -70,6 +71,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const messageId = useId();
 const visible = ref(false);
 const dialogElement = ref<HTMLElement | null>(null);
 useModalIsolation(visible, dialogElement);
@@ -130,104 +132,43 @@ defineExpose({
 .dialog-overlay {
   position: fixed;
   inset: 0;
-  background: oklch(0% 0 none / 0.6);
+  background: var(--overlay-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 4000;
-  padding: 20px;
+  padding: var(--map-top) var(--map-right) var(--map-bottom) var(--map-left);
 }
-
 .dialog {
-  background: var(--color-surface);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px oklch(0% 0 none / 0.3);
-  max-width: 450px;
-  width: 100%;
-  max-height: 90vh;
-  overflow: clip;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dialog {
-    animation: dialog-in 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-}
-
-.dialog-content {
-  padding: 24px 24px 20px 24px;
-}
-
-.dialog-title {
-  margin: 0 0 12px 0;
-  font-size: 1.2em;
-  font-weight: 600;
-  color: var(--color-ink);
-}
-
-.dialog-message {
-  margin: 0;
-  font-size: 0.95em;
-  line-height: 1.5;
-  color: oklch(38.7% 0 none);
-}
-
-.dialog-actions {
-  padding: 16px 24px 24px 24px;
   display: flex;
-  gap: 12px;
+  flex-direction: column;
+  inline-size: min(440px, 100%);
+  max-block-size: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dialog-content {
+  padding: 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  min-block-size: 44px;
+}
+.dialog-title { margin: 0 0 8px; font-size: var(--text-md); font-weight: var(--weight-bold); }
+.dialog-message { margin: 0; font-size: var(--text-sm); line-height: var(--leading-normal); }
+.dialog-actions {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
+  padding: 0 20px 20px;
 }
-
-.dialog-btn { min-width: 80px; }
-
-
-
-
-
-.dialog-btn:active {
-  transform: scale(0.98);
-}
-
-.dialog-fade-enter-active,
-.dialog-fade-leave-active {
-  transition: opacity 0.3s var(--ease-out, ease-out);
-}
-
-.dialog-fade-enter-from,
-.dialog-fade-leave-to {
-  opacity: 0;
-}
-
-@keyframes dialog-in {
-  from {
-    opacity: 0;
-    transform: scale(0.95) translateY(-20px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-/* Mobile responsiveness */
+.dialog-btn { min-width: 80px; max-width: 100%; }
+.dialog-fade-enter-from, .dialog-fade-leave-to { opacity: 0; }
 @media (max-width: 500px) {
-  .dialog {
-    margin: 20px;
-    max-width: calc(100vw - 40px);
-  }
-  
-  .dialog-content {
-    padding: 20px 20px 16px 20px;
-  }
-  
-  .dialog-actions {
-    padding: 12px 20px 20px 20px;
-    flex-direction: column-reverse;
-  }
-  
-  .dialog-btn {
-    width: 100%;
-  }
+  .dialog-content { padding: 16px; }
+  .dialog-actions { padding: 0 16px 16px; flex-direction: column-reverse; }
+  .dialog-btn { width: 100%; }
 }
 </style>

@@ -1,14 +1,16 @@
 <template>
-  <div class="account-page">
+  <div class="account-page text-ink">
     <div v-if="accountActionError" role="alert" class="mx-4 mbs-4 flex items-center gap-3 rounded border border-danger bg-surface p-3 text-sm text-danger">
       <span>{{ accountActionError }}</span>
-      <button v-if="failedAccountAction" type="button" class="min-h-11 shrink-0 rounded border border-line bg-surface px-3 text-ink" :disabled="!!accountActionPending" @click="handleRetryAccountAction">Retry</button>
+      <button v-if="failedAccountAction" type="button" class="ui-secondary shrink-0" :disabled="!!accountActionPending" @click="handleRetryAccountAction">Retry</button>
     </div>
-    <p v-if="accountActionPending" role="status" class="mx-4 text-sm text-muted">{{ accountActionPending === 'delete' ? 'Deleting account…' : accountActionPending === 'logout' ? 'Signing out…' : 'Confirm account deletion' }}</p>
+    <p v-if="accountActionPending && accountActionPending !== 'confirm-delete'" role="status" class="mx-4 text-sm text-muted">
+      {{ accountActionPending === 'delete' ? 'Deleting account…' : 'Signing out…' }}
+    </p>
     <!-- Header with profile and settings -->
     <header class="account-header">
       <button
-        class="back-btn"
+        class="back-btn ui-secondary"
         v-tooltip="'Back to map'" :aria-label="'Back to map'"
         @click="goBack"
       >
@@ -26,7 +28,7 @@
         <span>Back</span>
       </button>
 
-      <div class="header-profile">
+      <div v-if="user" class="header-profile">
         <div class="header-avatar">
           <img
             v-if="user?.avatar_url"
@@ -49,41 +51,25 @@
         <span class="header-user-name">{{ user?.name || "User" }}</span>
       </div>
 
-      <div class="header-actions">
+      <div v-if="user" class="header-actions">
         <button
           :ref="el => { settingsMenu.buttonRef.value = el }"
-          class="settings-btn"
+          class="settings-btn ui-secondary"
           v-tooltip="'Settings'" :aria-label="'Settings'"
           :disabled="!!accountActionPending"
           @click="settingsMenu.toggle"
         >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <circle
-              cx="12"
-              cy="12"
-              r="3"
-            />
-            <path
-              d="M12 1v6m0 6v6m10-7h-6M8 12H2m16.65-6.65l-4.24 4.24m-4.82 4.82L4.35 19.07M19.07 19.07l-4.24-4.24m-4.82-4.82L4.77 4.77"
-            />
-          </svg>
+          <Settings :size="20" aria-hidden="true" />
         </button>
 
         <!-- Settings dropdown menu -->
         <div
           v-if="settingsMenu.showMenu.value"
           :ref="el => { settingsMenu.menuRef.value = el }"
-          class="settings-menu ui-reveal"
+          class="settings-menu ui-surface ui-reveal"
         >
           <button
-            class="menu-item"
+            class="menu-item ui-control"
             @click="handleEditNickname"
           >
             <svg
@@ -104,7 +90,7 @@
             Edit Nickname
           </button>
           <button
-            class="menu-item menu-item-danger"
+            class="menu-item menu-item-danger ui-control"
             @click="confirmDeleteAccount"
           >
             <svg
@@ -159,14 +145,14 @@
       >
         <div
           ref="nicknameModalElement"
-          class="modal-content"
+          class="modal-content ui-surface"
           role="dialog" aria-modal="true" aria-label="Edit nickname" tabindex="-1"
           @click.stop
         >
           <div class="modal-header">
             <h3>Edit Nickname</h3>
             <button
-              class="modal-close"
+              class="modal-close ui-control"
               aria-label="Close nickname editor"
               @click="nicknameEdit.close"
             >
@@ -204,6 +190,8 @@
                 v-model="nicknameEdit.editValue.value"
                 type="text"
                 class="form-input ui-field"
+                :aria-invalid="!!nicknameEdit.error.value"
+                :aria-describedby="nicknameEdit.error.value ? 'nickname-error' : 'nickname-hint'"
                 placeholder="Enter a nickname..."
                 maxlength="50"
                 :disabled="nicknameEdit.saving.value"
@@ -211,12 +199,12 @@
               >
               <p
                 v-if="nicknameEdit.error.value"
-                class="form-error"
+                id="nickname-error" role="alert" class="form-error"
               >
                 {{ nicknameEdit.error.value }}
               </p>
-              <p class="form-hint">
-                1-50 characters, alphanumeric with underscores and hyphens
+              <p v-else id="nickname-hint" class="form-hint">
+                Use 3-30 characters. Latin letters, numbers, underscores and hyphens are allowed.
               </p>
             </div>
           </div>
@@ -243,7 +231,7 @@
     <!-- Loading state -->
     <div
       v-if="isLoading"
-      class="loading-container"
+      class="loading-container" role="status"
     >
       <div class="spinner" />
       <p>Loading account...</p>
@@ -252,7 +240,7 @@
     <section v-else-if="!user" class="mx-auto flex max-w-md flex-col items-center gap-4 px-6 py-12 text-center">
       <h2 class="text-xl font-semibold">Sign in to view your tracks</h2>
       <p>Access your saved collection and account settings.</p>
-      <LoginButton />
+      <LoginButton show-label />
     </section>
 
     <!-- Account content -->
@@ -261,7 +249,7 @@
       class="account-content"
     >
       <!-- My Tracks Section -->
-      <section class="account-section tracks-section">
+      <section class="account-section tracks-section ui-surface">
         <div class="section-header">
           <h2>My Tracks</h2>
           <span class="track-count">{{ search.filteredTracks.value.length }} shown · {{ trackList.tracks.value.length }} loaded</span>
@@ -276,8 +264,8 @@
             <p class="m-0">{{ trackList.hasMore.value ? `Searching ${trackList.tracks.value.length} loaded tracks.` : `Searching all ${trackList.tracks.value.length} tracks.` }} Selection applies to shown tracks.</p>
             <p v-if="trackList.hasMore.value" class="m-0">{{ remainingTracks }} {{ remainingTracks === 1 ? 'track' : 'tracks' }} not loaded yet.</p>
           </div>
-          <button v-if="trackList.hasMore.value && search.query.value.trim()" type="button" class="min-h-11 rounded border border-line bg-surface px-3 text-sm text-ink" :disabled="trackList.loading.value" @click="trackList.loadMore">Load more tracks to search</button>
-          <p v-if="bulkOps.error.value" class="text-sm text-red-800" role="alert">{{ bulkOps.error.value }}</p>
+          <button v-if="trackList.hasMore.value && search.query.value.trim()" type="button" class="ui-secondary" :disabled="trackList.loading.value" @click="trackList.loadMore">Load more tracks to search</button>
+          <p v-if="bulkOps.error.value" class="text-sm text-danger" role="alert">{{ bulkOps.error.value }}</p>
           <div class="search-box">
             <svg
               width="16"
@@ -315,7 +303,7 @@
             </label>
             <button
               v-if="selectedTrackIds.length > 0"
-              class="btn-bulk"
+              class="btn-bulk ui-secondary"
               :disabled="bulkOps.bulkOperating.value"
               @click="bulkOps.bulkToggleVisibility"
             >
@@ -338,7 +326,7 @@
             </button>
             <button
               v-if="selectedTrackIds.length > 0"
-              class="btn-bulk btn-bulk-danger"
+              class="btn-bulk btn-bulk-danger ui-secondary"
               :disabled="bulkOps.bulkOperating.value"
               @click="bulkOps.bulkDelete"
             >
@@ -362,7 +350,7 @@
 
         <div
           v-if="trackList.loading.value"
-          class="tracks-loading"
+          class="tracks-loading" role="status"
         >
           <div class="spinner-small" />
           <span>Loading tracks...</span>
@@ -469,7 +457,7 @@
                         d="M16,6L18.29,8.29L13.41,13.17L9.41,9.17L2,16.59L3.41,18L9.41,12L13.41,16L19.71,9.71L22,12V6H16Z"
                       />
                     </svg>
-                    {{ Math.round(track.elevation_gain) }}m
+                    {{ Math.round(track.elevation_gain) }} m
                   </span>
                   <span class="track-date">{{
                     formatDate(track.created_at)
@@ -477,7 +465,7 @@
                 </div>
               </a>
               <button
-                class="visibility-toggle"
+                class="visibility-toggle ui-secondary"
                 :class="{ public: track.is_public }"
                 :disabled="togglingVisibility === track.id"
                 v-tooltip="track.is_public ? 'Make private' : 'Make public'"
@@ -549,7 +537,7 @@
 
         <button
           v-if="trackList.hasMore.value"
-          class="btn-load-more"
+          class="btn-load-more ui-secondary"
           :disabled="trackList.loading.value"
           @click="trackList.loadMore"
         >
@@ -562,6 +550,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from "vue";
+import { Settings } from "lucide-vue-next";
 import { useRouter } from "vue-router";
 import LoginButton from "../components/LoginButton.vue";
 import { useAuthStore } from "../stores/auth";
@@ -715,7 +704,7 @@ onMounted(async () => {
 <style scoped>
 .account-page {
   min-height: 100vh;
-  background: oklch(97.5% 0.0045 258.3);
+  background: var(--color-canvas);
 }
 
 .account-header {
@@ -725,7 +714,7 @@ onMounted(async () => {
   gap: 16px;
   padding: 16px 24px;
   background: var(--color-surface);
-  border-block-end: 1px solid oklch(92.8% 0.0058 264.5);
+  border-block-end: 1px solid var(--color-line);
   position: sticky;
   inset-block-start: 0;
   z-index: 100;
@@ -737,10 +726,10 @@ onMounted(async () => {
   gap: 6px;
   padding: 8px 12px;
   background: transparent;
-  border: 1px solid oklch(92.8% 0.0058 264.5);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
   color: var(--color-ink);
-  font-size: 0.9em;
+  font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 0.2s var(--ease-out, ease-out),
@@ -754,8 +743,8 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .back-btn:hover {
-    background: oklch(96.7% 0.0029 none);
-    border-color: oklch(87.2% 0.0093 258.3);
+    background: var(--color-canvas);
+    border-color: var(--color-line);
   }
 }
 
@@ -772,7 +761,7 @@ onMounted(async () => {
   height: 36px;
   border-radius: 50%;
   overflow: clip;
-  background: oklch(92.8% 0.0058 264.5);
+  background: var(--color-line);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -787,11 +776,12 @@ onMounted(async () => {
 }
 
 .header-user-name {
-  font-size: 1em;
+  min-width: 0;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--color-ink);
   white-space: nowrap;
-  overflow: clip;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 
@@ -804,10 +794,10 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   background: transparent;
-  border: 1px solid oklch(92.8% 0.0058 264.5);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
   color: var(--color-ink);
   cursor: pointer;
@@ -821,8 +811,8 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .settings-btn:hover {
-    background: oklch(96.7% 0.0029 none);
-    border-color: oklch(87.2% 0.0093 258.3);
+    background: var(--color-canvas);
+    border-color: var(--color-line);
   }
 }
 
@@ -832,9 +822,9 @@ onMounted(async () => {
   inset-inline-end: 0;
   min-width: 200px;
   background: var(--color-surface);
-  border: 1px solid oklch(92.8% 0.0058 264.5);
-  border-radius: 10px;
-  box-shadow: 0 4px 12px oklch(0% 0 none / 0.15);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  box-shadow: var(--control-shadow);
   padding: 6px;
   z-index: 1000;
 }
@@ -842,13 +832,14 @@ onMounted(async () => {
 .menu-item {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 10px;
   width: 100%;
   padding: 10px 12px;
   background: transparent;
   border: none;
-  border-radius: 6px;
-  font-size: 0.9em;
+  border-radius: 8px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--color-ink);
   text-align: start;
@@ -862,7 +853,7 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .menu-item:hover {
-    background: oklch(96.7% 0.0029 none);
+    background: var(--color-canvas);
   }
 }
 
@@ -872,13 +863,13 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .menu-item-danger:hover {
-    background: oklch(97.1% 0.0129 17.4);
+    background: color-mix(in oklch, var(--color-danger) 6%, var(--color-surface));
   }
 }
 
 .menu-separator {
   height: 1px;
-  background: oklch(92.8% 0.0058 264.5);
+  background: var(--color-line);
   margin: 6px 0;
 }
 
@@ -886,7 +877,7 @@ onMounted(async () => {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: oklch(0% 0 none / 0.5);
+  background: var(--overlay-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -895,24 +886,27 @@ onMounted(async () => {
 }
 
 .modal-content {
-  background: var(--color-surface);
-  border-radius: 12px;
+  box-sizing: border-box;
   width: 100%;
   max-width: 480px;
-  box-shadow: 0 20px 25px -5px oklch(0% 0 none / 0.1);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 24px;
-  border-block-end: 1px solid oklch(92.8% 0.0058 264.5);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 24px;
+  border-block-end: 1px solid var(--color-line);
 }
 
 .modal-header h3 {
   margin: 0;
-  font-size: 1.1em;
+  font-size: 1.125rem;
   font-weight: 600;
   color: var(--color-ink);
 }
@@ -921,11 +915,11 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--color-muted);
   cursor: pointer;
   transition: background-color 0.15s var(--ease-out, ease-out),
@@ -938,7 +932,7 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .modal-close:hover {
-    background: oklch(96.7% 0.0029 none);
+    background: var(--color-canvas);
     color: var(--color-ink);
   }
 }
@@ -953,7 +947,7 @@ onMounted(async () => {
   justify-content: flex-end;
   gap: 12px;
   padding: 16px 24px;
-  border-block-start: 1px solid oklch(92.8% 0.0058 264.5);
+  border-block-start: 1px solid var(--color-line);
 }
 
 .form-group {
@@ -962,7 +956,7 @@ onMounted(async () => {
 
 .form-label {
   display: block;
-  font-size: 0.9em;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--color-ink);
   margin-block-end: 8px;
@@ -971,15 +965,19 @@ onMounted(async () => {
 
 
 
+.form-input {
+  box-sizing: border-box;
+}
+
 .form-error {
   margin: 8px 0 0 0;
-  font-size: 0.85em;
+  font-size: 0.8125rem;
   color: var(--color-danger);
 }
 
 .form-hint {
   margin: 8px 0 0 0;
-  font-size: 0.8em;
+  font-size: 0.8125rem;
   color: var(--color-muted);
 }
 
@@ -996,16 +994,16 @@ onMounted(async () => {
 .spinner {
   width: 40px;
   height: 40px;
-  border: 3px solid oklch(90.7% 0 none);
-  border-block-start-color: var(--accent);
+  border: 3px solid var(--color-line);
+  border-block-start-color: var(--color-action);
   border-radius: 50%;
 }
 
 .spinner-small {
   width: 20px;
   height: 20px;
-  border: 2px solid oklch(90.7% 0 none);
-  border-block-start-color: var(--accent);
+  border: 2px solid var(--color-line);
+  border-block-start-color: var(--color-action);
   border-radius: 50%;
 }
 
@@ -1033,9 +1031,6 @@ onMounted(async () => {
 }
 
 .account-section {
-  background: var(--color-surface);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px oklch(0% 0 none / 0.08);
   overflow: clip;
 }
 
@@ -1044,20 +1039,20 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   padding: 20px 24px;
-  border-block-end: 1px solid oklch(95.5% 0 none);
+  border-block-end: 1px solid var(--color-line);
 }
 
 .section-header h2 {
   margin: 0;
-  font-size: 1.1em;
+  font-size: 1.125rem;
   font-weight: 600;
   color: var(--color-ink);
 }
 
 .track-count {
-  font-size: 0.9em;
+  font-size: 0.875rem;
   color: var(--color-muted);
-  background: oklch(96.7% 0.0029 none);
+  background: var(--color-canvas);
   padding: 4px 10px;
   border-radius: 12px;
 }
@@ -1069,8 +1064,8 @@ onMounted(async () => {
   justify-content: space-between;
   gap: 16px;
   padding: 16px 24px;
-  border-block-end: 1px solid oklch(95.5% 0 none);
-  background: oklch(98.5% 0 none);
+  border-block-end: 1px solid var(--color-line);
+  background: var(--color-canvas);
   flex-wrap: wrap;
 }
 
@@ -1079,22 +1074,27 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   flex: 1;
-  min-width: 200px;
+  min-width: min(200px, 100%);
+  min-height: 44px;
+  box-sizing: border-box;
   max-width: 300px;
   padding: 8px 12px;
   background: var(--color-surface);
-  border: 1px solid oklch(92.8% 0.0058 264.5);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
   color: var(--color-muted);
 }
 
 .search-box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-action) 16%, transparent);
+  border-color: var(--color-action);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 .search-input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   border: none;
   background: transparent;
   color: var(--color-ink);
@@ -1115,8 +1115,9 @@ onMounted(async () => {
 .select-all-label {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.85em;
+  min-height: 44px;
+  gap: 8px;
+  font-size: 0.8125rem;
   color: var(--color-muted);
   cursor: pointer;
   user-select: none;
@@ -1131,10 +1132,10 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  background: oklch(96.7% 0.0029 none);
-  border: 1px solid oklch(87.2% 0.0093 258.3);
-  border-radius: 6px;
-  font-size: 0.8em;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--color-ink);
   cursor: pointer;
@@ -1148,8 +1149,8 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .btn-bulk:hover:not(:disabled) {
-    background: oklch(92.8% 0.0058 264.5);
-    border-color: oklch(71.4% 0.0192 261.3);
+    background: var(--color-line);
+    border-color: var(--color-muted);
   }
 }
 
@@ -1160,13 +1161,13 @@ onMounted(async () => {
 
 .btn-bulk-danger {
   color: var(--color-danger);
-  border-color: oklch(80.8% 0.1035 19.6);
+  border-color: var(--color-danger);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .btn-bulk-danger:hover:not(:disabled) {
-    background: oklch(97.1% 0.0129 17.4);
-    border-color: oklch(71.1% 0.1661 22.2);
+    background: color-mix(in oklch, var(--color-danger) 6%, var(--color-surface));
+    border-color: var(--color-danger);
   }
 }
 
@@ -1189,7 +1190,7 @@ onMounted(async () => {
 }
 
 .empty-icon {
-  color: oklch(87.2% 0.0093 258.3);
+  color: var(--color-line);
 }
 
 .tracks-empty p {
@@ -1211,7 +1212,7 @@ onMounted(async () => {
   align-items: center;
   gap: 12px;
   padding: 16px 24px;
-  border-block-end: 1px solid oklch(95.5% 0 none);
+  border-block-end: 1px solid var(--color-line);
   transition: background-color 0.15s var(--ease-out, ease-out);
 }
 
@@ -1221,16 +1222,20 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .track-card:hover {
-    background: oklch(98.5% 0.0017 none);
+    background: var(--color-canvas);
   }
 }
 
 .track-card.selected {
-  background: oklch(97% 0.0142 254.6);
+  background: var(--color-soft);
 }
 
 .track-checkbox {
   flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
   cursor: pointer;
 }
 
@@ -1259,7 +1264,7 @@ onMounted(async () => {
 .track-meta {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -1267,7 +1272,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.85em;
+  font-size: 0.8125rem;
   color: var(--color-muted);
 }
 
@@ -1276,7 +1281,7 @@ onMounted(async () => {
 }
 
 .track-date {
-  font-size: 0.8em;
+  font-size: 0.8125rem;
   color: var(--color-muted);
 }
 
@@ -1284,14 +1289,15 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  border-radius: 16px;
-  font-size: 0.75em;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
   font-weight: 600;
-  text-transform: uppercase;
-  background: oklch(96.7% 0.0029 none);
+  background: var(--color-canvas);
   color: var(--color-muted);
-  border: 1px solid oklch(92.8% 0.0058 264.5);
+  border: 1px solid var(--color-line);
   cursor: pointer;
   transition: background-color 0.15s var(--ease-out, ease-out),
     border-color 0.15s var(--ease-out, ease-out);
@@ -1308,20 +1314,20 @@ onMounted(async () => {
 }
 
 .visibility-toggle.public {
-  background: oklch(96.2% 0.0434 156.7);
+  background: color-mix(in oklch, var(--color-success) 6%, var(--color-surface));
   color: var(--color-success);
-  border-color: oklch(87.1% 0.1363 154.4);
+  border-color: color-mix(in oklch, var(--color-success) 30%, var(--color-line));
 }
 
 @media (hover: hover) and (pointer: fine) {
   .visibility-toggle:hover:not(:disabled) {
-    background: oklch(92.8% 0.0058 264.5);
-    border-color: oklch(87.2% 0.0093 258.3);
+    background: var(--color-line);
+    border-color: var(--color-line);
   }
 
   .visibility-toggle.public:hover:not(:disabled) {
-    background: oklch(92.5% 0.0806 156);
-    border-color: oklch(80% 0.1821 151.7);
+    background: color-mix(in oklch, var(--color-success) 10%, var(--color-surface));
+    border-color: var(--color-success);
   }
 }
 
@@ -1330,10 +1336,10 @@ onMounted(async () => {
   width: calc(100% - 48px);
   margin: 16px 24px 24px;
   padding: 12px;
-  background: oklch(96.7% 0.0029 none);
-  border: 1px solid oklch(92.8% 0.0058 264.5);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
-  font-size: 0.9em;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--color-ink);
   cursor: pointer;
@@ -1347,7 +1353,7 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .btn-load-more:hover:not(:disabled) {
-    background: oklch(92.8% 0.0058 264.5);
+    background: var(--color-line);
   }
 }
 
@@ -1367,11 +1373,13 @@ onMounted(async () => {
   }
 
   .back-btn {
+    min-width: 44px;
+    min-height: 44px;
     padding: 8px;
   }
 
   .header-user-name {
-    font-size: 0.9em;
+    font-size: 0.875rem;
   }
 
   .header-avatar {
@@ -1389,6 +1397,8 @@ onMounted(async () => {
   }
 
   .modal-content {
+    max-height: 100dvh;
+    overflow-y: auto;
     border-radius: 12px 12px 0 0;
     max-width: none;
   }
@@ -1398,11 +1408,11 @@ onMounted(async () => {
   }
 
   .section-header {
-    padding: 16px 20px;
+    padding: 16px;
   }
 
   .tracks-toolbar {
-    padding: 12px 20px;
+    padding: 12px 16px;
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
@@ -1424,8 +1434,14 @@ onMounted(async () => {
     padding: 12px 20px;
   }
 
-  .track-info {
-    min-width: 0;
+  .track-name {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: var(--leading-snug);
   }
 
   .visibility-toggle span {
@@ -1434,7 +1450,7 @@ onMounted(async () => {
 
   .visibility-toggle {
     padding: 8px;
-    border-radius: 50%;
+    border-radius: 8px;
   }
 
   .btn-load-more {
