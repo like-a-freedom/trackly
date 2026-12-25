@@ -1,10 +1,10 @@
 import { ref, computed, type Ref, type ComputedRef } from 'vue';
 import L from 'leaflet';
-import 'leaflet.markercluster';
+import { MarkerClusterGroup, type MarkerCluster, type MarkerClusterGroupOptions } from 'leaflet.markercluster';
 import type { LatLngTuple } from '@/types';
 
 // Default clustering configuration
-const DEFAULT_CLUSTER_CONFIG: L.MarkerClusterGroupOptions = {
+const DEFAULT_CLUSTER_CONFIG: MarkerClusterGroupOptions = {
     // Show individual tracks when zoomed in beyond this level
     disableClusteringAtZoom: 11,
     // Maximum cluster radius in pixels
@@ -41,7 +41,7 @@ interface TrackData {
  * Handles conversion of track polylines to cluster markers and cluster management
  */
 export function useTrackClustering() {
-    const clusterGroup: Ref<L.MarkerClusterGroup | null> = ref(null);
+    const clusterGroup: Ref<MarkerClusterGroup | null> = ref(null);
     const isClusteringEnabled: Ref<boolean> = ref(true);
     const currentZoomLevel: Ref<number> = ref(10);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -128,7 +128,7 @@ export function useTrackClustering() {
     /**
      * Create custom cluster icon
      */
-    function createClusterIcon(cluster: L.MarkerCluster): L.DivIcon {
+    function createClusterIcon(cluster: MarkerCluster): L.DivIcon {
         const count = cluster.getChildCount();
         let className = 'track-cluster-small';
 
@@ -149,10 +149,10 @@ export function useTrackClustering() {
     /**
      * Initialize cluster group with configuration and performance optimizations
      */
-    function initializeClusterGroup(config: Partial<L.MarkerClusterGroupOptions> = {}): L.MarkerClusterGroup {
+    function initializeClusterGroup(config: Partial<MarkerClusterGroupOptions> = {}): MarkerClusterGroup {
         const finalConfig = { ...clusterConfig.value, ...config };
 
-        const group = L.markerClusterGroup({
+        const group = new MarkerClusterGroup({
             disableClusteringAtZoom: finalConfig.disableClusteringAtZoom,
             maxClusterRadius: finalConfig.maxClusterRadius,
             showCoverageOnHover: finalConfig.showCoverageOnHover,
@@ -189,7 +189,7 @@ export function useTrackClustering() {
      */
     function addTracksToCluster(
         tracks: TrackData[],
-        cluster: L.MarkerClusterGroup,
+        cluster: MarkerClusterGroup,
         filterFn: ((track: TrackData) => boolean) | null = null,
         strategy: 'center' | 'start' = 'center'
     ): void {
@@ -260,7 +260,7 @@ export function useTrackClustering() {
     /**
      * Update clustering configuration
      */
-    function updateClusterConfig(newConfig: Partial<L.MarkerClusterGroupOptions>): void {
+    function updateClusterConfig(newConfig: Partial<MarkerClusterGroupOptions>): void {
         clusterConfig.value = { ...clusterConfig.value, ...newConfig };
     }
 
@@ -307,8 +307,9 @@ export function useTrackClustering() {
                 }
 
                 // Remove all event listeners from cluster group
-                if (clusterGroup.value.off) {
-                    clusterGroup.value.off();
+                const groupAsLayerGroup = clusterGroup.value as unknown as L.LayerGroup;
+                if (groupAsLayerGroup.off) {
+                    groupAsLayerGroup.off();
                 }
 
                 clusterGroup.value = null;

@@ -8,8 +8,7 @@
 import { ref, watch, onMounted, onUnmounted, inject } from 'vue';
 import { capitalize } from '../utils/string';
 import L from 'leaflet';
-import 'leaflet.markercluster';
-import 'leaflet.markercluster/dist/MarkerCluster.css';
+import { MarkerClusterGroup, type MarkerCluster } from 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import type { MapAdapter, MapLayer } from '../map/MapAdapter';
 
@@ -47,7 +46,7 @@ const mapAdapter = inject<MapAdapter | null>('mapAdapter', null);
 const leafletMap = inject<{ getZoom?: unknown; mapObject?: L.Map; leafletObject?: L.Map } | null>('leafletMap', null);
 
 // Cluster group reference
-const clusterGroup = ref<L.MarkerClusterGroup | null>(null);
+const clusterGroup = ref<MarkerClusterGroup | null>(null);
 
 // Create POI icon
 function createPoiIcon() {
@@ -67,7 +66,7 @@ function createPoiIcon() {
 }
 
 // Create cluster icon with count
-function createClusterIcon(cluster: L.MarkerCluster): L.DivIcon {
+function createClusterIcon(cluster: MarkerCluster): L.DivIcon {
   const count = cluster.getChildCount();
   
   // Size and color based on count
@@ -131,7 +130,7 @@ function initClusterGroup(map: L.Map) {
     }
   }
 
-  clusterGroup.value = L.markerClusterGroup({
+  clusterGroup.value = new MarkerClusterGroup({
     disableClusteringAtZoom: props.disableClusteringAtZoom,
     maxClusterRadius: props.maxClusterRadius,
     showCoverageOnHover: false,

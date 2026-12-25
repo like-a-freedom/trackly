@@ -12,7 +12,7 @@
  */
 
 import L from 'leaflet';
-import 'leaflet.markercluster';
+import { MarkerClusterGroup, type MarkerClusterGroupOptions } from 'leaflet.markercluster';
 import 'leaflet.heat';
 import type { Map, Layer, GeoJSON, Polyline } from 'leaflet';
 import type { LatLngTuple } from '@/types';
@@ -30,8 +30,6 @@ import type {
     ControlPosition,
 } from './MapAdapter';
 
-// Type aliases for plugins
-type MarkerClusterGroup = L.MarkerClusterGroup;
 const NATIVE_LAYER = Symbol('nativeLeafletLayer');
 type LeafletLayerHandle = MapLayer & { [NATIVE_LAYER](): Layer };
 
@@ -136,25 +134,10 @@ export function createLeafletAdapter(): MapAdapter {
         return wrapGeoJsonLayer(layer);
     }
 
-    // ----- cluster group (delegates to L.markerClusterGroup) -----
+    // ----- cluster group (leaflet.markercluster v2 MarkerClusterGroup) -----
 
     function renderClusterGroup(_points: unknown, options: object = {}): MapLayer | null {
-        if (typeof L.markerClusterGroup !== 'function') {
-            return {
-                addLayer() {},
-                removeLayer() {},
-                clearLayers() {},
-                addTo() {},
-                on() {},
-                off() {},
-                remove() {},
-                getLayers() { return []; },
-                getBounds() { return null; },
-                getChildCount() { return 0; },
-                getAllChildMarkers() { return []; },
-            } as unknown as MapLayer;
-        }
-        return L.markerClusterGroup(options as L.MarkerClusterGroupOptions) as unknown as MapLayer;
+        return new MarkerClusterGroup(options as MarkerClusterGroupOptions) as unknown as MapLayer;
     }
 
     // ----- heatmap -----

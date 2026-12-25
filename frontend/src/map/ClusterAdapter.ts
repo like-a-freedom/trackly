@@ -1,18 +1,15 @@
 /**
  * ClusterAdapter — manages a MarkerClusterGroup lifecycle.
  *
- * Wraps `L.markerClusterGroup` creation, marker CRUD, event wiring,
+ * Wraps `MarkerClusterGroup` creation, marker CRUD, event wiring,
  * and cleanup behind a single, testable factory function.
  *
  * @module map/ClusterAdapter
  */
 
 import L from 'leaflet';
-import 'leaflet.markercluster';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
 import type { Marker, Layer } from 'leaflet';
-
-// Type alias for MarkerClusterGroup from leaflet.markercluster
-type MarkerClusterGroup = L.MarkerClusterGroup;
 
 interface ClusterConfig {
     disableClusteringAtZoom?: number;
@@ -54,8 +51,7 @@ export function createClusterAdapter(config: ClusterConfig = {}): ClusterAdapter
      *
      * @param overrides - Configuration overrides merged on top
      *   of the defaults provided at construction time.
-     * @returns The newly created group, or null when
-     *   `L.markerClusterGroup` is unavailable.
+     * @returns The newly created group.
      */
     function initialize(overrides: ClusterConfig = {}): MarkerClusterGroup | object | null {
         // Tear down any previous group first
@@ -65,26 +61,7 @@ export function createClusterAdapter(config: ClusterConfig = {}): ClusterAdapter
 
         const opts = { ...config, ...overrides };
 
-        if (typeof L.markerClusterGroup !== 'function') {
-            // Return a minimal stub so callers never have to null-check
-            _group = {
-                addLayer() {},
-                addLayers() {},
-                removeLayer() {},
-                clearLayers() {},
-                addTo() { return this; },
-                on() { return this; },
-                off() { return this; },
-                remove() {},
-                getLayers() { return []; },
-                getBounds() { return null; },
-                getChildCount() { return 0; },
-                getAllChildMarkers() { return []; },
-            };
-            return _group;
-        }
-
-        _group = L.markerClusterGroup({
+        _group = new MarkerClusterGroup({
             disableClusteringAtZoom: opts.disableClusteringAtZoom ?? 14,
             maxClusterRadius: opts.maxClusterRadius ?? 36,
             showCoverageOnHover: opts.showCoverageOnHover ?? true,
@@ -158,14 +135,14 @@ export function createClusterAdapter(config: ClusterConfig = {}): ClusterAdapter
      */
     function addTo(map: L.Map): void {
         if (_group && map) {
-            map.addLayer(_group as MarkerClusterGroup);
+            map.addLayer(_group as unknown as L.Layer);
         }
     }
 
     /** Remove the cluster group from whatever map it is on. */
     function remove(): void {
         if (_group) {
-            (_group as MarkerClusterGroup).remove();
+            (_group as unknown as L.Layer).remove();
         }
     }
 
@@ -173,13 +150,13 @@ export function createClusterAdapter(config: ClusterConfig = {}): ClusterAdapter
 
     function on(event: string, cb: L.LeafletEventHandlerFn): void {
         if (_group) {
-            (_group as MarkerClusterGroup).on(event, cb);
+            (_group as unknown as L.LayerGroup).on(event, cb);
         }
     }
 
     function off(event: string, cb: L.LeafletEventHandlerFn): void {
         if (_group) {
-            (_group as MarkerClusterGroup).off(event, cb);
+            (_group as unknown as L.LayerGroup).off(event, cb);
         }
     }
 
@@ -205,10 +182,10 @@ export function createClusterAdapter(config: ClusterConfig = {}): ClusterAdapter
             }
 
             if ('off' in _group && typeof _group.off === 'function') {
-                (_group as MarkerClusterGroup).off();
+                (_group as unknown as L.LayerGroup).off();
             }
 
-            (_group as MarkerClusterGroup).remove();
+            (_group as unknown as L.Layer).remove();
         } catch (_) { /* noop */ }
 
         _group = null;
