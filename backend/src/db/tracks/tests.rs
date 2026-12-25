@@ -138,8 +138,7 @@ async fn test_update_track_elevation() {
     assert_eq!(row.get::<Option<f32>, _>("elevation_min"), Some(100.0));
     assert_eq!(row.get::<Option<f32>, _>("elevation_max"), Some(130.0));
     assert!(row.get::<bool, _>("elevation_enriched"));
-    let persisted_timestamp =
-        row.get::<Option<chrono::NaiveDateTime>, _>("elevation_enriched_at");
+    let persisted_timestamp = row.get::<Option<chrono::NaiveDateTime>, _>("elevation_enriched_at");
     assert_eq!(
         persisted_timestamp.map(|value| value.and_utc().timestamp_micros()),
         Some(timestamp.and_utc().timestamp_micros())
