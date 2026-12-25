@@ -389,7 +389,11 @@ const handlePointerDown = (event: PointerEvent) => {
   if (event.button > 0) return;
   dragging.value = true;
   plot.value?.focus();
-  plot.value?.setPointerCapture?.(event.pointerId);
+  try {
+    plot.value?.setPointerCapture?.(event.pointerId);
+  } catch {
+    // Pointer already inactive (e.g. synthetic events) - capture is best-effort.
+  }
   selectPointer(event);
 };
 const handlePointerUp = (event: PointerEvent) => {
