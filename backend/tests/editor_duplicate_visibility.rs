@@ -2,14 +2,47 @@ use axum::{
     Router,
     body::{Body, to_bytes},
     http::{Request, StatusCode},
-    routing::put,
+    routing::{post, put},
 };
-use backend::{auth, handlers, services::track_editor};
+use backend::{auth, handlers};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::sync::Arc;
 use tower::ServiceExt;
 use uuid::Uuid;
+
+async fn send_json(
+    app: &Router,
+    user_id: Uuid,
+    method: &str,
+    path: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let token = auth::create_access_token(&auth::TokenUser {
+        user_id,
+        email: "test@example.com".into(),
+        name: "test".into(),
+        nickname: None,
+        avatar_url: None,
+    })
+    .unwrap();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 10_000).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
 
 #[tokio::test]
 #[ignore = "requires migrated PostGIS"]
@@ -29,30 +62,34 @@ async fn editor_duplicate_id_is_visible_to_account_owner_but_not_another_account
                 sqlx::query("INSERT INTO users(user_id,google_sub,email) VALUES($1,$2,$2)")
                     .bind(user).bind(user.to_string()).execute(&*pool).await.unwrap();
             }
-            let offset = (owner.as_u128() % 10_000_000_000) as f64 / 1_000_000_000_000.;
-            let geometry = |shift: f64| json!({"type":"MultiLineString","coordinates":[[[37.+offset+shift,55.],[37.1+offset+shift,55.1]]]});
+            let app = Router::new()
+                .route("/api/tracks/create", post(handlers::create_track_from_editor))
+                .route("/api/tracks/{id}/geometry", put(handlers::update_track_geometry))
+                .with_state(pool.clone());
+            // Use identical JSON decoding for both requests. The second longitude
+            // changes by one ULP if only the update goes through the HTTP parser.
+            let lat = 55.0 + (owner.as_u128() % 10_000_000_000) as f64 / 1e12;
+            let geometry = |shift: f64| json!({
+                "type": "MultiLineString",
+                "coordinates": [[[37.000000000005 + shift, lat], [37.100000000005004 + shift, lat + 0.1]]]
+            });
             let target_geometry = geometry(0.);
             let mut tracks = Vec::new();
             for (user, shift) in [(owner, 0.), (owner, 1.), (other, 2.)] {
-                let created = track_editor::create_track(&pool, serde_json::from_value(json!({
-                    "request_id":Uuid::new_v4(), "name":"Duplicate visibility regression", "geometry":geometry(shift),
-                    "categories":["walking"], "waypoints":[]
-                })).unwrap(), Some(user)).await.unwrap();
-                tracks.push(created.id);
+                let (status, body) = send_json(&app, user, "POST", "/api/tracks/create", json!({
+                    "request_id": Uuid::new_v4(), "name": "Duplicate visibility regression",
+                    "geometry": geometry(shift), "categories": ["walking"], "waypoints": []
+                })).await;
+                assert_eq!(status, StatusCode::CREATED, "{body}");
+                tracks.push(serde_json::from_value::<Uuid>(body["id"].clone()).unwrap());
             }
             sqlx::query("UPDATE tracks SET is_public=false WHERE id=$1").bind(tracks[0]).execute(&*pool).await.unwrap();
-            let app = Router::new().route("/api/tracks/{id}/geometry", put(handlers::update_track_geometry)).with_state(pool.clone());
             let mut results = Vec::new();
             for (user, track) in [(owner, tracks[1]), (other, tracks[2])] {
-                let token = auth::create_access_token(&auth::TokenUser {user_id:user, email:"test@example.com".into(), name:"test".into(), nickname:None, avatar_url:None}).unwrap();
-                let response = app.clone().oneshot(Request::builder().method("PUT")
-                    .uri(format!("/api/tracks/{track}/geometry"))
-                    .header("authorization", format!("Bearer {token}"))
-                    .header("content-type", "application/json")
-                    .body(Body::from(json!({"geometry":target_geometry,"waypoints":[]}).to_string())).unwrap()).await.unwrap();
-                let status = response.status();
-                let body:Value = serde_json::from_slice(&to_bytes(response.into_body(), 10000).await.unwrap()).unwrap();
-                results.push((status, body));
+                let path = format!("/api/tracks/{track}/geometry");
+                results.push(send_json(&app, user, "PUT", &path, json!({
+                    "geometry": target_geometry, "waypoints": []
+                })).await);
             }
             sqlx::query("DELETE FROM tracks WHERE id=ANY($1)").bind(&tracks).execute(&*pool).await.unwrap();
             sqlx::query("DELETE FROM users WHERE user_id=ANY($1)").bind([owner,other]).execute(&*pool).await.unwrap();
