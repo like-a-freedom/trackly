@@ -321,36 +321,27 @@ mod tests {
 
     #[test]
     fn parse_bbox_rejects_wrong_length() {
-        assert!(matches!(parse_bbox("1,2,3"), Err(AppError::BadRequest(_))));
-        assert!(matches!(
-            parse_bbox("1,2,3,4,5"),
-            Err(AppError::BadRequest(_))
-        ));
+        std::assert_matches!(parse_bbox("1,2,3"), Err(AppError::BadRequest(_)));
+        std::assert_matches!(parse_bbox("1,2,3,4,5"), Err(AppError::BadRequest(_)));
     }
 
     #[test]
     fn parse_bbox_rejects_non_finite_and_non_numeric() {
-        assert!(matches!(
-            parse_bbox("1,2,3,NaN"),
-            Err(AppError::BadRequest(_))
-        ));
-        assert!(matches!(
-            parse_bbox("a,b,c,d"),
-            Err(AppError::BadRequest(_))
-        ));
+        std::assert_matches!(parse_bbox("1,2,3,NaN"), Err(AppError::BadRequest(_)));
+        std::assert_matches!(parse_bbox("a,b,c,d"), Err(AppError::BadRequest(_)));
     }
 
     #[test]
     fn parse_bbox_rejects_inverted_or_empty_bbox() {
         // min must be strictly less than max
-        assert!(matches!(
+        std::assert_matches!(
             parse_bbox("3.0,48.0,2.0,49.0"),
             Err(AppError::BadRequest(_))
-        ));
-        assert!(matches!(
+        );
+        std::assert_matches!(
             parse_bbox("2.0,48.0,3.0,48.0"),
             Err(AppError::BadRequest(_))
-        ));
+        );
     }
 
     // Database tests are explicitly ignored locally and required by the CI database job.
@@ -400,14 +391,16 @@ mod tests {
 
         let as_intruder =
             verify_poi_access(&pool, poi.id, &OptionalAuthUser(None), Some(intruder)).await;
-        assert!(
-            matches!(as_intruder, Err(AppError::Forbidden)),
+        std::assert_matches!(
+            as_intruder,
+            Err(AppError::Forbidden),
             "foreign session must be forbidden"
         );
 
         let anonymous = verify_poi_access(&pool, poi.id, &OptionalAuthUser(None), None).await;
-        assert!(
-            matches!(anonymous, Err(AppError::Forbidden)),
+        std::assert_matches!(
+            anonymous,
+            Err(AppError::Forbidden),
             "missing session must be forbidden for an owned POI"
         );
 
@@ -430,8 +423,9 @@ mod tests {
             .expect("create poi");
 
         let anonymous = verify_poi_access(&pool, poi.id, &OptionalAuthUser(None), None).await;
-        assert!(
-            matches!(anonymous, Err(AppError::Forbidden)),
+        std::assert_matches!(
+            anonymous,
+            Err(AppError::Forbidden),
             "legacy POI must not be writable without a track-owning identity"
         );
 

@@ -42,7 +42,7 @@ async fn detached_private_editor_snapshots_stay_hidden_after_rename_and_removal(
             let mut checks = Vec::new();
             // First save creates a snapshot, renaming creates a replacement, removal detaches it.
             for name in [Some(format!("{prefix}-original")), Some(format!("{prefix}-renamed")), None] {
-                let pois = name.map(|name| vec![json!({"name":name,"lat":55.,"lon":37.})]).unwrap_or_default();
+                let pois = name.map_or_default(|name| vec![json!({"name":name,"lat":55.,"lon":37.})]);
                 let response = app.clone().oneshot(Request::builder()
                     .method("PUT").uri(format!("/api/tracks/{track}/geometry"))
                     .header("authorization",format!("Bearer {token}"))

@@ -1,13 +1,13 @@
-//! Prometheus collector definitions. Each `Lazy` registers itself into the
+//! Prometheus collector definitions. Each `LazyLock` registers itself into the
 //! shared registry on first access, so the metric name set is unchanged by
 //! construction order.
 
-use once_cell::sync::Lazy;
 use prometheus::{HistogramOpts, HistogramVec, IntCounterVec, IntGauge, Opts};
+use std::sync::LazyLock;
 
 use super::registry::REGISTRY;
 
-pub(crate) static HTTP_REQUESTS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static HTTP_REQUESTS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("http_requests_total", "Total HTTP requests");
     let counter =
         IntCounterVec::new(opts, &["method", "route", "status_class"]).expect("counter vec");
@@ -17,7 +17,7 @@ pub(crate) static HTTP_REQUESTS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static HTTP_REQUEST_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static HTTP_REQUEST_DURATION_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new("http_request_duration_seconds", "HTTP request latency")
         .buckets(vec![0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]);
     let hist = HistogramVec::new(opts, &["method", "route", "status_class"]).expect("hist vec");
@@ -27,7 +27,7 @@ pub(crate) static HTTP_REQUEST_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(
     hist
 });
 
-pub(crate) static HTTP_REQUESTS_IN_FLIGHT: Lazy<IntGauge> = Lazy::new(|| {
+pub(crate) static HTTP_REQUESTS_IN_FLIGHT: LazyLock<IntGauge> = LazyLock::new(|| {
     let gauge = IntGauge::with_opts(Opts::new(
         "http_requests_in_flight",
         "In-flight HTTP requests",
@@ -39,7 +39,7 @@ pub(crate) static HTTP_REQUESTS_IN_FLIGHT: Lazy<IntGauge> = Lazy::new(|| {
     gauge
 });
 
-pub(crate) static TRACK_UPLOAD_FAILURES: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACK_UPLOAD_FAILURES: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "track_upload_failures_total",
         "Track upload failures by reason",
@@ -51,7 +51,7 @@ pub(crate) static TRACK_UPLOAD_FAILURES: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static TRACKS_UPLOADED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACKS_UPLOADED_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("tracks_uploaded_total", "Successfully uploaded tracks");
     let counter = IntCounterVec::new(opts, &["source"]).expect("counter vec");
     REGISTRY
@@ -60,7 +60,7 @@ pub(crate) static TRACKS_UPLOADED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static TRACKS_DEDUPLICATED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACKS_DEDUPLICATED_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "tracks_deduplicated_total",
         "Skipped uploads due to hash dedup",
@@ -72,7 +72,7 @@ pub(crate) static TRACKS_DEDUPLICATED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| 
     counter
 });
 
-pub(crate) static TRACKS_DELETED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACKS_DELETED_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("tracks_deleted_total", "Tracks deleted by users");
     let counter = IntCounterVec::new(opts, &["result"]).expect("counter vec");
     REGISTRY
@@ -81,7 +81,7 @@ pub(crate) static TRACKS_DELETED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static TRACK_CATEGORIES_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACK_CATEGORIES_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("track_categories_total", "Track categories assignments");
     let counter = IntCounterVec::new(opts, &["category"]).expect("counter vec");
     REGISTRY
@@ -91,7 +91,7 @@ pub(crate) static TRACK_CATEGORIES_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
 });
 
 // Count of category edit operations (set/add/remove)
-pub(crate) static TRACK_CATEGORY_EDITS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACK_CATEGORY_EDITS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "track_category_edits_total",
         "Track category edit operations (by action)",
@@ -103,7 +103,7 @@ pub(crate) static TRACK_CATEGORY_EDITS_TOTAL: Lazy<IntCounterVec> = Lazy::new(||
     counter
 });
 
-pub(crate) static TRACK_LENGTH_KM_BUCKET: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static TRACK_LENGTH_KM_BUCKET: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new(
         "track_length_km_bucket",
         "Distribution of uploaded track lengths",
@@ -116,7 +116,7 @@ pub(crate) static TRACK_LENGTH_KM_BUCKET: Lazy<HistogramVec> = Lazy::new(|| {
     hist
 });
 
-pub(crate) static POIS_CREATED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static POIS_CREATED_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("pois_created_total", "POIs created");
     let counter = IntCounterVec::new(opts, &["source"]).expect("counter vec");
     REGISTRY
@@ -125,7 +125,7 @@ pub(crate) static POIS_CREATED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static POIS_DELETED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static POIS_DELETED_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("pois_deleted_total", "POIs deleted/unlinked");
     let counter = IntCounterVec::new(opts, &["source"]).expect("counter vec");
     REGISTRY
@@ -134,7 +134,7 @@ pub(crate) static POIS_DELETED_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static DB_QUERY_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static DB_QUERY_DURATION_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new("db_query_duration_seconds", "DB query latency by operation")
         .buckets(vec![
             0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0,
@@ -146,7 +146,7 @@ pub(crate) static DB_QUERY_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
     hist
 });
 
-pub(crate) static TRACK_PARSE_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static TRACK_PARSE_DURATION_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new("track_parse_duration_seconds", "Track parsing duration")
         .buckets(vec![0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]);
     let hist = HistogramVec::new(opts, &["format"]).expect("hist vec");
@@ -156,7 +156,7 @@ pub(crate) static TRACK_PARSE_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|
     hist
 });
 
-pub(crate) static TRACK_ENRICH_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static TRACK_ENRICH_DURATION_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new(
         "track_enrich_duration_seconds",
         "Elevation enrichment duration",
@@ -169,7 +169,7 @@ pub(crate) static TRACK_ENRICH_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(
     hist
 });
 
-pub(crate) static TRACK_ENRICH_REQUESTS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACK_ENRICH_REQUESTS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "track_enrich_requests_total",
         "Elevation enrichment attempts",
@@ -181,7 +181,7 @@ pub(crate) static TRACK_ENRICH_REQUESTS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|
     counter
 });
 
-pub(crate) static TRACK_VIEWS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACK_VIEWS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "track_views_total",
         "Track detail views by ownership and referrer",
@@ -193,7 +193,7 @@ pub(crate) static TRACK_VIEWS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static TRACK_SEARCHES_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACK_SEARCHES_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "track_searches_total",
         "Track search queries by result and type",
@@ -205,7 +205,7 @@ pub(crate) static TRACK_SEARCHES_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static TRACK_EDITS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACK_EDITS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("track_edits_total", "Track metadata edits by field");
     let counter = IntCounterVec::new(opts, &["field"]).expect("counter vec");
     REGISTRY
@@ -214,7 +214,7 @@ pub(crate) static TRACK_EDITS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static TRACK_EXPORTS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static TRACK_EXPORTS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("track_exports_total", "Track exports by format");
     let counter = IntCounterVec::new(opts, &["format"]).expect("counter vec");
     REGISTRY
@@ -223,7 +223,7 @@ pub(crate) static TRACK_EXPORTS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static MAP_INTERACTIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static MAP_INTERACTIONS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "map_interactions_total",
         "Map interactions by action and zoom bucket",
@@ -235,7 +235,7 @@ pub(crate) static MAP_INTERACTIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static SESSION_HEARTBEAT: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static SESSION_HEARTBEAT: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "trackly_session_heartbeat",
         "Session heartbeat for engagement and retention",
@@ -247,7 +247,7 @@ pub(crate) static SESSION_HEARTBEAT: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static ELEVATION_API_CALLS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static ELEVATION_API_CALLS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "elevation_api_calls_total",
         "Elevation API calls by service",
@@ -259,7 +259,7 @@ pub(crate) static ELEVATION_API_CALLS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| 
     counter
 });
 
-pub(crate) static ELEVATION_API_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static ELEVATION_API_DURATION_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new(
         "elevation_api_duration_seconds",
         "Elevation API round-trip duration by service",
@@ -272,7 +272,7 @@ pub(crate) static ELEVATION_API_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new
     hist
 });
 
-pub(crate) static ELEVATION_API_ERRORS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static ELEVATION_API_ERRORS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "elevation_api_errors_total",
         "Elevation API failures by service and kind (timeout, network, http_status, invalid_response, limit)",
@@ -284,7 +284,7 @@ pub(crate) static ELEVATION_API_ERRORS_TOTAL: Lazy<IntCounterVec> = Lazy::new(||
     counter
 });
 
-pub(crate) static TRACK_EXPORT_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static TRACK_EXPORT_DURATION_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new("track_export_duration_seconds", "GPX export duration")
         .buckets(vec![0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0]);
     let hist = HistogramVec::new(opts, &["format"]).expect("hist vec");
@@ -294,7 +294,7 @@ pub(crate) static TRACK_EXPORT_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(
     hist
 });
 
-pub(crate) static TRACK_PIPELINE_LATENCY_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static TRACK_PIPELINE_LATENCY_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new(
         "track_pipeline_latency_seconds",
         "End-to-end upload latency",
@@ -307,7 +307,7 @@ pub(crate) static TRACK_PIPELINE_LATENCY_SECONDS: Lazy<HistogramVec> = Lazy::new
     hist
 });
 
-pub(crate) static HTTP_REQUEST_SIZE_BYTES: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static HTTP_REQUEST_SIZE_BYTES: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new("http_request_size_bytes", "HTTP request size").buckets(vec![
         512.0,
         1_024.0,
@@ -327,7 +327,7 @@ pub(crate) static HTTP_REQUEST_SIZE_BYTES: Lazy<HistogramVec> = Lazy::new(|| {
     hist
 });
 
-pub(crate) static HTTP_RESPONSE_SIZE_BYTES: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static HTTP_RESPONSE_SIZE_BYTES: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new("http_response_size_bytes", "HTTP response size").buckets(vec![
         512.0,
         1_024.0,
@@ -347,7 +347,7 @@ pub(crate) static HTTP_RESPONSE_SIZE_BYTES: Lazy<HistogramVec> = Lazy::new(|| {
     hist
 });
 
-pub(crate) static HTTP_REQUEST_ERRORS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static HTTP_REQUEST_ERRORS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "http_requests_errors_total",
         "HTTP error responses by class",
@@ -359,7 +359,7 @@ pub(crate) static HTTP_REQUEST_ERRORS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| 
     counter
 });
 
-pub(crate) static DB_POOL_CONNECTIONS: Lazy<prometheus::IntGaugeVec> = Lazy::new(|| {
+pub(crate) static DB_POOL_CONNECTIONS: LazyLock<prometheus::IntGaugeVec> = LazyLock::new(|| {
     let opts = Opts::new("db_pool_connections", "DB pool connections by state");
     let gauge = prometheus::IntGaugeVec::new(opts, &["state"]).expect("gauge vec");
     REGISTRY
@@ -368,7 +368,7 @@ pub(crate) static DB_POOL_CONNECTIONS: Lazy<prometheus::IntGaugeVec> = Lazy::new
     gauge
 });
 
-pub(crate) static BACKGROUND_TASKS_IN_FLIGHT: Lazy<IntGauge> = Lazy::new(|| {
+pub(crate) static BACKGROUND_TASKS_IN_FLIGHT: LazyLock<IntGauge> = LazyLock::new(|| {
     let gauge = IntGauge::with_opts(Opts::new(
         "background_tasks_in_flight",
         "Spawned background tasks currently running",
@@ -380,7 +380,7 @@ pub(crate) static BACKGROUND_TASKS_IN_FLIGHT: Lazy<IntGauge> = Lazy::new(|| {
     gauge
 });
 
-pub(crate) static ENRICHMENT_QUEUE_DEPTH: Lazy<IntGauge> = Lazy::new(|| {
+pub(crate) static ENRICHMENT_QUEUE_DEPTH: LazyLock<IntGauge> = LazyLock::new(|| {
     let gauge = IntGauge::with_opts(Opts::new(
         "enrichment_queue_depth",
         "Elevation enrichment jobs accepted but not yet completed",
@@ -392,7 +392,7 @@ pub(crate) static ENRICHMENT_QUEUE_DEPTH: Lazy<IntGauge> = Lazy::new(|| {
     gauge
 });
 
-pub(crate) static TRACK_SIMPLIFY_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static TRACK_SIMPLIFY_DURATION_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new(
         "track_simplify_duration_seconds",
         "Track simplification duration",
@@ -405,20 +405,21 @@ pub(crate) static TRACK_SIMPLIFY_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::ne
     hist
 });
 
-pub(crate) static TRACK_SLOPE_RECALC_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
-    let opts = HistogramOpts::new(
-        "track_slope_recalc_duration_seconds",
-        "Slope recalculation duration",
-    )
-    .buckets(vec![0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]);
-    let hist = HistogramVec::new(opts, &["result"]).expect("hist vec");
-    REGISTRY
-        .register(Box::new(hist.clone()))
-        .expect("register track_slope_recalc_duration_seconds");
-    hist
-});
+pub(crate) static TRACK_SLOPE_RECALC_DURATION_SECONDS: LazyLock<HistogramVec> =
+    LazyLock::new(|| {
+        let opts = HistogramOpts::new(
+            "track_slope_recalc_duration_seconds",
+            "Slope recalculation duration",
+        )
+        .buckets(vec![0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]);
+        let hist = HistogramVec::new(opts, &["result"]).expect("hist vec");
+        REGISTRY
+            .register(Box::new(hist.clone()))
+            .expect("register track_slope_recalc_duration_seconds");
+        hist
+    });
 
-pub(crate) static TRACK_POI_LINK_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static TRACK_POI_LINK_DURATION_SECONDS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts = HistogramOpts::new("track_poi_link_duration_seconds", "POI link duration")
         .buckets(vec![0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0]);
     let hist = HistogramVec::new(opts, &["operation"]).expect("hist vec");
@@ -428,7 +429,7 @@ pub(crate) static TRACK_POI_LINK_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::ne
     hist
 });
 
-pub(crate) static BULK_OPERATIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static BULK_OPERATIONS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("bulk_operations_total", "Bulk DB operations by type");
     let counter = IntCounterVec::new(opts, &["operation"]).expect("counter vec");
     REGISTRY
@@ -437,7 +438,7 @@ pub(crate) static BULK_OPERATIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
     counter
 });
 
-pub(crate) static BULK_OPERATIONS_ITEMS: Lazy<HistogramVec> = Lazy::new(|| {
+pub(crate) static BULK_OPERATIONS_ITEMS: LazyLock<HistogramVec> = LazyLock::new(|| {
     let opts =
         HistogramOpts::new("bulk_operations_items", "Items per bulk operation").buckets(vec![
             1.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0,
@@ -453,7 +454,7 @@ pub(crate) static BULK_OPERATIONS_ITEMS: Lazy<HistogramVec> = Lazy::new(|| {
 // Auth Metrics (NFR-MAINT-003)
 // ============================================================================
 
-pub(crate) static AUTH_LOGIN_ATTEMPTS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static AUTH_LOGIN_ATTEMPTS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "auth_login_attempts_total",
         "Login attempts by method and success",
@@ -465,7 +466,7 @@ pub(crate) static AUTH_LOGIN_ATTEMPTS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| 
     counter
 });
 
-pub(crate) static AUTH_TOKEN_REFRESHES_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static AUTH_TOKEN_REFRESHES_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new(
         "auth_token_refreshes_total",
         "Token refresh attempts by result",
@@ -477,20 +478,21 @@ pub(crate) static AUTH_TOKEN_REFRESHES_TOTAL: Lazy<IntCounterVec> = Lazy::new(||
     counter
 });
 
-pub(crate) static AUTH_TOKEN_VALIDATION_DURATION_SECONDS: Lazy<HistogramVec> = Lazy::new(|| {
-    let opts = HistogramOpts::new(
-        "auth_token_validation_duration_seconds",
-        "JWT token validation duration",
-    )
-    .buckets(vec![0.0001, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05]);
-    let hist = HistogramVec::new(opts, &["result"]).expect("hist vec");
-    REGISTRY
-        .register(Box::new(hist.clone()))
-        .expect("register auth_token_validation_duration_seconds");
-    hist
-});
+pub(crate) static AUTH_TOKEN_VALIDATION_DURATION_SECONDS: LazyLock<HistogramVec> =
+    LazyLock::new(|| {
+        let opts = HistogramOpts::new(
+            "auth_token_validation_duration_seconds",
+            "JWT token validation duration",
+        )
+        .buckets(vec![0.0001, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05]);
+        let hist = HistogramVec::new(opts, &["result"]).expect("hist vec");
+        REGISTRY
+            .register(Box::new(hist.clone()))
+            .expect("register auth_token_validation_duration_seconds");
+        hist
+    });
 
-pub(crate) static AUTH_ACTIVE_SESSIONS_TOTAL: Lazy<IntGauge> = Lazy::new(|| {
+pub(crate) static AUTH_ACTIVE_SESSIONS_TOTAL: LazyLock<IntGauge> = LazyLock::new(|| {
     let gauge = IntGauge::with_opts(Opts::new(
         "auth_active_sessions_total",
         "Active user sessions (refresh tokens)",
@@ -502,7 +504,7 @@ pub(crate) static AUTH_ACTIVE_SESSIONS_TOTAL: Lazy<IntGauge> = Lazy::new(|| {
     gauge
 });
 
-pub(crate) static AUTH_USER_REGISTRATIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static AUTH_USER_REGISTRATIONS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("auth_user_registrations_total", "New user registrations");
     let counter = IntCounterVec::new(opts, &["method"]).expect("counter vec");
     REGISTRY
@@ -511,7 +513,7 @@ pub(crate) static AUTH_USER_REGISTRATIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new
     counter
 });
 
-pub(crate) static AUTH_ACCOUNT_DELETIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static AUTH_ACCOUNT_DELETIONS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("auth_account_deletions_total", "Account deletions");
     let counter = IntCounterVec::new(opts, &["result"]).expect("counter vec");
     REGISTRY
@@ -520,7 +522,7 @@ pub(crate) static AUTH_ACCOUNT_DELETIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new(
     counter
 });
 
-pub(crate) static AUTH_SESSION_MIGRATIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static AUTH_SESSION_MIGRATIONS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("auth_session_migrations_total", "Session track migrations");
     let counter = IntCounterVec::new(opts, &["result"]).expect("counter vec");
     REGISTRY
@@ -529,7 +531,7 @@ pub(crate) static AUTH_SESSION_MIGRATIONS_TOTAL: Lazy<IntCounterVec> = Lazy::new
     counter
 });
 
-pub(crate) static AUTH_RATE_LIMITS_TOTAL: Lazy<IntCounterVec> = Lazy::new(|| {
+pub(crate) static AUTH_RATE_LIMITS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     let opts = Opts::new("auth_rate_limits_total", "Rate limit hits by endpoint");
     let counter = IntCounterVec::new(opts, &["endpoint"]).expect("counter vec");
     REGISTRY

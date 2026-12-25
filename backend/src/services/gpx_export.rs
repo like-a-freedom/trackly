@@ -28,11 +28,7 @@ pub fn generate_gpx(track: &TrackDetail) -> String {
     }
 
     let track_name = xml_escape(&track.name);
-    let track_description = track
-        .description
-        .as_ref()
-        .map(|d| xml_escape(d))
-        .unwrap_or_default();
+    let track_description = track.description.as_ref().map_or_default(|d| xml_escape(d));
 
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -102,8 +98,7 @@ fn get_elevation_xml(track: &TrackDetail, index: usize, count: usize) -> String 
         count,
         &["ele", "elevation"],
     )
-    .map(|value| format!("<ele>{value:.1}</ele>"))
-    .unwrap_or_default()
+    .map_or_default(|value| format!("<ele>{value:.1}</ele>"))
 }
 
 fn get_sensor_xml(track: &TrackDetail, index: usize, count: usize) -> String {
@@ -143,8 +138,7 @@ fn get_time_xml(track: &TrackDetail, index: usize, count: usize) -> String {
     times
         .get(index)
         .and_then(serde_json::Value::as_str)
-        .map(|time| format!("<time>{}</time>", xml_escape(time)))
-        .unwrap_or_default()
+        .map_or_default(|time| format!("<time>{}</time>", xml_escape(time)))
 }
 
 fn xml_escape(input: &str) -> String {

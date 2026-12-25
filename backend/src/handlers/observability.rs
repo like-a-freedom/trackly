@@ -44,8 +44,8 @@ pub struct FeatureFlagsResponse {
 
 pub async fn get_feature_flags() -> Json<FeatureFlagsResponse> {
     let editor = std::env::var("FEATURE_EDITOR")
-        .map(|v| v != "false")
-        .unwrap_or(true);
+        .ok()
+        .is_none_or(|v| v != "false");
 
     Json(FeatureFlagsResponse {
         auth: crate::auth::config::is_auth_configured(),

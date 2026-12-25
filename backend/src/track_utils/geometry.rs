@@ -83,13 +83,10 @@ pub fn split_points_by_gap(
     let mut current: Vec<(f64, f64)> = vec![points[0]];
 
     for next in points.iter().skip(1) {
-        let prev = match current.last() {
-            Some(&p) => p,
-            None => {
-                // Shouldn't happen since current initialized with points[0], but guard anyway
-                current.push(*next);
-                continue;
-            }
+        let Some(&prev) = current.last() else {
+            // Shouldn't happen since current initialized with points[0], but guard anyway
+            current.push(*next);
+            continue;
         };
         let gap = haversine_distance(prev, *next);
 
@@ -114,7 +111,7 @@ pub fn split_points_by_gap(
 pub fn length_km_for_segments(segments: &[Vec<(f64, f64)>]) -> f64 {
     let mut length_m = 0.0;
     for segment in segments {
-        for w in segment.windows(2) {
+        for w in segment.array_windows::<2>() {
             length_m += haversine_distance(w[0], w[1]);
         }
     }

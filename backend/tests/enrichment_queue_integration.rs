@@ -17,7 +17,7 @@ async fn processes_jobs_across_batches() {
         }
     });
 
-    let ids: Vec<Uuid> = (0..3).map(|_| Uuid::new_v4()).collect();
+    let ids: Vec<Uuid> = Vec::from_fn(3, |_| Uuid::new_v4());
     for id in &ids {
         queue
             .enqueue(EnrichmentJob {
@@ -80,7 +80,7 @@ async fn saturated_submission_waits_without_losing_work() {
     };
     queue.enqueue(job()).await.unwrap();
     let pending = queue.enqueue(job());
-    tokio::pin!(pending);
+    let mut pending = std::pin::pin!(pending);
     assert!(
         tokio::time::timeout(Duration::from_millis(60), &mut pending)
             .await

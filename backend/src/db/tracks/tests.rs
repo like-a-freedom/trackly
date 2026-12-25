@@ -317,7 +317,7 @@ async fn test_update_track_categories_handler_owner_check() {
         Json(payload),
     )
     .await;
-    assert!(matches!(res, Err(AppError::Forbidden)));
+    std::assert_matches!(res, Err(AppError::Forbidden));
 
     let clear_without_ownership = crate::handlers::update_track_categories(
         State(pool.clone()),
@@ -329,7 +329,7 @@ async fn test_update_track_categories_handler_owner_check() {
         }),
     )
     .await;
-    assert!(matches!(clear_without_ownership, Err(AppError::Forbidden)));
+    std::assert_matches!(clear_without_ownership, Err(AppError::Forbidden));
 
     // Update with owner session
     let payload_ok = Req {
@@ -455,7 +455,7 @@ async fn test_update_track_categories_empty_clears_and_blank_is_rejected() {
         Json(payload2),
     )
     .await;
-    assert!(matches!(res2, Err(AppError::BadRequest(_))));
+    std::assert_matches!(res2, Err(AppError::BadRequest(_)));
 }
 
 #[tokio::test]

@@ -188,10 +188,10 @@ async fn editor_conflict_does_not_disclose_private_track_id() {
         .execute(&*pool)
         .await
         .unwrap();
-    assert!(matches!(
-        result,
-        Err(backend::error::AppError::DuplicateTrack(None))
-    ));
+    std::assert_matches!(
+        result.err(),
+        Some(backend::error::AppError::DuplicateTrack(None))
+    );
 }
 
 #[tokio::test]

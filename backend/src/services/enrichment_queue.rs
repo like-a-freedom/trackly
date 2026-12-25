@@ -1,8 +1,8 @@
 use crate::metrics;
-use once_cell::sync::OnceCell;
 use sqlx::PgPool;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::OnceLock;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -10,7 +10,7 @@ use tokio::time::{Duration, timeout};
 use tracing::{debug, error, info};
 use uuid::Uuid;
 
-static ENRICHMENT_QUEUE: OnceCell<EnrichmentQueue> = OnceCell::new();
+static ENRICHMENT_QUEUE: OnceLock<EnrichmentQueue> = OnceLock::new();
 
 #[derive(Clone, Debug)]
 pub struct EnrichmentJob {

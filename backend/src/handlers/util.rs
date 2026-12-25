@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn test_handle_db_error_not_found() {
         let error = sqlx::Error::RowNotFound;
-        assert!(matches!(handle_db_error(error), AppError::NotFound));
+        std::assert_matches!(handle_db_error(error), AppError::NotFound);
     }
 
     #[test]

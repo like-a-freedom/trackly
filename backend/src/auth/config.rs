@@ -1,7 +1,7 @@
 //! Authentication configuration from environment variables.
 
-use once_cell::sync::Lazy;
 use std::env;
+use std::sync::LazyLock;
 use tracing::warn;
 
 /// Minimum accepted length, in bytes, of the JWT signing secret.
@@ -128,7 +128,7 @@ impl AuthConfig {
 }
 
 /// Global auth configuration (lazy-loaded).
-pub static AUTH_CONFIG: Lazy<Option<AuthConfig>> = Lazy::new(AuthConfig::try_from_env);
+pub static AUTH_CONFIG: LazyLock<Option<AuthConfig>> = LazyLock::new(AuthConfig::try_from_env);
 
 /// Get the auth configuration, panicking if not configured.
 pub fn get_config() -> &'static AuthConfig {

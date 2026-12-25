@@ -89,8 +89,7 @@ pub async fn recalculate_track_slopes(
         .elevation_profile
         .as_ref()
         .and_then(|p| p.as_array())
-        .map(|arr| arr.iter().map(|v| v.as_f64()).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|arr| arr.iter().map(|v| v.as_f64()).collect::<Vec<_>>());
 
     let elevation_f64: Vec<f64> = elevation_option.iter().filter_map(|e| *e).collect();
 

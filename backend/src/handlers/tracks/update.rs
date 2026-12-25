@@ -48,7 +48,7 @@ mod category_contract_tests {
                 }),
             )
             .await;
-            assert!(matches!(result, Err(AppError::Validation(_))));
+            std::assert_matches!(result, Err(AppError::Validation(_)));
         }
     }
 }
@@ -191,10 +191,7 @@ pub async fn update_track_visibility(
     )
     .await?;
 
-    let user_id_str = auth_user
-        .user_id()
-        .map(|u| u.to_string())
-        .unwrap_or_default();
+    let user_id_str = auth_user.user_id().map_or_default(|u| u.to_string());
     info!(
         user_id = %user_id_str,
         track_id = %track_id,

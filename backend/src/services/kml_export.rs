@@ -12,11 +12,7 @@ pub fn generate_kml(track: &TrackDetail) -> String {
     let segments = extract_segments_from_geojson(&track.geom_geojson).unwrap_or_default();
     let point_count = segments.iter().map(Vec::len).sum();
     let track_name = xml_escape(&track.name);
-    let track_description = track
-        .description
-        .as_ref()
-        .map(|d| xml_escape(d))
-        .unwrap_or_default();
+    let track_description = track.description.as_ref().map_or_default(|d| xml_escape(d));
 
     let mut geometry = String::new();
     if segments.len() > 1 {
@@ -214,6 +210,6 @@ mod tests {
         assert!(kml.contains("<altitudeMode>absolute</altitudeMode>"));
         assert!(kml.contains("<coordinates>37,55,0 37.01,55.01,-10</coordinates>"));
         let parsed: kml::Kml<f64> = kml.parse().unwrap();
-        assert!(matches!(parsed, kml::Kml::KmlDocument(_)));
+        std::assert_matches!(parsed, kml::Kml::KmlDocument(_));
     }
 }

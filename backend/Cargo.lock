@@ -238,7 +238,6 @@ dependencies = [
  "mimalloc",
  "mockito",
  "oauth2",
- "once_cell",
  "prometheus",
  "quick-xml 0.42.0",
  "rand 0.10.3",

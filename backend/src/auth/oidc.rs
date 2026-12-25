@@ -2,14 +2,14 @@
 use std::time::{Duration, Instant};
 
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
-use once_cell::sync::Lazy;
 use serde::Deserialize;
+use std::sync::LazyLock;
 use tokio::sync::Mutex;
 
 use super::{errors::AuthError, oauth::OAuthUser};
 
 const GOOGLE_JWKS_URL: &str = "https://www.googleapis.com/oauth2/v3/certs";
-static GOOGLE_KEYS: Lazy<Mutex<Option<CachedKeys>>> = Lazy::new(|| Mutex::new(None));
+static GOOGLE_KEYS: LazyLock<Mutex<Option<CachedKeys>>> = LazyLock::new(|| Mutex::new(None));
 
 struct CachedKeys {
     keys: JwkSet,

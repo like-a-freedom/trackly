@@ -255,25 +255,19 @@ mod tests {
 
     #[test]
     fn auth_error_conversions() {
-        assert!(matches!(
-            AppError::from(AuthError::UserNotFound),
-            AppError::NotFound
-        ));
-        assert!(matches!(
-            AppError::from(AuthError::Forbidden),
-            AppError::Forbidden
-        ));
-        assert!(matches!(
+        std::assert_matches!(AppError::from(AuthError::UserNotFound), AppError::NotFound);
+        std::assert_matches!(AppError::from(AuthError::Forbidden), AppError::Forbidden);
+        std::assert_matches!(
             AppError::from(AuthError::InvalidToken),
             AppError::Unauthorized(_)
-        ));
-        assert!(matches!(
+        );
+        std::assert_matches!(
             AppError::from(AuthError::RateLimited),
             AppError::TooManyRequests
-        ));
-        assert!(matches!(
+        );
+        std::assert_matches!(
             AppError::from(AuthError::InvalidInput("n".into())),
             AppError::Validation(_)
-        ));
+        );
     }
 }

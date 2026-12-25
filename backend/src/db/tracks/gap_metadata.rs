@@ -42,9 +42,8 @@ const PAUSE_GAP_THRESHOLD_SECS: i64 = 180; // 3 minutes without samples marks a 
 
 pub fn parse_time_points(time_data: &serde_json::Value) -> Vec<Option<DateTime<Utc>>> {
     let mut result = Vec::new();
-    let array = match time_data.as_array() {
-        Some(arr) => arr,
-        None => return result,
+    let Some(array) = time_data.as_array() else {
+        return result;
     };
 
     for value in array {
@@ -75,7 +74,7 @@ pub fn compute_gap_metadata(
 
     if let Some(segments) = segments_opt {
         if segments.len() > 1 {
-            for (idx, window) in segments.windows(2).enumerate() {
+            for (idx, window) in segments.array_windows::<2>().enumerate() {
                 let from = window[0].last().copied();
                 let to = window[1].first().copied();
                 if let (Some(from_pt), Some(to_pt)) = (from, to) {

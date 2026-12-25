@@ -135,7 +135,7 @@ pub fn calculate_slope_metrics(
 
     // Calculate distances between consecutive points
     let distances: Vec<f64> = points
-        .windows(2)
+        .array_windows::<2>()
         .map(|pair| haversine_distance(pair[0], pair[1]))
         .collect();
 

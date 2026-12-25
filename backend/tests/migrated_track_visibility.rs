@@ -105,10 +105,7 @@ async fn previous_session_cannot_change_visibility_of_account_track() {
     sqlx::query("INSERT INTO tracks(id,name,categories,geom,length_km,hash,session_id,user_id,is_public) VALUES($1,'visibility',ARRAY['walking'],ST_GeomFromText('LINESTRING(37 55,38 56)',4326),1,$2,$3,$4,false)")
         .bind(track).bind(track.to_string()).bind(session).bind(user).execute(&*pool).await.unwrap();
     let old_session = db::update_track_visibility(&pool, track, None, Some(session), true).await;
-    assert!(matches!(
-        old_session,
-        Err(backend::error::AppError::Forbidden)
-    ));
+    std::assert_matches!(old_session, Err(backend::error::AppError::Forbidden));
     assert!(
         db::update_track_visibility(&pool, track, Some(user), None, true)
             .await

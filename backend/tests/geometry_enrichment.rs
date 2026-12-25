@@ -66,11 +66,9 @@ async fn enrichment_for_old_coordinates_cannot_overwrite_changed_geometry() {
             );
             let fresh = db::get_track_detail(&pool, id).await.unwrap().unwrap();
             db::delete_track(&pool, id).await.unwrap();
-            assert!(
-                matches!(
-                    current,
-                    backend::services::enrichment::EnrichmentOutcome::Success { .. }
-                ),
+            std::assert_matches!(
+                current,
+                backend::services::enrichment::EnrichmentOutcome::Success { .. },
                 "current geometry should commit: {current:?}"
             );
             assert_eq!(fresh.elevation_profile, Some(json!([10., 20.])));
@@ -211,11 +209,9 @@ async fn enrichment_accepts_current_coordinates_serialized_from_high_precision_g
     let detail = db::get_track_detail(&pool, id).await.unwrap().unwrap();
     db::delete_track(&pool, id).await.unwrap();
     mock.assert_async().await;
-    assert!(
-        matches!(
-            outcome,
-            backend::services::enrichment::EnrichmentOutcome::Success { .. }
-        ),
+    std::assert_matches!(
+        outcome,
+        backend::services::enrichment::EnrichmentOutcome::Success { .. },
         "current high-precision geometry must enrich: {outcome:?}"
     );
     assert_eq!(detail.elevation_profile, Some(json!([10., 20.])));

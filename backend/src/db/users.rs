@@ -526,7 +526,7 @@ pub async fn update_track_visibility(
         return Err(AppError::Forbidden);
     }
 
-    let user_id_str = user_id.map(|u| u.to_string()).unwrap_or_default();
+    let user_id_str = user_id.map_or_default(|u| u.to_string());
     tracing::info!(
         track_id = %track_id,
         user_id = %user_id_str,

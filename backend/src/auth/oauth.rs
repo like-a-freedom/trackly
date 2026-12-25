@@ -224,9 +224,8 @@ pub async fn is_rate_limited(
     let config = get_config();
 
     // If IP not available, cannot be rate limited by IP
-    let ip = match ip_address {
-        Some(v) => v,
-        None => return Ok(false),
+    let Some(ip) = ip_address else {
+        return Ok(false);
     };
 
     // Count failed attempts in the last 15 minutes
@@ -351,9 +350,8 @@ pub async fn is_new_ip_for_user(
     ip_address: Option<&str>,
 ) -> Result<bool, AuthError> {
     // If no IP is available, we cannot consider it a new IP
-    let ip = match ip_address {
-        Some(v) => v,
-        None => return Ok(false),
+    let Some(ip) = ip_address else {
+        return Ok(false);
     };
     let exists: bool = sqlx::query_scalar(
         r#"

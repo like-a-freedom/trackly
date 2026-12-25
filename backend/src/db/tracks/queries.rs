@@ -336,9 +336,8 @@ pub async fn list_tracks_heatmap(
     filter_params: &crate::models::TrackGeoJsonQuery,
 ) -> Result<Vec<HeatmapPoint>, sqlx::Error> {
     let start = Instant::now();
-    let bbox_str = match bbox {
-        Some(value) => value,
-        None => return Ok(vec![]),
+    let Some(bbox_str) = bbox else {
+        return Ok(vec![]);
     };
 
     let parts: Vec<&str> = bbox_str.split(',').collect();

@@ -429,13 +429,9 @@ async fn complete_refresh_token(
     let start = std::time::Instant::now();
 
     // Extract refresh token from cookie
-    let refresh_token = match extract_refresh_token_from_cookie(&headers) {
-        Some(t) => t,
-        // No refresh token cookie means user is not authenticated yet - return 204 No Content
-        None => {
-            let resp = StatusCode::NO_CONTENT.into_response();
-            return Ok(resp);
-        }
+    let Some(refresh_token) = extract_refresh_token_from_cookie(&headers) else {
+        let resp = StatusCode::NO_CONTENT.into_response();
+        return Ok(resp);
     };
 
     // Validate refresh token

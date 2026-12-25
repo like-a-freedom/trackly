@@ -105,7 +105,7 @@ async fn main() {
             header::HeaderName::from_static("x-session-id"),
         ])
         .allow_credentials(true)
-        .max_age(std::time::Duration::from_secs(3600));
+        .max_age(std::time::Duration::from_hours(1));
 
     info!(
         cors_origins = %cors_allowed_origins,
@@ -117,11 +117,11 @@ async fn main() {
         .unwrap_or_else(|_| PathBuf::from("data/graphs"));
 
     let editor_enabled = std::env::var("FEATURE_EDITOR")
-        .map(|value| value != "false")
-        .unwrap_or(true);
+        .ok()
+        .is_none_or(|value| value != "false");
     let debug_enabled = std::env::var("DEBUG_ENDPOINTS")
-        .map(|value| value == "true")
-        .unwrap_or(false);
+        .ok()
+        .is_some_and(|value| value == "true");
 
     let mut app = Router::new()
         .route("/health", get(handlers::health))
@@ -317,12 +317,9 @@ async fn main() {
 /// HTTP port. Prints a short line for the Docker log and returns a process
 /// exit code.
 async fn run_health_check() -> i32 {
-    let db_url = match std::env::var("DATABASE_URL") {
-        Ok(url) => url,
-        Err(_) => {
-            eprintln!("health: DATABASE_URL is not set");
-            return 1;
-        }
+    let Ok(db_url) = std::env::var("DATABASE_URL") else {
+        eprintln!("health: DATABASE_URL is not set");
+        return 1;
     };
 
     let timeout = std::time::Duration::from_secs(5);
@@ -394,7 +391,7 @@ mod health_check_tests {
     }
 
     /// Run `fut` with DATABASE_URL temporarily set to `url`.
-    async fn with_database_url<F: std::future::Future<Output = i32>>(url: &str, fut: F) -> i32 {
+    async fn with_database_url<F: Future<Output = i32>>(url: &str, fut: F) -> i32 {
         let previous = std::env::var("DATABASE_URL").ok();
         // SAFETY: single-threaded test process; restored immediately after.
         unsafe { std::env::set_var("DATABASE_URL", url) };

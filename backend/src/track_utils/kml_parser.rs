@@ -13,7 +13,7 @@ use sha2::Digest;
 
 /// Parses a KML file, returns ParsedTrackData
 pub fn parse_kml(bytes: &[u8]) -> Result<ParsedTrackData, String> {
-    let s = std::str::from_utf8(bytes).map_err(|e| format!("utf8 error: {e}"))?;
+    let s = str::from_utf8(bytes).map_err(|e| format!("utf8 error: {e}"))?;
     let kml_doc: Kml = s.parse().map_err(|e| format!("kml parse error: {e}"))?;
 
     let mut points = Vec::new();
@@ -127,20 +127,18 @@ pub fn parse_kml(bytes: &[u8]) -> Result<ParsedTrackData, String> {
                         }
                     }
                 }
-                "coord" | "gx:coord" => {
-                    if let Some(content) = &child.content {
-                        let parts: Vec<&str> = content.split_whitespace().collect();
-                        if parts.len() >= 2
-                            && let (Ok(lon), Ok(lat)) =
-                                (parts[0].parse::<f64>(), parts[1].parse::<f64>())
-                        {
-                            let elevation = if parts.len() >= 3 {
-                                parts[2].parse::<f64>().ok()
-                            } else {
-                                None
-                            };
-                            coords.push((lat, lon, elevation));
-                        }
+                "coord" | "gx:coord" if let Some(content) = &child.content => {
+                    let parts: Vec<&str> = content.split_whitespace().collect();
+                    if parts.len() >= 2
+                        && let (Ok(lon), Ok(lat)) =
+                            (parts[0].parse::<f64>(), parts[1].parse::<f64>())
+                    {
+                        let elevation = if parts.len() >= 3 {
+                            parts[2].parse::<f64>().ok()
+                        } else {
+                            None
+                        };
+                        coords.push((lat, lon, elevation));
                     }
                 }
                 _ => {}
@@ -290,7 +288,7 @@ pub fn parse_kml(bytes: &[u8]) -> Result<ParsedTrackData, String> {
     let geom_geojson = points_to_geojson(&points);
 
     let mut length_km = 0.0;
-    for w in points.windows(2) {
+    for w in points.array_windows::<2>() {
         length_km += haversine_distance(w[0], w[1]);
     }
     length_km /= 1000.0;

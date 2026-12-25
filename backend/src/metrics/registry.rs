@@ -3,15 +3,15 @@
 
 use std::sync::Arc;
 
-use once_cell::sync::{Lazy, OnceCell};
 use prometheus::Registry;
 use sqlx::PgPool;
+use std::sync::{LazyLock, OnceLock};
 use tracing::info;
 
 use super::definitions::*;
 use super::http::HttpMetricsLayer;
 
-pub(crate) static REGISTRY: Lazy<Registry> = Lazy::new(|| {
+pub(crate) static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
     // Infallible: `const_labels` keys are the compile-time literals produced by
     // `static_labels` (`env`, `service`, `instance`, `version`), so label-name
     // validation can never reject them. The process is unusable without a
@@ -38,9 +38,9 @@ fn static_labels() -> std::collections::HashMap<String, String> {
     labels
 }
 
-pub(crate) static DB_POOL: OnceCell<Arc<PgPool>> = OnceCell::new();
+pub(crate) static DB_POOL: OnceLock<Arc<PgPool>> = OnceLock::new();
 
-pub(crate) static DB_POOL_MAX: OnceCell<i64> = OnceCell::new();
+pub(crate) static DB_POOL_MAX: OnceLock<i64> = OnceLock::new();
 
 /// Pre-create label value combinations so metrics appear in scraping even before traffic.
 pub fn initialize_metrics_baseline() {

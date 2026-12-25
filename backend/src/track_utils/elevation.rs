@@ -53,7 +53,7 @@ pub fn calculate_elevation_metrics(elevations: &[f64]) -> ElevationMetrics {
     let mut elevation_gain = 0.0;
     let mut elevation_loss = 0.0;
 
-    for window in valid_elevations.windows(2) {
+    for window in valid_elevations.array_windows::<2>() {
         let diff = window[1] - window[0];
         if diff > 0.0 {
             elevation_gain += diff;
@@ -252,7 +252,7 @@ mod tests {
         assert!(metrics.elevation_loss.unwrap() >= 0.0);
 
         // Test with large dataset
-        let large_dataset: Vec<f64> = (0..10000).map(|i| (i as f64) * 0.1).collect();
+        let large_dataset: Vec<f64> = Vec::from_fn(10000, |i| (i as f64) * 0.1);
         let metrics = calculate_elevation_metrics(&large_dataset);
         assert!(metrics.elevation_gain.unwrap() > 0.0);
         assert_approx_eq!(metrics.elevation_loss.unwrap(), 0.0, 1e-6); // Monotonic increase

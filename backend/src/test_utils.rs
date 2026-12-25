@@ -24,7 +24,7 @@ where
     K: AsRef<str>,
     V: AsRef<str>,
     F: FnOnce() -> Fut,
-    Fut: std::future::Future,
+    Fut: Future,
 {
     match value {
         Some(v) => temp_env::async_with_vars(&[(key.as_ref(), Some(v.as_ref()))], f()).await,
@@ -45,7 +45,7 @@ where
 pub async fn with_temp_envs_async<F, Fut>(vars: &[(&str, Option<&str>)], f: F) -> Fut::Output
 where
     F: FnOnce() -> Fut,
-    Fut: std::future::Future,
+    Fut: Future,
 {
     temp_env::async_with_vars(vars, f()).await
 }

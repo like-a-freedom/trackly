@@ -383,7 +383,7 @@ fn simplify_segment_with_waypoints(
     let mut simplified_points: Vec<(f64, f64)> = Vec::new();
     let mut simplified_waypoints: Vec<usize> = Vec::new();
 
-    for window in normalized.windows(2) {
+    for window in normalized.array_windows::<2>() {
         let start = window[0];
         let end = window[1];
         if start >= end || end >= points.len() {
@@ -612,18 +612,18 @@ mod tests {
 
     #[test]
     fn test_adaptive_no_simplification_small_track() {
-        let points: Vec<(f64, f64)> = (0..500)
-            .map(|i| (55.0 + i as f64 * 0.0001, 37.0 + i as f64 * 0.0001))
-            .collect();
+        let points: Vec<(f64, f64)> = Vec::from_fn(500, |i| {
+            (55.0 + i as f64 * 0.0001, 37.0 + i as f64 * 0.0001)
+        });
         let simplified = simplify_track_for_zoom(&points, 14.0);
         assert_eq!(simplified.len(), points.len());
     }
 
     #[test]
     fn test_adaptive_moderate_large_track() {
-        let points: Vec<(f64, f64)> = (0..6000)
-            .map(|i| (55.0 + i as f64 * 0.00001, 37.0 + i as f64 * 0.00001))
-            .collect();
+        let points: Vec<(f64, f64)> = Vec::from_fn(6000, |i| {
+            (55.0 + i as f64 * 0.00001, 37.0 + i as f64 * 0.00001)
+        });
         let simplified = simplify_track_for_zoom(&points, 14.0);
         assert!(simplified.len() < points.len());
         assert!(simplified.len() > points.len() / 3);
@@ -631,19 +631,19 @@ mod tests {
 
     #[test]
     fn test_adaptive_aggressive_huge_track() {
-        let points: Vec<(f64, f64)> = (0..120000)
-            .map(|i| (55.0 + i as f64 * 0.000001, 37.0 + i as f64 * 0.000001))
-            .collect();
+        let points: Vec<(f64, f64)> = Vec::from_fn(120000, |i| {
+            (55.0 + i as f64 * 0.000001, 37.0 + i as f64 * 0.000001)
+        });
         let simplified = simplify_track_for_zoom(&points, 10.0);
         assert!(simplified.len() < points.len() / 2);
     }
 
     #[test]
     fn test_adaptive_profile_small_track_untouched() {
-        let points: Vec<(f64, f64)> = (0..800)
-            .map(|i| (55.0 + i as f64 * 0.00005, 37.0 + i as f64 * 0.00005))
-            .collect();
-        let elevation: Vec<f64> = (0..points.len()).map(|i| i as f64).collect();
+        let points: Vec<(f64, f64)> = Vec::from_fn(800, |i| {
+            (55.0 + i as f64 * 0.00005, 37.0 + i as f64 * 0.00005)
+        });
+        let elevation: Vec<f64> = Vec::from_fn(points.len(), |i| i as f64);
         let elevation_json = serde_json::json!(elevation);
         let simplified_points = simplify_track_for_zoom(&points, 14.0);
         assert_eq!(simplified_points.len(), points.len());
@@ -658,12 +658,10 @@ mod tests {
 
     #[test]
     fn test_adaptive_profile_moderate_track_reduced() {
-        let points: Vec<(f64, f64)> = (0..7000)
-            .map(|i| (55.0 + i as f64 * 0.00001, 37.0 + i as f64 * 0.00001))
-            .collect();
-        let hr: Vec<f64> = (0..points.len())
-            .map(|i| (60 + (i % 100) as i32) as f64)
-            .collect();
+        let points: Vec<(f64, f64)> = Vec::from_fn(7000, |i| {
+            (55.0 + i as f64 * 0.00001, 37.0 + i as f64 * 0.00001)
+        });
+        let hr: Vec<f64> = Vec::from_fn(points.len(), |i| (60 + (i % 100) as i32) as f64);
         let hr_json = serde_json::json!(hr);
         let simplified_points = simplify_track_for_zoom(&points, 14.0);
         assert!(simplified_points.len() < points.len());
@@ -679,14 +677,12 @@ mod tests {
     #[test]
     fn test_huge_track_min_retention_env() {
         // Create a large track with mild curvature
-        let points: Vec<(f64, f64)> = (0..95_000)
-            .map(|i| {
-                (
-                    55.0 + i as f64 * 0.000001,
-                    37.0 + (i as f64 * 0.000001).sin() * 0.001,
-                )
-            })
-            .collect();
+        let points: Vec<(f64, f64)> = Vec::from_fn(95_000, |i| {
+            (
+                55.0 + i as f64 * 0.000001,
+                37.0 + (i as f64 * 0.000001).sin() * 0.001,
+            )
+        });
 
         // Set stricter min retention for test using `temp-env` to avoid global races
         let simplified = temp_env::with_vars(
@@ -709,7 +705,7 @@ mod tests {
 
     #[test]
     fn test_simplify_segments_to_ratio_preserves_waypoints() {
-        let points: Vec<(f64, f64)> = (0..10).map(|i| (55.0 + i as f64 * 0.0001, 37.0)).collect();
+        let points: Vec<(f64, f64)> = Vec::from_fn(10, |i| (55.0 + i as f64 * 0.0001, 37.0));
         let segments = vec![points.clone()];
         let waypoints = vec![vec![0, 5, 9]];
 

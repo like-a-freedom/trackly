@@ -1,8 +1,8 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 use crate::error::AppError;
 
-pub static MAX_FILE_SIZE: Lazy<usize> = Lazy::new(|| {
+pub static MAX_FILE_SIZE: LazyLock<usize> = LazyLock::new(|| {
     std::env::var("MAX_FILE_SIZE")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn validate_file_size_exceeds_limit() {
         let err = validate_file_size(*MAX_FILE_SIZE + 1).unwrap_err();
-        assert!(matches!(err, AppError::Validation(_)));
+        std::assert_matches!(err, AppError::Validation(_));
     }
 
     #[test]
@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn validate_text_field_exceeds_limit() {
         let err = validate_text_field("a".repeat(11).as_str(), 10, "test").unwrap_err();
-        assert!(matches!(err, AppError::Validation(_)));
+        std::assert_matches!(err, AppError::Validation(_));
     }
 
     #[test]
@@ -115,6 +115,6 @@ mod tests {
     #[test]
     fn validate_file_extension_not_allowed() {
         let err = validate_file_extension("track.txt").unwrap_err();
-        assert!(matches!(err, AppError::Validation(_)));
+        std::assert_matches!(err, AppError::Validation(_));
     }
 }
