@@ -12,7 +12,8 @@ ARG TARGETARCH TARGETPLATFORM
 RUN echo "Building for ${TARGETARCH} on ${TARGETPLATFORM}"
 
 RUN if [ "${TARGETARCH}" = "arm64" ]; then \
-    export CC_aarch64_unknown_linux_musl="clang" \
+    export MIMALLOC_DEFINES="MI_PROFILE=0" \
+    && export CC_aarch64_unknown_linux_musl="clang" \
     && export AR_aarch64_unknown_linux_musl="llvm-ar" \
     && export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-Clink-self-contained=yes -Clinker=rust-lld" \
     && export CXXFLAGS=-stdlib=libc++ CXX=clang++ \
@@ -22,7 +23,8 @@ RUN if [ "${TARGETARCH}" = "arm64" ]; then \
     fi
 
 RUN if [ "${TARGETARCH}" = "amd64" ]; then \
-    export CC_x86_64_unknown_linux_musl=clang \
+    export MIMALLOC_DEFINES="MI_PROFILE=0" \
+    && export CC_x86_64_unknown_linux_musl=clang \
     && export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-Clink-self-contained=yes -Clinker=rust-lld" \
     && rustup target add x86_64-unknown-linux-musl \
     && cargo build --release --target x86_64-unknown-linux-musl \
