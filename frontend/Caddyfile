@@ -23,6 +23,13 @@
 		-Server
 	}
 
+	@oauthCallback path /auth/callback /auth/google/callback
+	header @oauthCallback {
+		>Referrer-Policy "no-referrer"
+		Cache-Control "no-store"
+		X-Robots-Tag "noindex"
+	}
+
 	# API routes - proxy to backend (all endpoints now use /api prefix)
 	handle /api/* {
 		reverse_proxy backend:8080 {

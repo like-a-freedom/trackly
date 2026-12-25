@@ -1,9 +1,8 @@
-//! Google OAuth2 integration using oauth2 crate.
+//! Google OpenID Connect authorization-code integration using oauth2.
 //!
 //! Implements FR-AUTH-002: OAuth2/OIDC Flow (Google Provider)
 //!
-//! This is a simplified implementation using the oauth2 crate directly,
-//! with userinfo endpoint for user claims.
+//! Identity comes from a verified Google ID token; UserInfo enriches the same subject.
 
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge,
@@ -19,7 +18,18 @@ use super::errors::AuthError;
 /// Google OAuth endpoints.
 const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-const GOOGLE_USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v3/userinfo";
+#[derive(Debug, Deserialize, Serialize)]
+struct GoogleTokenFields {
+    id_token: Option<String>,
+}
+impl oauth2::ExtraTokenFields for GoogleTokenFields {}
+type GoogleClient = oauth2::Client<
+    oauth2::basic::BasicErrorResponse,
+    oauth2::StandardTokenResponse<GoogleTokenFields, oauth2::basic::BasicTokenType>,
+    oauth2::basic::BasicTokenIntrospectionResponse,
+    oauth2::StandardRevocableToken,
+    oauth2::basic::BasicRevocationErrorResponse,
+>;
 
 /// OAuth authorization URL with PKCE.
 #[derive(Debug, Serialize)]
@@ -27,6 +37,7 @@ pub struct AuthorizationUrl {
     pub url: String,
     pub state: String,
     pub pkce_verifier: String,
+    pub nonce: String,
 }
 
 /// Generate an authorization URL for Google OAuth.
@@ -48,12 +59,14 @@ pub fn generate_authorization_url() -> Result<AuthorizationUrl, AuthError> {
     // Generate PKCE challenge
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
 
+    let nonce = CsrfToken::new_random().secret().clone();
     // Build authorization URL
     let (auth_url, csrf_token) = client
         .authorize_url(CsrfToken::new_random)
+        .add_scope(Scope::new("openid".to_string()))
         .add_scope(Scope::new("email".to_string()))
         .add_scope(Scope::new("profile".to_string()))
-        .add_scope(Scope::new("openid".to_string()))
+        .add_extra_param("nonce", nonce.clone())
         .set_pkce_challenge(pkce_challenge)
         .url();
 
@@ -61,6 +74,7 @@ pub fn generate_authorization_url() -> Result<AuthorizationUrl, AuthError> {
         url: auth_url.to_string(),
         state: csrf_token.secret().clone(),
         pkce_verifier: pkce_verifier.secret().clone(),
+        nonce,
     })
 }
 
@@ -76,16 +90,30 @@ pub struct OAuthUser {
     pub picture: Option<String>,
 }
 
-/// Google userinfo response.
-#[derive(Debug, Deserialize)]
+/// Profile enrichment is trusted only after matching the verified ID token identity.
+#[derive(Deserialize)]
 struct GoogleUserInfo {
     sub: String,
     email: String,
-    email_verified: Option<bool>,
+    email_verified: bool,
     name: Option<String>,
     given_name: Option<String>,
     family_name: Option<String>,
     picture: Option<String>,
+}
+
+fn apply_user_info(mut user: OAuthUser, profile: GoogleUserInfo) -> Result<OAuthUser, AuthError> {
+    if profile.sub != user.google_sub || profile.email != user.email {
+        return Err(AuthError::InvalidIdToken);
+    }
+    if !profile.email_verified {
+        return Err(AuthError::EmailNotVerified);
+    }
+    user.name = profile.name.or(user.name);
+    user.given_name = profile.given_name.or(user.given_name);
+    user.family_name = profile.family_name.or(user.family_name);
+    user.picture = profile.picture.or(user.picture);
+    Ok(user)
 }
 
 /// Exchange authorization code for tokens and verify user identity.
@@ -98,7 +126,7 @@ struct GoogleUserInfo {
 /// * `OAuthUser` - Verified user information
 pub async fn exchange_code_for_user(
     code: &str,
-    _nonce: &str, // Kept for API compatibility
+    nonce: &str,
     pkce_verifier: &str,
 ) -> Result<OAuthUser, AuthError> {
     let config = get_config();
@@ -110,7 +138,7 @@ pub async fn exchange_code_for_user(
     let redirect_url = RedirectUrl::new(config.google_redirect_uri.clone())
         .map_err(|e| AuthError::OAuth2Error(e.to_string()))?;
 
-    let client = BasicClient::new(ClientId::new(config.google_client_id.clone()))
+    let client = GoogleClient::new(ClientId::new(config.google_client_id.clone()))
         .set_client_secret(ClientSecret::new(config.google_client_secret.clone()))
         .set_auth_uri(auth_url)
         .set_token_uri(token_url)
@@ -121,6 +149,7 @@ pub async fn exchange_code_for_user(
     // Create HTTP client for oauth2
     let http_client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| AuthError::OAuth2Error(format!("HTTP client error: {}", e)))?;
 
@@ -130,45 +159,35 @@ pub async fn exchange_code_for_user(
         .set_pkce_verifier(pkce_verifier)
         .request_async(&http_client)
         .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "Failed to exchange authorization code");
-            AuthError::OAuth2Error(format!("Token exchange failed: {}", e))
-        })?;
+        .map_err(|_| AuthError::OAuth2Error("Token exchange failed".into()))?;
 
-    let access_token = token_result.access_token().secret();
-
-    // Fetch user info from Google
-    let user_info: GoogleUserInfo = http_client
-        .get(GOOGLE_USERINFO_URL)
-        .bearer_auth(access_token)
+    if token_result.token_type() != &oauth2::basic::BasicTokenType::Bearer {
+        return Err(AuthError::OAuth2Error("Unsupported token type".into()));
+    }
+    let id_token = token_result
+        .extra_fields()
+        .id_token
+        .as_deref()
+        .ok_or(AuthError::MissingIdToken)?;
+    let user = super::oidc::verify_google_id_token(
+        id_token,
+        &config.google_client_id,
+        nonce,
+        &http_client,
+    )
+    .await?;
+    let profile = http_client
+        .get("https://openidconnect.googleapis.com/v1/userinfo")
+        .bearer_auth(token_result.access_token().secret())
         .send()
         .await
-        .map_err(|e| AuthError::OAuth2Error(format!("Userinfo request failed: {}", e)))?
-        .json()
+        .map_err(|_| AuthError::OAuth2Error("Profile request failed".into()))?
+        .error_for_status()
+        .map_err(|_| AuthError::OAuth2Error("Profile request failed".into()))?
+        .json::<GoogleUserInfo>()
         .await
-        .map_err(|e| AuthError::OAuth2Error(format!("Userinfo parse failed: {}", e)))?;
-
-    // Check email verification
-    if !user_info.email_verified.unwrap_or(false) {
-        tracing::warn!(email = %user_info.email, "Email not verified");
-        return Err(AuthError::EmailNotVerified);
-    }
-
-    tracing::info!(
-        google_sub = %user_info.sub,
-        email = %user_info.email,
-        "User authenticated via Google OAuth"
-    );
-
-    Ok(OAuthUser {
-        google_sub: user_info.sub,
-        email: user_info.email,
-        email_verified: user_info.email_verified.unwrap_or(false),
-        name: user_info.name,
-        given_name: user_info.given_name,
-        family_name: user_info.family_name,
-        picture: user_info.picture,
-    })
+        .map_err(|_| AuthError::OAuth2Error("Invalid profile response".into()))?;
+    apply_user_info(user, profile)
 }
 
 /// Track login attempt for rate limiting.
@@ -382,68 +401,13 @@ mod tests {
             url: "https://accounts.google.com/o/oauth2/v2/auth?client_id=test".to_string(),
             state: "random_state_123".to_string(),
             pkce_verifier: "random_verifier_456".to_string(),
+            nonce: "random_nonce".into(),
         };
 
         let json = serde_json::to_string(&auth_url).unwrap();
         assert!(json.contains("accounts.google.com"));
         assert!(json.contains("random_state_123"));
         assert!(json.contains("random_verifier_456"));
-    }
-
-    #[test]
-    fn test_google_user_info_deserialization() {
-        let json = r#"{
-            "sub": "123456",
-            "email": "test@example.com",
-            "email_verified": true,
-            "name": "Test User",
-            "given_name": "Test",
-            "family_name": "User",
-            "picture": "https://example.com/pic.jpg"
-        }"#;
-
-        let user_info: GoogleUserInfo = serde_json::from_str(json).unwrap();
-
-        assert_eq!(user_info.sub, "123456");
-        assert_eq!(user_info.email, "test@example.com");
-        assert_eq!(user_info.email_verified, Some(true));
-        assert_eq!(user_info.name, Some("Test User".to_string()));
-        assert_eq!(user_info.given_name, Some("Test".to_string()));
-        assert_eq!(user_info.family_name, Some("User".to_string()));
-        assert_eq!(
-            user_info.picture,
-            Some("https://example.com/pic.jpg".to_string())
-        );
-    }
-
-    #[test]
-    fn test_google_user_info_minimal() {
-        // Test with only required fields
-        let json = r#"{
-            "sub": "123456",
-            "email": "test@example.com"
-        }"#;
-
-        let user_info: GoogleUserInfo = serde_json::from_str(json).unwrap();
-
-        assert_eq!(user_info.sub, "123456");
-        assert_eq!(user_info.email, "test@example.com");
-        assert_eq!(user_info.email_verified, None);
-        assert_eq!(user_info.name, None);
-    }
-
-    #[test]
-    fn test_oauth_endpoints_constants() {
-        // Verify OAuth endpoint URLs are correct
-        assert_eq!(
-            GOOGLE_AUTH_URL,
-            "https://accounts.google.com/o/oauth2/v2/auth"
-        );
-        assert_eq!(GOOGLE_TOKEN_URL, "https://oauth2.googleapis.com/token");
-        assert_eq!(
-            GOOGLE_USERINFO_URL,
-            "https://www.googleapis.com/oauth2/v3/userinfo"
-        );
     }
 
     #[test]
@@ -465,5 +429,61 @@ mod tests {
         assert!(user.given_name.is_none());
         assert!(user.family_name.is_none());
         assert!(user.picture.is_none());
+    }
+    #[test]
+    fn userinfo_must_match_verified_identity_and_email() {
+        let user = OAuthUser {
+            google_sub: "subject".into(),
+            email: "test@example.invalid".into(),
+            email_verified: true,
+            name: None,
+            given_name: None,
+            family_name: None,
+            picture: None,
+        };
+        let profile = |sub: &str, email: &str, verified: bool| GoogleUserInfo {
+            sub: sub.into(),
+            email: email.into(),
+            email_verified: verified,
+            name: Some("Test".into()),
+            given_name: None,
+            family_name: None,
+            picture: None,
+        };
+        assert!(apply_user_info(user.clone(), profile("other", &user.email, true)).is_err());
+        assert!(
+            apply_user_info(
+                user.clone(),
+                profile(&user.google_sub, "other@example.invalid", true)
+            )
+            .is_err()
+        );
+        assert!(
+            apply_user_info(user.clone(), profile(&user.google_sub, &user.email, false)).is_err()
+        );
+        assert_eq!(
+            apply_user_info(user.clone(), profile(&user.google_sub, &user.email, true))
+                .unwrap()
+                .name
+                .as_deref(),
+            Some("Test")
+        );
+    }
+
+    #[test]
+    fn token_response_preserves_id_token_and_supports_missing_token_rejection() {
+        type Response =
+            oauth2::StandardTokenResponse<GoogleTokenFields, oauth2::basic::BasicTokenType>;
+        let response: Response = serde_json::from_str(
+            r#"{"access_token":"access","token_type":"Bearer","id_token":"signed-id"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            response.extra_fields().id_token.as_deref(),
+            Some("signed-id")
+        );
+        let response: Response =
+            serde_json::from_str(r#"{"access_token":"access","token_type":"Bearer"}"#).unwrap();
+        assert!(response.extra_fields().id_token.is_none());
     }
 }

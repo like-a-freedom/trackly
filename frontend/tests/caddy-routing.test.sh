@@ -18,3 +18,9 @@ robots=$(curl -s "http://127.0.0.1:$port/robots.txt")
 case "$robots" in *"http://127.0.0.1:$port/sitemap.xml"*) ;; *) echo "robots sitemap does not use request origin: $robots" >&2; exit 1;; esac
 forwarded=$(curl -s -H 'X-Forwarded-Proto: https' -H 'Host: tracks.example' "http://127.0.0.1:$port/robots.txt")
 case "$forwarded" in *'https://tracks.example/sitemap.xml'*) ;; *) echo 'robots ignores public HTTPS origin behind proxy' >&2; exit 1;; esac
+for path in /auth/callback /auth/google/callback; do
+  headers=$(curl -sI "http://127.0.0.1:$port$path?state=fixture&code=fixture")
+  for policy in 'referrer-policy: no-referrer' 'cache-control: no-store'; do
+    echo "$headers" | grep -iqF "$policy" || { echo "missing $policy for $path" >&2; exit 1; }
+  done
+done

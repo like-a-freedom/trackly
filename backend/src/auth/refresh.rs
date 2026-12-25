@@ -26,6 +26,7 @@ pub struct RefreshToken {
     pub token_hash: String,
     pub expires_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
+    pub family_started_at: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
 }
 
@@ -47,7 +48,7 @@ pub fn hash_token(token: &str) -> String {
 /// # Arguments
 /// * `pool` - Database connection pool
 /// * `user_id` - The user's ID
-/// * `family_id` - Optional family ID for token chain (new family if None)
+/// * `family_id` - Optional ID for a new family; existing families require rotation
 ///
 /// # Returns
 /// * `(plaintext_token, family_id)` - The plaintext token (to send to client) and family ID
@@ -56,32 +57,62 @@ pub async fn create_refresh_token(
     user_id: Uuid,
     family_id: Option<Uuid>,
 ) -> Result<(String, Uuid), AuthError> {
-    let config = get_config();
-    let token = generate_token();
-    let token_hash = hash_token(&token);
+    let mut tx = pool.begin().await?;
+    lock_user(&mut tx, user_id).await?;
     let family_id = family_id.unwrap_or_else(Uuid::new_v4);
-    let expires_at = Utc::now() + Duration::seconds(config.refresh_token_expiry_secs as i64);
+    // Existing families must be extended only through atomic rotation.
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_refresh_tokens WHERE family_id=$1)")
+            .bind(family_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if exists {
+        return Err(AuthError::InvalidRefreshToken);
+    }
+    let token = generate_token();
+    let started = Utc::now();
+    insert_token(&mut tx, user_id, family_id, &token, started).await?;
+    tx.commit().await?;
+    Ok((token, family_id))
+}
 
+pub(crate) async fn lock_user(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+) -> Result<(), AuthError> {
+    // A stable row survives ancestor cleanup and serializes rotation with every logout.
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM users WHERE user_id=$1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    found.ok_or(AuthError::UserNotFound)?;
+    Ok(())
+}
+
+async fn insert_token(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+    family_id: Uuid,
+    token: &str,
+    started: DateTime<Utc>,
+) -> Result<(), AuthError> {
+    let config = get_config();
+    let absolute = started + Duration::seconds(config.refresh_token_absolute_secs as i64);
+    let expires =
+        (Utc::now() + Duration::seconds(config.refresh_token_expiry_secs as i64)).min(absolute);
     sqlx::query(
-        r#"
-        INSERT INTO user_refresh_tokens (user_id, family_id, token_hash, expires_at)
-        VALUES ($1, $2, $3, $4)
-        "#,
+        "INSERT INTO user_refresh_tokens (user_id, family_id, token_hash, expires_at, family_started_at)
+         VALUES ($1, $2, $3, $4, $5)"
     )
     .bind(user_id)
     .bind(family_id)
-    .bind(&token_hash)
-    .bind(expires_at)
-    .execute(&**pool)
+    .bind(hash_token(token))
+    .bind(expires)
+    .bind(started)
+    .execute(&mut **tx)
     .await?;
-
-    tracing::debug!(
-        user_id = %user_id,
-        family_id = %family_id,
-        "Created new refresh token"
-    );
-
-    Ok((token, family_id))
+    Ok(())
 }
 
 /// Validate a refresh token and return the token record.
@@ -98,7 +129,7 @@ pub async fn validate_refresh_token(
     // Find the token by hash
     let row: Option<RefreshToken> = sqlx::query_as(
         r#"
-        SELECT id, user_id, family_id, token_hash, expires_at, created_at, revoked_at
+        SELECT id, user_id, family_id, token_hash, expires_at, created_at, family_started_at, revoked_at
         FROM user_refresh_tokens
         WHERE token_hash = $1
         "#,
@@ -125,75 +156,73 @@ pub async fn validate_refresh_token(
     }
 
     // Check expiration
-    if token_record.expires_at < Utc::now() {
+    if token_record.expires_at <= Utc::now() {
         return Err(AuthError::InvalidRefreshToken);
     }
 
     // Check absolute lifetime (from config)
-    let absolute_expiry =
-        token_record.created_at + Duration::seconds(config.refresh_token_absolute_secs as i64);
-    if absolute_expiry < Utc::now() {
+    let absolute_expiry = token_record.family_started_at
+        + Duration::seconds(config.refresh_token_absolute_secs as i64);
+    if absolute_expiry <= Utc::now() {
         return Err(AuthError::InvalidRefreshToken);
     }
 
     Ok(token_record)
 }
 
-/// Revoke a specific refresh token.
+/// Revoke the family identified by a refresh token, including an already-used token.
 pub async fn revoke_refresh_token(pool: &Arc<PgPool>, token_hash: &str) -> Result<(), AuthError> {
-    sqlx::query(
-        r#"
-        UPDATE user_refresh_tokens
-        SET revoked_at = NOW()
-        WHERE token_hash = $1 AND revoked_at IS NULL
-        "#,
-    )
-    .bind(token_hash)
-    .execute(&**pool)
-    .await?;
-
+    let family: Option<Uuid> =
+        sqlx::query_scalar("SELECT family_id FROM user_refresh_tokens WHERE token_hash=$1")
+            .bind(token_hash)
+            .fetch_optional(&**pool)
+            .await?;
+    if let Some(family) = family {
+        revoke_token_family(pool, family).await?;
+    }
     Ok(())
 }
 
-/// Revoke all tokens in a token family (chain revocation).
-///
-/// Used when a replay attack is detected.
+/// Revoke the whole family, serialized with rotation even for an already-used token.
 pub async fn revoke_token_family(pool: &Arc<PgPool>, family_id: Uuid) -> Result<(), AuthError> {
-    let result = sqlx::query(
-        r#"
-        UPDATE user_refresh_tokens
-        SET revoked_at = NOW()
-        WHERE family_id = $1 AND revoked_at IS NULL
-        "#,
+    let mut tx = pool.begin().await?;
+    let user: Option<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM user_refresh_tokens WHERE family_id=$1 LIMIT 1")
+            .bind(family_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some(user) = user {
+        lock_user(&mut tx, user).await?;
+        revoke_family_in_transaction(&mut tx, family_id).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn revoke_family_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    family_id: Uuid,
+) -> Result<(), AuthError> {
+    sqlx::query(
+        "UPDATE user_refresh_tokens SET revoked_at=NOW() WHERE family_id=$1 AND revoked_at IS NULL",
     )
     .bind(family_id)
-    .execute(&**pool)
+    .execute(&mut **tx)
     .await?;
-
-    tracing::warn!(
-        family_id = %family_id,
-        tokens_revoked = result.rows_affected(),
-        "Token family revoked"
-    );
-
     Ok(())
 }
 
-/// Revoke all refresh tokens for a user (logout from all devices).
+/// Revoke all user sessions, serialized with token creation and rotation.
 pub async fn revoke_all_user_tokens(pool: &Arc<PgPool>, user_id: Uuid) -> Result<(), AuthError> {
+    let mut tx = pool.begin().await?;
+    lock_user(&mut tx, user_id).await?;
     sqlx::query(
-        r#"
-        UPDATE user_refresh_tokens
-        SET revoked_at = NOW()
-        WHERE user_id = $1 AND revoked_at IS NULL
-        "#,
+        "UPDATE user_refresh_tokens SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",
     )
     .bind(user_id)
-    .execute(&**pool)
+    .execute(&mut *tx)
     .await?;
-
-    tracing::info!(user_id = %user_id, "All refresh tokens revoked");
-
+    tx.commit().await?;
     Ok(())
 }
 
@@ -204,21 +233,51 @@ pub async fn rotate_refresh_token(
     pool: &Arc<PgPool>,
     old_token: &RefreshToken,
 ) -> Result<String, AuthError> {
-    // Revoke the old token
-    revoke_refresh_token(pool, &old_token.token_hash).await?;
-
-    // Create a new token in the same family
-    let (new_token, _) =
-        create_refresh_token(pool, old_token.user_id, Some(old_token.family_id)).await?;
-
-    tracing::debug!(
-        user_id = %old_token.user_id,
-        family_id = %old_token.family_id,
-        "Refresh token rotated"
-    );
-
+    let mut tx = pool.begin().await?;
+    lock_user(&mut tx, old_token.user_id).await?;
+    // Never trust a record validated before acquiring the lock: another request may have used it.
+    let current: RefreshToken = sqlx::query_as(
+        "SELECT id, user_id, family_id, token_hash, expires_at, created_at, family_started_at, revoked_at
+         FROM user_refresh_tokens WHERE id = $1 AND user_id = $2 AND token_hash = $3"
+    )
+    .bind(old_token.id)
+    .bind(old_token.user_id)
+    .bind(&old_token.token_hash)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AuthError::InvalidRefreshToken)?;
+    if current.revoked_at.is_some() {
+        revoke_family_in_transaction(&mut tx, current.family_id).await?;
+        tx.commit().await?;
+        return Err(AuthError::TokenFamilyRevoked);
+    }
+    let absolute = current.family_started_at
+        + Duration::seconds(get_config().refresh_token_absolute_secs as i64);
+    if current.expires_at <= Utc::now() || absolute <= Utc::now() {
+        return Err(AuthError::InvalidRefreshToken);
+    }
+    let changed = sqlx::query(
+        "UPDATE user_refresh_tokens SET revoked_at=NOW() WHERE id=$1 AND revoked_at IS NULL",
+    )
+    .bind(current.id)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return Err(AuthError::InvalidRefreshToken);
+    }
+    let new_token = generate_token();
+    insert_token(
+        &mut tx,
+        current.user_id,
+        current.family_id,
+        &new_token,
+        current.family_started_at,
+    )
+    .await?;
+    tx.commit().await?;
     Ok(new_token)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

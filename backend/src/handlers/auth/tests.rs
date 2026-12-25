@@ -139,6 +139,7 @@ fn test_auth_response_serialization() {
     let json = serde_json::to_string(&response).unwrap();
     let deserialized: serde_json::Value = serde_json::from_str(&json).unwrap();
 
+    assert!(deserialized.get("refresh_token").is_none());
     assert_eq!(deserialized["expires_in"], 1800);
     assert_eq!(deserialized["is_new_user"], true);
     assert_eq!(deserialized["user"]["email"], "test@example.com");
@@ -240,13 +241,13 @@ fn test_login_response_serialization() {
 fn test_refresh_response_serialization() {
     let response = RefreshResponse {
         access_token: "test_access_token".to_string(),
-        refresh_token: "test_refresh_token".to_string(),
         expires_in: 1800,
     };
 
     let json = serde_json::to_string(&response).unwrap();
     let deserialized: serde_json::Value = serde_json::from_str(&json).unwrap();
 
+    assert!(deserialized.get("refresh_token").is_none());
     assert_eq!(deserialized["expires_in"], 1800);
     assert!(
         deserialized["access_token"]

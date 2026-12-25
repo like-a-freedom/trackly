@@ -36,8 +36,7 @@ services:
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       # Feature flags: "false" hides the track editor UI (Create Track button) and blocks its routes.
       # OAuth/OIDC is disabled by deliberately NOT passing GOOGLE_* / JWT_SECRET to the container:
-      # AuthConfig::try_from_env() treats their absence as "auth not configured", while empty
-      # strings would instead ENABLE auth. Set "true" to restore the editor.
+      # AuthConfig also rejects missing or blank inputs and JWT secrets shorter than 32 bytes.
       FEATURE_EDITOR: ${FEATURE_EDITOR:-true}
       SITE_URL: ${SITE_URL:-http://localhost:8080}
       DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-5}
@@ -69,6 +68,6 @@ services:
     ports:
       - 90:80
       - 444:443
-      - 2019:2019 # expose Caddy admin API for Prometheus metrics
+      - "127.0.0.1:2019:2019" # Caddy admin API and metrics stay on loopback
     depends_on:
       - backend

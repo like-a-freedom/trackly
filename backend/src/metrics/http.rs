@@ -128,11 +128,7 @@ where
             .get(HeaderName::from_static("traceparent"))
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
-        let session_id = req
-            .headers()
-            .get(HeaderName::from_static("x-session-id"))
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.to_string());
+        let has_session = req.headers().contains_key("x-session-id");
 
         HTTP_REQUESTS_IN_FLIGHT.inc();
         let start = Instant::now();
@@ -202,7 +198,7 @@ where
                     forwarded_for = forwarded_for.as_deref().unwrap_or(""),
                     request_id = request_id.as_deref().unwrap_or(""),
                     traceparent = traceparent.as_deref().unwrap_or(""),
-                    session_id = session_id.as_deref().unwrap_or(""),
+                    has_session = has_session,
                     "http_request"
                 );
 
@@ -261,5 +257,55 @@ pub async fn serve_metrics() -> impl IntoResponse {
             tracing::error!(%error, "failed to build /metrics response");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
+    }
+}
+
+#[cfg(test)]
+mod privacy_tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+    use tracing::instrument::WithSubscriber;
+
+    #[derive(Clone)]
+    struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+    impl Write for LogBuffer {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn privacy_http_log_excludes_session_credential() {
+        let captured = LogBuffer(Arc::new(Mutex::new(Vec::new())));
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let mut middleware = HttpMetricsMiddleware {
+            inner: tower::service_fn(|_: Request<Body>| async {
+                Ok::<_, Infallible>(Response::new(Body::empty()))
+            }),
+        };
+        let request = Request::builder()
+            .uri("/health")
+            .header("x-session-id", "private-session-credential")
+            .body(Body::empty())
+            .unwrap();
+        middleware
+            .call(request)
+            .with_subscriber(subscriber)
+            .await
+            .unwrap();
+        let logged = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        assert!(logged.contains("http_request"));
+        assert!(!logged.contains("private-session-credential"));
+        assert!(logged.contains("status=200"));
     }
 }

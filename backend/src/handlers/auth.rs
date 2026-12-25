@@ -1,14 +1,15 @@
 //! Authentication API handlers.
 //!
 //! Implements the authentication REST API endpoints:
-//! - POST /auth/google/login - Get OAuth authorization URL
-//! - POST /auth/google/callback - Exchange auth code for tokens
-//! - POST /auth/refresh - Refresh access token
-//! - POST /auth/logout - Revoke refresh token
-//! - POST /auth/logout-all - Revoke all refresh tokens
+//! - GET /api/auth/google/login - Get OAuth authorization URL
+//! - POST /api/auth/google/callback - Exchange auth code for tokens
+//! - POST /api/auth/refresh - Refresh access token
+//! - POST /api/auth/logout - Revoke refresh token
+//! - POST /api/auth/logout-all - Revoke all refresh tokens
 //! - GET /api/account/me - Get current user info
-//! - PATCH /auth/me/nickname - Update nickname
-//! - POST /auth/migrate-session-tracks - Migrate anonymous tracks
+//! - PATCH /api/account/profile - Update profile
+//! - PATCH /api/auth/me/nickname - Update nickname
+//! - POST /api/auth/migrate-session-tracks - Migrate anonymous tracks
 //! - DELETE /api/account - Delete user account
 
 use axum::{
@@ -162,19 +163,19 @@ pub struct CallbackRequest {
 #[derive(Debug, Serialize)]
 pub struct RefreshResponse {
     pub access_token: String,
-    pub refresh_token: String,
     pub expires_in: u64,
 }
 
 /// Initiate Google OAuth login.
 ///
-/// GET /auth/google/login
+/// GET /api/auth/google/login
 ///
 /// Returns the OAuth authorization URL to redirect the user to.
 #[derive(Serialize, Deserialize)]
 struct OAuthFlowClaims {
     state: String,
     verifier: String,
+    nonce: String,
     exp: usize,
     aud: String,
 }
@@ -196,7 +197,24 @@ fn oauth_cookie(value: String, expires: bool) -> Cookie<'static> {
         .build()
 }
 
-pub async fn google_login(State(pool): State<Arc<PgPool>>) -> Result<impl IntoResponse> {
+fn no_store(response: impl IntoResponse) -> axum::response::Response {
+    let mut response = response.into_response();
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response.headers_mut().insert(
+        axum::http::header::PRAGMA,
+        axum::http::HeaderValue::from_static("no-cache"),
+    );
+    response
+}
+
+pub async fn google_login(pool: State<Arc<PgPool>>) -> axum::response::Response {
+    no_store(complete_google_login(pool).await)
+}
+
+async fn complete_google_login(State(pool): State<Arc<PgPool>>) -> Result<impl IntoResponse> {
     if !is_auth_configured() {
         return Err(AppError::from(AuthError::AuthNotConfigured));
     }
@@ -205,6 +223,7 @@ pub async fn google_login(State(pool): State<Arc<PgPool>>) -> Result<impl IntoRe
     let claims = OAuthFlowClaims {
         state: auth_url.state.clone(),
         verifier: auth_url.pkce_verifier,
+        nonce: auth_url.nonce,
         exp: (chrono::Utc::now().timestamp() + 600) as usize,
         aud: "trackly-oauth".into(),
     };
@@ -233,27 +252,30 @@ pub async fn google_login(State(pool): State<Arc<PgPool>>) -> Result<impl IntoRe
 
 /// Handle Google OAuth callback.
 ///
-/// POST /auth/google/callback
+/// POST /api/auth/google/callback
 ///
 /// Exchanges authorization code for tokens, creates/updates user,
-/// and returns JWT access token and refresh token.
+/// and sets both cookies. Only the access token is exposed in JSON.
 pub async fn google_callback(
     pool: State<Arc<PgPool>>,
     headers: HeaderMap,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
-    request: Json<CallbackRequest>,
+    request: std::result::Result<Json<CallbackRequest>, axum::extract::rejection::JsonRejection>,
 ) -> axum::response::Response {
     let peer = peer.map(|Extension(ConnectInfo(address))| address);
-    let mut response = complete_google_callback(pool, headers, peer, request)
-        .await
-        .into_response();
+    let mut response = match request {
+        Ok(request) => complete_google_callback(pool, headers, peer, request)
+            .await
+            .into_response(),
+        Err(rejection) => rejection.into_response(),
+    };
     // Always clear the browser binding, including rejected or failed exchanges.
     if is_auth_configured()
         && let Ok(value) = oauth_cookie(String::new(), true).to_string().parse()
     {
         response.headers_mut().append(SET_COOKIE, value);
     }
-    response
+    no_store(response)
 }
 
 async fn complete_google_callback(
@@ -311,12 +333,7 @@ async fn complete_google_callback(
     }
 
     // Exchange code for user info
-    let oauth_user = match exchange_code_for_user(
-        &request.code,
-        "", // nonce not used in simplified OAuth2 flow
-        &flow.verifier,
-    )
-    .await
+    let oauth_user = match exchange_code_for_user(&request.code, &flow.nonce, &flow.verifier).await
     {
         Ok(user) => user,
         Err(e) => {
@@ -391,11 +408,18 @@ async fn complete_google_callback(
 
 /// Refresh access token.
 ///
-/// POST /auth/refresh
+/// POST /api/auth/refresh
 ///
 /// Uses refresh token from HttpOnly cookie to get a new access token.
 /// Implements token rotation for security.
 pub async fn refresh_token(
+    pool: State<Arc<PgPool>>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    no_store(complete_refresh_token(pool, headers).await)
+}
+
+async fn complete_refresh_token(
     State(pool): State<Arc<PgPool>>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
@@ -409,9 +433,7 @@ pub async fn refresh_token(
         Some(t) => t,
         // No refresh token cookie means user is not authenticated yet - return 204 No Content
         None => {
-            let resp = axum::http::Response::builder()
-                .status(axum::http::StatusCode::NO_CONTENT)
-                .body(axum::body::Body::empty())?;
+            let resp = StatusCode::NO_CONTENT.into_response();
             return Ok(resp);
         }
     };
@@ -465,25 +487,15 @@ pub async fn refresh_token(
 
     let response = RefreshResponse {
         access_token,
-        refresh_token: new_refresh_token,
         expires_in: config.access_token_expiry_secs,
     };
 
-    let mut builder = axum::http::Response::builder().status(axum::http::StatusCode::OK);
-    // Copy over headers
-    for (name, value) in headers.iter() {
-        if let Ok(s) = value.to_str() {
-            builder = builder.header(name.as_str(), s);
-        }
-    }
-    let body = serde_json::to_string(&response)?;
-    let resp = builder.body(axum::body::Body::from(body))?;
-    Ok(resp)
+    Ok((headers, Json(response)).into_response())
 }
 
 /// Logout - revoke refresh token.
 ///
-/// POST /auth/logout
+/// POST /api/auth/logout
 pub async fn logout(
     State(pool): State<Arc<PgPool>>,
     auth_user: OptionalAuthUser,
@@ -491,7 +503,7 @@ pub async fn logout(
 ) -> Result<impl IntoResponse> {
     // Extract refresh token from cookie (optional, user might not have one)
     if let Some(refresh_token) = extract_refresh_token_from_cookie(&headers) {
-        // Revoke the specific refresh token
+        // Revoke the entire family, including descendants from a concurrent refresh
         let token_hash = auth::hash_token(&refresh_token);
         revoke_refresh_token(&pool, &token_hash).await?;
         metrics::dec_auth_active_sessions();
@@ -510,7 +522,7 @@ pub async fn logout(
 
 /// Logout from all devices - revoke all refresh tokens.
 ///
-/// POST /auth/logout-all
+/// POST /api/auth/logout-all
 pub async fn logout_all(
     State(pool): State<Arc<PgPool>>,
     auth_user: AuthUser,
@@ -542,7 +554,7 @@ pub async fn get_current_user(
 
 /// Update current user's nickname.
 ///
-/// PATCH /auth/me/nickname
+/// PATCH /api/auth/me/nickname
 #[derive(Debug, Deserialize)]
 pub struct UpdateNicknameRequest {
     pub nickname: Option<String>,
@@ -653,7 +665,7 @@ pub struct MigrateSessionResponse {
 
 /// Migrate anonymous session tracks to user account.
 ///
-/// POST /auth/migrate-session-tracks
+/// POST /api/auth/migrate-session-tracks
 ///
 /// Implements FR-TRACK-001: Session track migration
 pub async fn migrate_session_tracks(
@@ -679,7 +691,6 @@ pub async fn migrate_session_tracks(
 
     info!(
         user_id = %auth_user.user_id,
-        session_id = %session_id,
         tracks_migrated = tracks_migrated,
         pois_migrated = pois_migrated,
         "Session data migrated to user account"

@@ -11,6 +11,7 @@ pub mod errors;
 pub mod jwt;
 pub mod middleware;
 pub mod oauth;
+mod oidc;
 pub mod refresh;
 
 // Re-export commonly used types

@@ -27,6 +27,39 @@ async fn callback_without_a_server_bound_login_is_rejected_before_database_or_go
             .await
             .unwrap();
         assert_eq!(response.status(), 400);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn malformed_callback_clears_the_flow_cookie_and_cannot_be_cached() {
+    temp_env::async_with_vars(auth_env(), async {
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://invalid:invalid@127.0.0.1:1/invalid")
+            .unwrap();
+        let app = Router::new()
+            .route("/callback", post(google_callback))
+            .with_state(Arc::new(pool));
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/callback")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from("invalid-json"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 400);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert!(
+            response.headers()["set-cookie"]
+                .to_str()
+                .unwrap()
+                .contains("Max-Age=0")
+        );
     })
     .await;
 }
@@ -68,6 +101,8 @@ async fn login_binds_state_to_a_cookie_and_rejects_mismatch_replay_and_expiratio
             .await
             .unwrap();
         assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+
         let cookie = response
             .headers()
             .get("set-cookie")
@@ -87,6 +122,25 @@ async fn login_binds_state_to_a_cookie_and_rejects_mismatch_replay_and_expiratio
         let flow: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert!(flow.get("pkce_verifier").is_none());
         let state = flow["state"].as_str().unwrap();
+        let url = reqwest::Url::parse(flow["authorization_url"].as_str().unwrap()).unwrap();
+        let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        assert!(params.get("nonce").is_some_and(|nonce| !nonce.is_empty()));
+        assert_eq!(params.get("code_challenge_method").unwrap(), "S256");
+        let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+        validation.set_audience(&["trackly-oauth"]);
+        let binding = jsonwebtoken::decode::<serde_json::Value>(
+            cookie_pair.strip_prefix("oauth_flow=").unwrap(),
+            &jsonwebtoken::DecodingKey::from_secret(b"01234567890123456789012345678901"),
+            &validation,
+        )
+        .unwrap()
+        .claims;
+        assert_eq!(binding["nonce"].as_str().unwrap(), params["nonce"]);
+        assert_ne!(params["nonce"], params["state"]);
+        let verifier = oauth2::PkceCodeVerifier::new(binding["verifier"].as_str().unwrap().into());
+        let expected = oauth2::PkceCodeChallenge::from_code_verifier_sha256(&verifier);
+        assert_eq!(params["code_challenge"], expected.as_str());
+        assert!(flow.get("nonce").is_none());
         let callback = |state: &str, cookie: &str| {
             Request::builder()
                 .uri("/callback")
@@ -148,4 +202,81 @@ async fn login_binds_state_to_a_cookie_and_rejects_mismatch_replay_and_expiratio
             .unwrap();
     })
     .await;
+}
+
+#[tokio::test]
+async fn refresh_without_cookie_has_no_store_headers() {
+    temp_env::async_with_vars(auth_env(), async {
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://invalid:invalid@127.0.0.1:1/invalid")
+            .unwrap();
+        let app = Router::new()
+            .route("/refresh", post(backend::handlers::refresh_token))
+            .with_state(Arc::new(pool));
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/refresh")
+                    .method("POST")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 204);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "requires migrated PostGIS"]
+async fn oauth_state_is_consumed_atomically_under_concurrent_callbacks() {
+    let pool = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let state = uuid::Uuid::new_v4().to_string();
+    backend::db::register_oauth_flow(&pool, &state)
+        .await
+        .unwrap();
+    let (first, second) = tokio::join!(
+        backend::db::consume_oauth_flow(&pool, &state),
+        backend::db::consume_oauth_flow(&pool, &state)
+    );
+    assert_ne!(first.unwrap(), second.unwrap());
+}
+
+#[tokio::test]
+#[ignore = "requires migrated PostGIS"]
+async fn account_identity_is_google_subject_and_never_automatically_linked_by_email() {
+    let pool = Arc::new(
+        sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap(),
+    );
+    let suffix = uuid::Uuid::new_v4();
+    let mut identity = backend::auth::OAuthUser {
+        google_sub: format!("oidc-{suffix}"),
+        email: format!("oidc-{suffix}@example.invalid"),
+        email_verified: true,
+        name: None,
+        given_name: None,
+        family_name: None,
+        picture: None,
+    };
+    let (created, is_new) = backend::db::upsert_user(&pool, &identity).await.unwrap();
+    assert!(is_new);
+    identity.email = format!("oidc-updated-{suffix}@example.invalid");
+    let (updated, is_new) = backend::db::upsert_user(&pool, &identity).await.unwrap();
+    assert!(!is_new);
+    assert_eq!(created.id, updated.id);
+    assert_eq!(updated.email, identity.email);
+    identity.google_sub = format!("different-{suffix}");
+    let cannot_link = backend::db::upsert_user(&pool, &identity).await;
+    sqlx::query("DELETE FROM users WHERE user_id=$1")
+        .bind(created.id)
+        .execute(&*pool)
+        .await
+        .unwrap();
+    assert!(cannot_link.is_err());
 }

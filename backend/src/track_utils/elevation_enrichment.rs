@@ -11,6 +11,43 @@ use std::time::Instant;
 use tokio::time::{Duration, sleep};
 use tracing::{error, info};
 
+#[derive(Debug, thiserror::Error)]
+#[error("Elevation API request failed ({kind}, HTTP status {status:?})")]
+struct ElevationRequestError {
+    kind: &'static str,
+    status: Option<u16>,
+}
+
+fn redact_request_error(error: reqwest::Error) -> ElevationRequestError {
+    let kind = if error.is_timeout() {
+        "timeout"
+    } else if error.is_status() {
+        "http_status"
+    } else {
+        "network"
+    };
+    ElevationRequestError {
+        kind,
+        status: error.status().map(|status| status.as_u16()),
+    }
+}
+
+fn parse_elevation_response<T: serde::de::DeserializeOwned>(
+    service: &str,
+    status: reqwest::StatusCode,
+    body: &str,
+) -> Result<T> {
+    serde_json::from_str(body).map_err(|error| {
+        metrics::record_elevation_api_error(service, "invalid_response");
+        anyhow!(
+            "{service} API response invalid: status {status}, JSON {:?} at line {} column {}",
+            error.classify(),
+            error.line(),
+            error.column()
+        )
+    })
+}
+
 /// OpenTopoData API response structure
 #[derive(Debug, Deserialize)]
 struct OpenTopoDataResponse {
@@ -431,22 +468,8 @@ impl ElevationEnrichmentService {
             )
             .await?;
 
-        let api_response: OpenTopoDataResponse = match serde_json::from_str(&response_text) {
-            Ok(resp) => resp,
-            Err(e) => {
-                error!(
-                    "Failed to parse OpenTopoData API response: {}. Status: {}, Body: {}",
-                    e, status, response_text
-                );
-                metrics::record_elevation_api_error(&self.dataset, "invalid_response");
-                return Err(anyhow!(
-                    "Failed to parse API response: {}. Status: {}, Body: {}",
-                    e,
-                    status,
-                    response_text
-                ));
-            }
-        };
+        let api_response: OpenTopoDataResponse =
+            parse_elevation_response(&self.dataset, status, &response_text)?;
 
         // Validate that we got the expected number of results
         if api_response.results.len() != points.len() {
@@ -473,27 +496,30 @@ impl ElevationEnrichmentService {
     ) -> Result<(reqwest::StatusCode, String)> {
         let started = Instant::now();
         let outcome: Result<(reqwest::StatusCode, String)> = async {
-            let response = request.timeout(self.timeout).send().await?;
+            let response = request
+                .timeout(self.timeout)
+                .send()
+                .await
+                .map_err(redact_request_error)?;
             let status = response.status();
-            let body = response.text().await.unwrap_or_default();
             if !status.is_success() {
-                return Err(anyhow!(
-                    "{service} API request failed with status {status}: {body}"
-                ));
+                return Err(ElevationRequestError {
+                    kind: "http_status",
+                    status: Some(status.as_u16()),
+                }
+                .into());
             }
+            let body = response.text().await.map_err(redact_request_error)?;
             Ok((status, body))
         }
         .await;
 
         metrics::observe_elevation_api_duration(service, started.elapsed().as_secs_f64());
         if let Err(error) = &outcome {
-            // Only transport failures are `reqwest` errors; anything else was
-            // produced above from a non-2xx status.
-            let kind = match error.downcast_ref::<reqwest::Error>() {
-                Some(reqwest_error) if reqwest_error.is_timeout() => "timeout",
-                Some(_) => "network",
-                None => "http_status",
-            };
+            let kind = error
+                .downcast_ref::<ElevationRequestError>()
+                .map(|error| error.kind)
+                .unwrap_or("network");
             metrics::record_elevation_api_error(service, kind);
         }
         outcome
@@ -530,22 +556,8 @@ impl ElevationEnrichmentService {
             )
             .await?;
 
-        let api_response: OpenElevationResponse = match serde_json::from_str(&response_text) {
-            Ok(resp) => resp,
-            Err(e) => {
-                error!(
-                    "Failed to parse Open-Elevation API response: {}. Status: {}, Body: {}",
-                    e, status, response_text
-                );
-                metrics::record_elevation_api_error("open-elevation", "invalid_response");
-                return Err(anyhow!(
-                    "Failed to parse API response: {}. Status: {}, Body: {}",
-                    e,
-                    status,
-                    response_text
-                ));
-            }
-        };
+        let api_response: OpenElevationResponse =
+            parse_elevation_response("open-elevation", status, &response_text)?;
 
         // Reject a length mismatch instead of indexing past the end of `points`.
         if api_response.results.len() != points.len() {
@@ -1077,4 +1089,90 @@ mod tests {
 
     // Mock tests would go here using mockito or similar
     // but require adding dev-dependencies to Cargo.toml
+    #[tokio::test]
+    async fn privacy_request_errors_exclude_urls_and_credentials() {
+        let service = ElevationEnrichmentService::new_disabled();
+        let error = service
+            .send_elevation_request(
+                "fixture",
+                service.client.get(
+                    "https://user:secret@example.invalid:bad/55.123?locations=37.456&key=private",
+                ),
+            )
+            .await
+            .unwrap_err();
+        let rendered = format!("{error:?} {error:#}");
+        for secret in [
+            "user",
+            "secret",
+            "example.invalid",
+            "55.123",
+            "37.456",
+            "private",
+        ] {
+            assert!(!rendered.contains(secret), "leaked {secret}: {rendered}");
+        }
+        assert!(rendered.contains("request"));
+    }
+
+    #[test]
+    fn privacy_response_fixtures_exclude_reflected_values() {
+        let body = r#"{"results":[{"elevation":"55.123,37.456 private-session"}]}"#;
+        let failures = [
+            parse_elevation_response::<OpenTopoDataResponse>(
+                "opentopodata",
+                reqwest::StatusCode::OK,
+                body,
+            )
+            .unwrap_err(),
+            parse_elevation_response::<OpenElevationResponse>(
+                "open-elevation",
+                reqwest::StatusCode::OK,
+                body,
+            )
+            .unwrap_err(),
+        ];
+        for error in failures {
+            let rendered = format!("{error:?} {error:#}");
+            for private in ["55.123", "37.456", "private-session"] {
+                assert!(!rendered.contains(private));
+            }
+        }
+    }
+    #[test]
+    fn privacy_reqwest_error_chain_retains_only_status_and_kind() {
+        let response = reqwest::Response::from(
+            axum::http::Response::builder()
+                .status(503)
+                .body("55.123,37.456 private-session")
+                .unwrap(),
+        );
+        let raw = response.error_for_status().unwrap_err().with_url(reqwest::Url::parse("https://user:secret@example.invalid/lookup?locations=55.123,37.456&key=private-session").unwrap());
+        let error = anyhow::Error::new(redact_request_error(raw));
+        let rendered = format!("{error:?} {error:#}");
+        for secret in [
+            "user",
+            "secret",
+            "example.invalid",
+            "55.123",
+            "37.456",
+            "private-session",
+        ] {
+            assert!(!rendered.contains(secret));
+        }
+        assert!(rendered.contains("503"));
+        assert!(rendered.contains("http_status"));
+        assert_eq!(error.chain().count(), 1);
+    }
+
+    #[test]
+    fn privacy_valid_response_fixture_keeps_measurements() {
+        let parsed: OpenElevationResponse = parse_elevation_response(
+            "open-elevation",
+            reqwest::StatusCode::OK,
+            r#"{"results":[{"latitude":55.123,"longitude":37.456,"elevation":123.5}]}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.results[0].elevation, 123.5);
+    }
 }

@@ -54,7 +54,7 @@ pub async fn upsert_user(pool: &Arc<PgPool>, oauth_user: &OAuthUser) -> Result<(
             UPDATE users
             SET
                 email = $1,
-                name = $2,
+                name = COALESCE($2, name),
                 avatar_url = $3,
                 last_login_at = NOW(),
                 updated_at = NOW()
@@ -79,7 +79,7 @@ pub async fn upsert_user(pool: &Arc<PgPool>, oauth_user: &OAuthUser) -> Result<(
         .fetch_one(&**pool)
         .await?;
 
-        tracing::info!(user_id = %updated.id, email = %updated.email, "Existing user logged in");
+        tracing::info!(user_id = %updated.id, "Existing user logged in");
         Ok((updated, false))
     } else {
         // Create new user
@@ -87,7 +87,7 @@ pub async fn upsert_user(pool: &Arc<PgPool>, oauth_user: &OAuthUser) -> Result<(
         let user: User = sqlx::query_as(
             r#"
             INSERT INTO users (user_id, google_sub, email, name, avatar_url, last_login_at)
-            VALUES ($1, $2, $3, $4, $5, NOW())
+            VALUES ($1, $2, $3, COALESCE($4, ''), $5, NOW())
             RETURNING
                 user_id AS id,
                 google_sub,
@@ -109,7 +109,7 @@ pub async fn upsert_user(pool: &Arc<PgPool>, oauth_user: &OAuthUser) -> Result<(
         .fetch_one(&**pool)
         .await?;
 
-        tracing::info!(user_id = %user.id, email = %user.email, "New user created");
+        tracing::info!(user_id = %user.id, "New user created");
         Ok((user, true))
     }
 }
@@ -262,7 +262,6 @@ pub async fn migrate_session_tracks(
     if migrated > 0 {
         tracing::info!(
             user_id = %user_id,
-            session_id = %session_id,
             tracks_migrated = migrated,
             "Session tracks migrated to user account"
         );
@@ -294,7 +293,6 @@ pub async fn migrate_session_pois(
     if migrated > 0 {
         tracing::info!(
             user_id = %user_id,
-            session_id = %session_id,
             pois_migrated = migrated,
             "Session POIs migrated to user account"
         );
@@ -323,6 +321,9 @@ pub struct DeleteAccountResult {
 pub async fn delete_user_account(pool: &Arc<PgPool>, user_id: Uuid) -> Result<DeleteAccountResult> {
     // Start transaction
     let mut tx = pool.begin().await?;
+
+    // Follow the same user → refresh token lock order as rotation and logout.
+    crate::auth::refresh::lock_user(&mut tx, user_id).await?;
 
     // 1. Delete tracks (cascade handles track_pois, but we count them)
     let tracks_result = sqlx::query(r#"DELETE FROM tracks WHERE user_id = $1"#)

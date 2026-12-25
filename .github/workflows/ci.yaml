@@ -56,8 +56,8 @@ jobs:
           working-directory: ./backend
           # RUSTSEC-2023-0071 is an unpatchable timing side-channel in the `rsa`
           # crate, pulled in transitively by jsonwebtoken's `rust_crypto`
-          # backend. This service only issues/verifies HS256 (HMAC) tokens, so
-          # the RSA code path is never reachable.
+          # backend. Trackly signs with HS256. Production RS256 is limited to
+          # Google public-key verification. RSA signing only uses test fixtures.
           ignore: RUSTSEC-2023-0071
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
@@ -186,7 +186,7 @@ jobs:
           TRACK_MAX_GAP_METERS: "500"
           GOOGLE_CLIENT_ID: e2e-test-client
           GOOGLE_CLIENT_SECRET: e2e-test-secret
-          GOOGLE_REDIRECT_URI: http://localhost:8080/api/auth/callback
+          GOOGLE_REDIRECT_URI: http://localhost:81/auth/google/callback
           JWT_SECRET: e2e-test-secret-at-least-thirty-two-bytes
           FRONTEND_BASE_URL: http://localhost:81
         run: |
