@@ -112,7 +112,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             } else {
                 tag(way, "oneway")
             };
-            for pair in ids.windows(2) {
+            for pair in ids.array_windows::<2>() {
                 let a = pair[0].as_u64().ok_or("Invalid node")?;
                 let b = pair[1].as_u64().ok_or("Invalid node")?;
                 let cost = distance(nodes[&a], nodes[&b]);
