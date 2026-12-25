@@ -40,16 +40,45 @@ export interface WaypointEditorContext {
 }
 
 export interface WaypointOperations {
-    addWaypoint(lat: number, lng: number, options?: { onRoutingNotAvailable?: (msg: string) => void }): boolean;
-    moveWaypoint(segIndex: number, pointIndex: number, lat: number, lng: number, options?: { onRoutingNotAvailable?: (msg: string) => void }): boolean;
-    deleteWaypoint(segIndex: number, pointIndex: number, options?: { onRoutingNotAvailable?: (msg: string) => void }): boolean;
-    insertWaypoint(segIndex: number, afterIndex: number, lat: number, lng: number, options?: { onRoutingNotAvailable?: (msg: string) => void }): boolean;
+    reorderWaypoint(segIndex: number, anchor: number, direction: -1 | 1): boolean;
+    rerouteSegment(segIndex: number): boolean;
+    addWaypoint(
+        lat: number,
+        lng: number,
+        options?: { straight?: boolean; onRoutingNotAvailable?: (msg: string) => void },
+    ): boolean;
+    moveWaypoint(
+        segIndex: number,
+        pointIndex: number,
+        lat: number,
+        lng: number,
+        options?: { onRoutingNotAvailable?: (msg: string) => void },
+    ): boolean;
+    deleteWaypoint(
+        segIndex: number,
+        pointIndex: number,
+        options?: { onRoutingNotAvailable?: (msg: string) => void },
+    ): boolean;
+    insertWaypoint(
+        segIndex: number,
+        afterIndex: number,
+        lat: number,
+        lng: number,
+        options?: { onRoutingNotAvailable?: (msg: string) => void },
+    ): boolean;
 }
 
 export function useTrackWaypoints(ctx: WaypointEditorContext): WaypointOperations {
     const { editorMode, geometry, routing, saveUndoState, autosave, scheduleGeometryUpdates } = ctx;
 
-    function addWaypoint(lat: number, lng: number, { onRoutingNotAvailable }: { onRoutingNotAvailable?: (msg: string) => void } = {}): boolean {
+    function addWaypoint(
+        lat: number,
+        lng: number,
+        {
+            onRoutingNotAvailable,
+            straight,
+        }: { straight?: boolean; onRoutingNotAvailable?: (msg: string) => void } = {},
+    ): boolean {
         if (editorMode.value === 'view') return false;
         if (!isValidCoord(lat, lng)) return false;
         if (geometry.totalPoints.value >= MAX_TRACK_POINTS) return false;
@@ -63,7 +92,7 @@ export function useTrackWaypoints(ctx: WaypointEditorContext): WaypointOperation
             if (dist < MIN_POINT_DISTANCE_M) return false;
         }
 
-        if (seg.points.length > 0 && routing.mode.value === 'auto') {
+        if (seg.points.length > 0 && !straight && routing.mode.value === 'auto') {
             if (!routing.graphReady.value && !routing.graphLoading.value) {
                 routing.ensureGraphLoaded();
             }
@@ -76,17 +105,16 @@ export function useTrackWaypoints(ctx: WaypointEditorContext): WaypointOperation
 
             if (routeData && routeData.points.length >= 2) {
                 const route = routeData.points;
-                const surfaceTypes = routeData.surfaceTypes || route.map(() => SURFACE_UNKNOWN);
+                if (geometry.totalPoints.value + route.length - 1 > MAX_TRACK_POINTS) return false;
                 saveUndoState();
+                seg.surfaceTypes ??= [];
+                seg.surfaceTypes.length = Math.min(seg.surfaceTypes.length, seg.points.length);
+                while (seg.surfaceTypes.length < seg.points.length) seg.surfaceTypes.push(SURFACE_UNKNOWN);
                 for (let i = 1; i < route.length; i++) {
                     seg.points.push(route[i]);
+                    seg.surfaceTypes.push(routeData.surfaceTypes?.[i] ?? SURFACE_UNKNOWN);
                 }
                 seg.waypoints.push(seg.points.length - 1);
-                if (!seg.surfaceTypes) seg.surfaceTypes = [];
-                while (seg.surfaceTypes.length < seg.points.length) {
-                    seg.surfaceTypes.push(SURFACE_UNKNOWN);
-                }
-                seg.surfaceTypes.push(...surfaceTypes.slice(1));
             } else {
                 return false;
             }
@@ -106,184 +134,161 @@ export function useTrackWaypoints(ctx: WaypointEditorContext): WaypointOperation
         return true;
     }
 
-    function moveWaypoint(segIndex: number, pointIndex: number, lat: number, lng: number, { onRoutingNotAvailable }: { onRoutingNotAvailable?: (msg: string) => void } = {}): boolean {
-        if (!isValidCoord(lat, lng)) return false;
-        const seg = geometry.segments.value[segIndex];
-        if (!seg || pointIndex < 0 || pointIndex >= seg.points.length) return false;
+    type EditOptions = { onRoutingNotAvailable?: (msg: string) => void };
+    type Anchor = { index: number; point: LatLngTuple };
 
-        const updatedSeg: Segment = {
-            points: seg.points.map((p) => [...p] as LatLngTuple),
-            waypoints: [...seg.waypoints],
-            surfaceTypes: seg.surfaceTypes ? [...seg.surfaceTypes] : [],
-            name: seg.name,
-            color: seg.color,
-        };
-        updatedSeg.points[pointIndex] = [lat, lng];
-        while (updatedSeg.surfaceTypes!.length < updatedSeg.points.length) {
-            updatedSeg.surfaceTypes!.push(SURFACE_UNKNOWN);
-        }
-        updatedSeg.surfaceTypes![pointIndex] = SURFACE_UNKNOWN;
-        if (updatedSeg.points.length > 0) {
-            const waypointSet = new Set(updatedSeg.waypoints);
-            waypointSet.add(0);
-            waypointSet.add(updatedSeg.points.length - 1);
-            updatedSeg.waypoints = Array.from(waypointSet)
-                .filter((idx) => idx >= 0 && idx < updatedSeg.points.length)
-                .sort((a, b) => a - b);
-        }
+    function anchors(seg: Segment): Anchor[] {
+        return [...new Set([0, ...seg.waypoints, seg.points.length - 1])]
+            .filter((i) => seg.points[i])
+            .sort((a, b) => a - b)
+            .map((index) => ({ index, point: seg.points[index] }));
+    }
 
-        applyUpdatedSegmentWithRouting(seg, updatedSeg, { onRoutingNotAvailable });
+    function commit(seg: Segment, points: LatLngTuple[], waypoints: number[], surfaceTypes: string[]): boolean {
+        saveUndoState();
+        Object.assign(seg, { points, waypoints, surfaceTypes });
         autosave();
         scheduleGeometryUpdates();
         return true;
     }
 
-    function deleteWaypoint(segIndex: number, pointIndex: number, { onRoutingNotAvailable }: { onRoutingNotAvailable?: (msg: string) => void } = {}): boolean {
+    // Preserve every unchanged leg verbatim, including earlier activity choices
+    // and one-off straight legs. A failed calculation never commits a partial path.
+    function connect(seg: Segment, order: Anchor[], options?: EditOptions, recalculateAll = false): boolean {
+        if (!order.length) return false;
+        const budget = MAX_TRACK_POINTS - geometry.totalPoints.value + seg.points.length;
+        const previous = new Map<number, number>();
+        if (!recalculateAll) {
+            const original = anchors(seg);
+            for (let i = 1; i < original.length; i++) previous.set(original[i].index, original[i - 1].index);
+        }
+        const points: LatLngTuple[] = [order[0].point];
+        const waypoints = [0];
+        const surfaceTypes = [seg.surfaceTypes?.[order[0].index] ?? SURFACE_UNKNOWN];
+        for (let i = 1; i < order.length; i++) {
+            const a = order[i - 1],
+                b = order[i];
+            if (previous.get(b.index) === a.index) {
+                for (let j = a.index + 1; j <= b.index; j++) {
+                    points.push(seg.points[j]);
+                    surfaceTypes.push(seg.surfaceTypes?.[j] ?? SURFACE_UNKNOWN);
+                }
+            } else if (routing.mode.value === 'manual') {
+                points.push(b.point);
+                surfaceTypes.push(SURFACE_UNKNOWN);
+            } else {
+                const route = routing.findRouteDetailed(
+                    { lat: a.point[0], lng: a.point[1] },
+                    { lat: b.point[0], lng: b.point[1] },
+                    { onNotAvailable: options?.onRoutingNotAvailable },
+                );
+                if (!route || route.points.length < 2 || points.length + route.points.length - 1 > budget)
+                    return false;
+                for (let j = 1; j < route.points.length; j++) {
+                    points.push(j === route.points.length - 1 ? b.point : route.points[j]);
+                    surfaceTypes.push(route.surfaceTypes?.[j] ?? SURFACE_UNKNOWN);
+                }
+            }
+            if (points.length > budget) return false;
+            waypoints.push(points.length - 1);
+        }
+        return commit(seg, points, waypoints, surfaceTypes);
+    }
+
+    function moveWaypoint(
+        segIndex: number,
+        pointIndex: number,
+        lat: number,
+        lng: number,
+        options?: EditOptions,
+    ): boolean {
+        const seg = geometry.segments.value[segIndex];
+        if (!seg?.points[pointIndex] || !isValidCoord(lat, lng)) return false;
+        const order = anchors(seg);
+        const anchor = order.find((item) => item.index === pointIndex);
+        if (anchor && routing.mode.value === 'auto') {
+            // A new index invalidates exactly the two neighbouring legs.
+            anchor.index = -1;
+            anchor.point = [lat, lng];
+            return connect(seg, order, options);
+        }
+        const points = seg.points.slice();
+        points[pointIndex] = [lat, lng];
+        const surfaces = seg.points.map((_, i) =>
+            i === pointIndex ? SURFACE_UNKNOWN : (seg.surfaceTypes?.[i] ?? SURFACE_UNKNOWN),
+        );
+        return commit(
+            seg,
+            points,
+            order.map((item) => item.index),
+            surfaces,
+        );
+    }
+
+    function deleteWaypoint(segIndex: number, pointIndex: number, options?: EditOptions): boolean {
+        const seg = geometry.segments.value[segIndex];
+        if (!seg?.points[pointIndex]) return false;
+        if (seg.points.length === 1) return commit(seg, [], [], []);
+        const order = anchors(seg);
+        if (order.some((item) => item.index === pointIndex)) {
+            return connect(
+                seg,
+                order.filter((item) => item.index !== pointIndex),
+                options,
+            );
+        }
+        const points = seg.points.filter((_, i) => i !== pointIndex);
+        const surfaces = seg.points.map((_, i) => seg.surfaceTypes?.[i] ?? SURFACE_UNKNOWN);
+        surfaces.splice(pointIndex, 1);
+        return commit(
+            seg,
+            points,
+            order.map(({ index }) => (index > pointIndex ? index - 1 : index)),
+            surfaces,
+        );
+    }
+
+    function insertWaypoint(
+        segIndex: number,
+        afterIndex: number,
+        lat: number,
+        lng: number,
+        options?: EditOptions,
+    ): boolean {
+        const seg = geometry.segments.value[segIndex];
+        if (!seg?.points[afterIndex] || !isValidCoord(lat, lng) || geometry.totalPoints.value >= MAX_TRACK_POINTS)
+            return false;
+        const order = anchors(seg);
+        const next = order.findIndex((item) => item.index > afterIndex);
+        if (routing.mode.value === 'manual') {
+            const points = seg.points.slice();
+            const surfaces = seg.points.map((_, i) => seg.surfaceTypes?.[i] ?? SURFACE_UNKNOWN);
+            points.splice(afterIndex + 1, 0, [lat, lng]);
+            surfaces.splice(afterIndex + 1, 0, SURFACE_UNKNOWN);
+            const indices = order.map(({ index }) => (index > afterIndex ? index + 1 : index));
+            indices.splice(next < 0 ? order.length : next, 0, afterIndex + 1);
+            return commit(seg, points, indices, surfaces);
+        }
+        order.splice(next < 0 ? order.length : next, 0, { index: -1, point: [lat, lng] });
+        return connect(seg, order, options);
+    }
+
+    function reorderWaypoint(segIndex: number, anchor: number, direction: -1 | 1): boolean {
         const seg = geometry.segments.value[segIndex];
         if (!seg) return false;
-        if (seg.points.length <= 1) {
-            return false; // Caller should handle segment deletion
-        }
-
-        const updatedSeg: Segment = {
-            points: seg.points.map((p) => [...p] as LatLngTuple),
-            waypoints: [...seg.waypoints],
-            surfaceTypes: seg.surfaceTypes ? [...seg.surfaceTypes] : [],
-            name: seg.name,
-            color: seg.color,
-        };
-
-        updatedSeg.points.splice(pointIndex, 1);
-        if (updatedSeg.surfaceTypes!.length) {
-            updatedSeg.surfaceTypes!.splice(pointIndex, 1);
-        }
-        updatedSeg.waypoints = updatedSeg.waypoints
-            .filter((idx) => idx !== pointIndex)
-            .map((idx) => (idx > pointIndex ? idx - 1 : idx));
-        if (updatedSeg.points.length > 0) {
-            const waypointSet = new Set(updatedSeg.waypoints);
-            waypointSet.add(0);
-            waypointSet.add(updatedSeg.points.length - 1);
-            updatedSeg.waypoints = Array.from(waypointSet)
-                .filter((idx) => idx >= 0 && idx < updatedSeg.points.length)
-                .sort((a, b) => a - b);
-        }
-
-        applyUpdatedSegmentWithRouting(seg, updatedSeg, { onRoutingNotAvailable });
-        autosave();
-        scheduleGeometryUpdates();
-        return true;
+        const order = anchors(seg);
+        const from = order.findIndex((item) => item.index === anchor);
+        const to = from + direction;
+        if (from < 0 || !order[to]) return false;
+        [order[from], order[to]] = [order[to], order[from]];
+        return connect(seg, order);
     }
 
-    function insertWaypoint(segIndex: number, afterIndex: number, lat: number, lng: number, { onRoutingNotAvailable }: { onRoutingNotAvailable?: (msg: string) => void } = {}): boolean {
-        if (!isValidCoord(lat, lng)) return false;
+    function rerouteSegment(segIndex: number): boolean {
         const seg = geometry.segments.value[segIndex];
-        if (!seg || afterIndex < 0 || afterIndex >= seg.points.length) return false;
-        if (geometry.totalPoints.value >= MAX_TRACK_POINTS) return false;
-
-        const updatedSeg: Segment = {
-            points: seg.points.map((p) => [...p] as LatLngTuple),
-            waypoints: [...seg.waypoints],
-            surfaceTypes: seg.surfaceTypes ? [...seg.surfaceTypes] : [],
-            name: seg.name,
-            color: seg.color,
-        };
-
-        updatedSeg.points.splice(afterIndex + 1, 0, [lat, lng]);
-        if (updatedSeg.surfaceTypes) {
-            updatedSeg.surfaceTypes.splice(afterIndex + 1, 0, SURFACE_UNKNOWN);
-        }
-        updatedSeg.waypoints = updatedSeg.waypoints.map((idx) =>
-            idx > afterIndex ? idx + 1 : idx,
-        );
-        updatedSeg.waypoints.push(afterIndex + 1);
-        updatedSeg.waypoints.sort((a, b) => a - b);
-        if (updatedSeg.points.length > 0) {
-            const waypointSet = new Set(updatedSeg.waypoints);
-            waypointSet.add(0);
-            waypointSet.add(updatedSeg.points.length - 1);
-            updatedSeg.waypoints = Array.from(waypointSet)
-                .filter((idx) => idx >= 0 && idx < updatedSeg.points.length)
-                .sort((a, b) => a - b);
-        }
-
-        applyUpdatedSegmentWithRouting(seg, updatedSeg, { onRoutingNotAvailable });
-        autosave();
-        scheduleGeometryUpdates();
-        return true;
+        if (!seg || seg.points.length < 2 || routing.mode.value !== 'auto') return false;
+        return connect(seg, anchors(seg), undefined, true);
     }
 
-    function applyUpdatedSegmentWithRouting(
-        seg: Segment,
-        updatedSeg: Segment,
-        { onRoutingNotAvailable }: { onRoutingNotAvailable?: (msg: string) => void } = {},
-    ): void {
-        if (routing.mode.value === 'auto') {
-            if (!routing.graphReady.value && !routing.graphLoading.value) {
-                routing.ensureGraphLoaded();
-            }
-            const orderedWaypoints = [...updatedSeg.waypoints].sort((a, b) => a - b);
-            if (orderedWaypoints.length >= 2) {
-                const newPoints: LatLngTuple[] = [];
-                const newWaypoints: number[] = [];
-                const newSurfaceTypes: string[] = [];
-
-                for (let i = 0; i < orderedWaypoints.length - 1; i++) {
-                    const fromIdx = orderedWaypoints[i];
-                    const toIdx = orderedWaypoints[i + 1];
-                    const from = updatedSeg.points[fromIdx];
-                    const to = updatedSeg.points[toIdx];
-
-                    const routeData = routing.findRouteDetailed(
-                        { lat: from[0], lng: from[1] },
-                        { lat: to[0], lng: to[1] },
-                        { onNotAvailable: onRoutingNotAvailable },
-                    );
-
-                    if (!routeData || routeData.points.length < 2) {
-                        // If routing fails, fall back to direct segment
-                        saveUndoState();
-                        seg.points = updatedSeg.points;
-                        seg.waypoints = updatedSeg.waypoints;
-                        seg.surfaceTypes = updatedSeg.surfaceTypes;
-                        return;
-                    }
-                    const route = routeData.points;
-                    const surfaceTypes = routeData.surfaceTypes || route.map(() => SURFACE_UNKNOWN);
-
-                    if (newPoints.length === 0) {
-                        newPoints.push(...route);
-                        newSurfaceTypes.push(...surfaceTypes);
-                        newWaypoints.push(0);
-                    } else {
-                        newPoints.push(...route.slice(1));
-                        newSurfaceTypes.push(...surfaceTypes.slice(1));
-                    }
-                    newWaypoints.push(newPoints.length - 1);
-                }
-
-                saveUndoState();
-                seg.points = newPoints;
-                seg.waypoints = newWaypoints;
-                seg.surfaceTypes = newSurfaceTypes;
-            } else {
-                saveUndoState();
-                seg.points = updatedSeg.points;
-                seg.waypoints = updatedSeg.waypoints;
-                seg.surfaceTypes = updatedSeg.surfaceTypes;
-            }
-        } else {
-            saveUndoState();
-            seg.points = updatedSeg.points;
-            seg.waypoints = updatedSeg.waypoints;
-            seg.surfaceTypes = updatedSeg.surfaceTypes;
-        }
-    }
-
-    return {
-        addWaypoint,
-        moveWaypoint,
-        deleteWaypoint,
-        insertWaypoint,
-    };
+    return { addWaypoint, moveWaypoint, deleteWaypoint, insertWaypoint, reorderWaypoint, rerouteSegment };
 }

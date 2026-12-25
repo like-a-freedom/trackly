@@ -21,6 +21,7 @@
 
       <l-polyline v-if="tracePoints.length > 1" :lat-lngs="tracePoints" color="#245bd7" :weight="4" />
 
+      <l-polyline v-if="nextLine" :lat-lngs="nextLine" color="#254fad" :interactive="false" :opacity="0.75" :weight="2" dash-array="5,6" />
       <!-- Snap-to-road preview -->
       <l-polyline
         v-if="snapPreview && snapPreview.snappedLatLng"
@@ -29,6 +30,7 @@
         :weight="2"
         :opacity="0.6"
         :dash-array="'2,6'"
+        :interactive="false"
         :data-testid="'snap-preview-line'"
       />
       <l-circle-marker
@@ -39,6 +41,7 @@
         fill-color="#90CAF9"
         :fill-opacity="0.9"
         :weight="2"
+        :interactive="false"
         :data-testid="'snap-preview-marker'"
       >
         <l-tooltip :permanent="false">
@@ -73,6 +76,7 @@
         :interactive="false"
         :data-testid="`segment-gap-${gapIdx}`"
       />
+      <l-polyline v-for="(seg,index) in segmentsWithColors" :key="'outline-'+index" :lat-lngs="seg.points" color="white" :weight="index === activeSegmentIndex ? 8 : 6" :interactive="false" :opacity="0.9" />
       <l-polyline
         v-for="surface in surfacePolylines"
         :key="surface.id"
@@ -94,7 +98,7 @@
           seg.hasSurface ? 0.05 : segIdx === activeSegmentIndex ? 1 : 0.6
         "
         :smooth-factor="seg.smoothFactor"
-        :dash-array="props.routingMode === 'manual' ? '6,6' : null"
+        :options="{ bubblingMouseEvents: false }"
         :data-testid="`segment-line-${segIdx}`"
         @click="(e) => onSegmentClick(segIdx, e)"
         @contextmenu="(e) => onSegmentContextMenu(segIdx, e)"
@@ -141,16 +145,17 @@
       />
 
       <!-- Waypoint markers -->
-      <template v-for="(seg, segIdx) in segments">
+      <template v-for="(markers, segIdx) in waypointMarkers" :key="segIdx">
         <l-circle-marker
-          v-for="(pt, ptIdx) in getWaypointMarkers(seg, segIdx)"
-          :key="`wp-${segIdx}-${ptIdx}`"
+          v-for="pt in markers"
+          :key="`wp-${segIdx}-${pt.index}`"
           :lat-lng="pt.latLng"
-          :radius="pt.radius"
-          :color="pt.color"
-          :fill-color="pt.fillColor"
-          :fill-opacity="0.9"
-          :weight="2"
+          :radius="pt.endpoint ? 8 : 7"
+          :color="pt.endpoint ? 'white' : '#245bd7'"
+          :fill-color="pt.endpoint || 'white'"
+          :fill-opacity="1"
+          :weight="3"
+          :options="{ bubblingMouseEvents: false }"
           :draggable="editorMode !== 'view'"
           :data-testid="`waypoint-${segIdx}-${pt.index}`"
           @click="(e) => onWaypointClick(segIdx, pt.index, e)"
@@ -160,37 +165,6 @@
         />
       </template>
 
-      <!-- Start marker (green) -->
-      <l-circle-marker
-        v-if="startPoint"
-        :lat-lng="startPoint"
-        :radius="10"
-        color="#2E7D32"
-        fill-color="#4CAF50"
-        :fill-opacity="0.9"
-        :weight="3"
-        :pane="'markerPane'"
-      >
-        <l-tooltip :permanent="false">
-          Start
-        </l-tooltip>
-      </l-circle-marker>
-
-      <!-- End marker (red flag) -->
-      <l-circle-marker
-        v-if="endPoint && totalPoints > 1"
-        :lat-lng="endPoint"
-        :radius="10"
-        color="#C62828"
-        fill-color="#EF5350"
-        :fill-opacity="0.9"
-        :weight="3"
-        :pane="'markerPane'"
-      >
-        <l-tooltip :permanent="false">
-          Finish
-        </l-tooltip>
-      </l-circle-marker>
 
       <!-- POI markers -->
       <l-circle-marker
@@ -216,6 +190,7 @@
       <l-circle-marker
         v-if="hoverMarker"
         :lat-lng="hoverMarker.latlng"
+        :interactive="false"
         :radius="8"
         color="#1E88E5"
         fill-color="#90CAF9"
@@ -229,6 +204,7 @@
       <l-circle-marker
         v-if="focusMarker"
         :lat-lng="focusMarker.latlng"
+        :interactive="false"
         :radius="7"
         color="#FF8F00"
         fill-color="#FFE082"
@@ -426,7 +402,7 @@ import { OPTIMIZED_MAP_OPTIONS } from "../utils/mapPerformance.js";
 import { downsamplePoints } from "../utils/trackGeometry.js";
 
 const SEGMENT_COLORS = [
-  "#1976D2",
+  "#245bd7",
   "#D32F2F",
   "#388E3C",
   "#7B1FA2",
@@ -490,6 +466,7 @@ const mapZoom = ref(14);
 const mapOptions = {
   ...OPTIMIZED_MAP_OPTIONS,
   zoomControl: false,
+  keyboard: false,
 };
 
 const snapPreview = ref(null);
@@ -578,7 +555,7 @@ const segmentsWithColors = computed(() => {
     const maxPoints = Math.min(MAX_RENDER_POINTS, seg.points.length);
     const { points, indices } = shouldDownsample
       ? downsampleWithIndices(seg.points, maxPoints)
-      : { points: seg.points, indices: seg.points.map((_, idx) => idx) };
+      : { points: seg.points.slice(), indices: seg.points.map((_, idx) => idx) };
     const baseColor = seg.color || SEGMENT_COLORS[i % SEGMENT_COLORS.length];
     const hasSurface =
       Array.isArray(seg.surfaceTypes) &&
@@ -589,9 +566,7 @@ const segmentsWithColors = computed(() => {
       indices,
       hasSurface,
       color:
-        props.routingMode === "manual"
-          ? "#9E9E9E"
-          : props.optimizerPreviewSegments.length > 0
+        props.optimizerPreviewSegments.length > 0
           ? "#D32F2F"
           : baseColor,
       smoothFactor: shouldDownsample ? 2 : 1,
@@ -839,7 +814,7 @@ const endPoint = computed(() => {
 
 const snapEnabled = computed(() => {
   if (props.snapToRoadMode === "on") return true;
-  if (props.snapToRoadMode === "off") return false;
+  if (props.snapToRoadMode === "off" || props.routingMode === "manual") return false;
   return mapZoom.value >= SNAP_AUTO_MIN_ZOOM;
 });
 
@@ -875,11 +850,19 @@ function updateSnapPreview(latlng) {
   };
 }
 
+function clearCursor() {
+  pendingSnapLatLng = null;
+  cursor.value = null;
+  clearSnapPreview();
+}
+watch(() => [props.editorMode, props.routingMode, props.poiMode], clearCursor);
 function handleSnapMove(latlng) {
   pendingSnapLatLng = latlng;
   if (snapFrame) return;
   snapFrame = requestAnimationFrame(() => {
     snapFrame = null;
+    if (!pendingSnapLatLng) return;
+    cursor.value = [pendingSnapLatLng.lat, pendingSnapLatLng.lng];
     updateSnapPreview(pendingSnapLatLng);
   });
 }
@@ -896,32 +879,21 @@ function resolveClickLatLng(latlng) {
 }
 
 /** Generate visual marker data for waypoints in a segment. */
-function getWaypointMarkers(seg, segIdx) {
-  const waypointSet = new Set(seg.waypoints);
-  return seg.points
-    .map((pt, idx) => {
-      const isWaypoint = waypointSet.has(idx);
-      return {
-        latLng: pt,
-        index: idx,
-        radius: isWaypoint ? 7 : 4,
-        color: isWaypoint ? "#1976D2" : "#D32F2F",
-        fillColor: isWaypoint ? "#42A5F5" : "#EF5350",
-      };
-    })
-    .filter((_, idx) => {
-      // For performance: show all waypoints but subsample intermediate points
-      // if segment is very large
-      if (seg.points.length > 500) {
-        const waypointSet2 = new Set(seg.waypoints);
-        return (
-          waypointSet2.has(idx) ||
-          idx % Math.ceil(seg.points.length / 200) === 0
-        );
-      }
-      return true;
-    });
-}
+const waypointMarkers = computed(() => props.segments.map(seg => seg.waypoints
+  .filter(index => seg.points[index])
+  .map(index => ({
+    latLng: seg.points[index],
+    index,
+    endpoint: seg.points[index] === startPoint.value ? "#137649"
+      : seg.points[index] === endPoint.value ? "#172e4d" : null,
+  }))));
+
+const cursor = ref(null);
+const nextLine = computed(() => {
+  const last = props.segments[props.activeSegmentIndex]?.points.at(-1);
+  if (!last || !cursor.value || dragging.value || props.poiMode || !["edit","routing"].includes(props.editorMode)) return null;
+  return [last, snapPreview.value?.snappedLatLng ?? cursor.value];
+});
 
 function distanceMeters(a, b) {
   const R = 6371000;
@@ -1054,7 +1026,7 @@ let mapResizeObserver;
 function onMapReady(mapObj) {
   if (mapObj?.getContainer && typeof ResizeObserver !== 'undefined') {
     mapResizeObserver?.disconnect();
-    mapResizeObserver = new ResizeObserver(() => mapObj.invalidateSize({pan:false}));
+    mapResizeObserver = new ResizeObserver(() => mapObj.invalidateSize({pan:true, animate:false}));
     mapResizeObserver.observe(mapObj.getContainer());
   }
   mapInstance.value = mapObj;
@@ -1066,8 +1038,11 @@ function onMapReady(mapObj) {
   });
   mapObj.on("mousemove", (e) => {
     if (!e?.latlng) return;
+    if (props.poiMode || !["edit","routing"].includes(props.editorMode)) return;
     handleSnapMove(e.latlng);
   });
+  mapObj.on("mouseout", clearCursor);
+  mapObj.on("movestart", clearCursor);
 }
 
 watch(() => props.viewport, viewport => {
@@ -1090,6 +1065,8 @@ function onMapTouchStart(e) {
 }
 
 function onMapClick(e) {
+  clearCursor();
+  if (props.editorMode === "fragment") return;
   if (props.editorMode === "view" || props.editorMode === "trace") return;
   closeContextMenu();
 
@@ -1103,6 +1080,10 @@ function onMapClick(e) {
     return;
   }
 
+  if (!props.poiMode && props.routingMode === "auto" && e.originalEvent?.shiftKey) {
+    emit("addWaypoint", e.latlng.lat, e.latlng.lng, true);
+    return;
+  }
   const snapped = resolveClickLatLng(e.latlng);
   const { lat, lng } = snapped || e.latlng;
 
@@ -1211,6 +1192,7 @@ function onSegmentContextMenu(segIdx, e) {
 function onWaypointClick(segIdx, ptIdx, e) {
   if (e.originalEvent) e.originalEvent.stopPropagation();
 
+  if (props.editorMode === "fragment") return emit("selectFragmentPoint", segIdx, ptIdx);
   emit("focusWaypoint", segIdx, ptIdx);
 
   // FR-EDIT-06: Click on intermediate point promotes it to waypoint
@@ -1461,7 +1443,7 @@ function closeContextMenu() {
 
 // ── Drag handling ───────────────────────────────────────
 function startDrag(segIdx, ptIdx, e) {
-  if (props.editorMode === "view" || props.editorMode === "trace") return;
+  if (!["edit", "routing"].includes(props.editorMode) || props.poiMode) return;
   const seg = props.segments[segIdx];
   if (!seg || !seg.waypoints?.includes(ptIdx)) return;
   dragging.value = true;
@@ -1506,7 +1488,7 @@ function onDragEnd(e) {
     lastDragLatLng.value ||
     (map ? getLatLngFromTouch(map, e) : null);
   const latlng = rawLatLng ? resolveClickLatLng(rawLatLng) || rawLatLng : null;
-  if (!latlng) {
+  if (!latlng || !lastDragLatLng.value) {
     dragging.value = false;
     dragSegIdx.value = -1;
     dragPtIdx.value = -1;
@@ -1567,7 +1549,7 @@ function fitBounds() {
 function panTo(latlng) {
   const map = mapInstance.value;
   if (!map || !latlng) return;
-  map.panTo(latlng, { animate: true });
+  map.panTo(latlng, { animate: false });
 }
 
 function zoomIn() {
@@ -1599,19 +1581,6 @@ function findNearestSegmentInsertIndex(seg, clickLat, clickLng) {
   }
   return bestIdx;
 }
-
-// Watch segments to auto-fit on first point addition
-watch(
-  () => props.totalPoints,
-  (newVal, oldVal) => {
-    if (oldVal === 0 && newVal === 1) {
-      const seg = props.segments[0];
-      if (seg?.points[0]) {
-        mapCenter.value = seg.points[0];
-      }
-    }
-  }
-);
 
 watch(
   () => snapEnabled.value,
@@ -1647,6 +1616,8 @@ onBeforeUnmount(() => {
   cancelJoin();
   cancelShortcut();
   if (mapInstance.value) {
+    mapInstance.value.off("mouseout", clearCursor);
+    mapInstance.value.off("movestart", clearCursor);
     mapInstance.value.off("mousemove");
     mapInstance.value.off("zoomend");
   }

@@ -1,0 +1,389 @@
+openapi: 3.1.0
+info:
+  title: Trackly track detail and category updates
+  version: '2026-12-25'
+  description: >-
+    Documents only GET track detail (including profile mode) and PATCH categories.
+    Other Trackly operations are outside this document.
+paths:
+  /api/tracks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TrackId'
+    get:
+      operationId: getTrackDetail
+      summary: Read a visible track, optionally with complete profile series
+      description: >-
+        Public tracks are readable by guests. Private tracks return 404 to non-owners,
+        just like missing tracks. A valid authenticated user owns a track only when
+        its user_id matches; authentication takes precedence over an anonymous session.
+        Without a valid authenticated user, the x-session-id must match session_id and
+        the track must have no user_id to grant ownership. Invalid or expired tokens
+        are treated as anonymous, rather than producing a mandatory 401 response.
+        Owner session_id and user_id are never serialized; use is_owner.
+        Exact lowercase mode=profile disables geometry and elevation/heart-rate/
+        temperature/time series simplification. It preserves stored samples, including
+        the finish; it does not reconstruct missing values or resample sensors.
+        Legacy teleport gaps can split geometry into additional segments without
+        removing vertices. Profile mode does not change stored geometry or metrics.
+      security:
+        - {}
+        - bearerAuth: []
+        - accessTokenCookie: []
+        - anonymousSession: []
+      parameters:
+        - name: mode
+          in: query
+          description: >-
+            Use exact lowercase profile for complete geometry and stored series,
+            independent of zoom. When omitted, detail is used. Other strings are
+            accepted: detail (case-insensitive) selects detail simplification;
+            everything else selects overview simplification. Only exact profile
+            bypasses simplification.
+          schema:
+            type: string
+            default: detail
+          example: profile
+        - name: zoom
+          in: query
+          description: >-
+            Zoom for adaptive simplification; defaults to 15. It does not reduce
+            geometry or profile series in profile mode. No range is enforced here.
+          schema:
+            type: number
+            format: double
+            default: 15
+        - name: referrer
+          in: query
+          description: View attribution label; direct when absent. Not enum-validated.
+          schema:
+            type: string
+            default: direct
+          example: link
+        - name: background
+          in: query
+          description: Suppress track-view and session-view engagement metrics for this refresh.
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/SessionHeader'
+      responses:
+        '200':
+          description: Track detail for the current viewer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackDetail'
+        '400':
+          description: Invalid UUID path or malformed typed query parameter (Axum extractor rejection).
+          content:
+            text/plain:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/tracks/{id}/categories:
+    parameters:
+      - $ref: '#/components/parameters/TrackId'
+    patch:
+      operationId: replaceTrackCategories
+      summary: Replace or clear all categories of an owned track
+      description: >-
+        Replaces the complete category array; [] removes all categories. This does
+        not make categories optional in the file-import form. Arbitrary category
+        strings are accepted, with at most 50 entries and 100 UTF-8 bytes per entry.
+        An entry whose Rust trim() result is empty is rejected. Accepted values are
+        stored unchanged: no trimming, deduplication, case normalization or fixed
+        category vocabulary is applied. Validation precedes the ownership lookup.
+        A valid authenticated user must match the track user_id; a matching session
+        cannot override a different authenticated user. Otherwise session_id must
+        match an anonymously owned track (user_id is null). Public visibility does
+        not grant edit permission. Invalid or expired tokens fall back to anonymous
+        ownership. session_id in the JSON body is required even for an authenticated
+        owner; x-session-id is not used by this handler.
+      security:
+        - {}
+        - bearerAuth: []
+        - accessTokenCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session_id, categories]
+              properties:
+                session_id:
+                  type: string
+                  format: uuid
+                categories:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: string
+                    description: Nonblank after Rust trim(); maximum 100 UTF-8 bytes, not 100 Unicode characters.
+              additionalProperties: true
+            examples:
+              clear:
+                value:
+                  session_id: 00000000-0000-4000-8000-000000000001
+                  categories: []
+              replace:
+                value:
+                  session_id: 00000000-0000-4000-8000-000000000001
+                  categories: [hiking, running]
+      responses:
+        '200':
+          description: Categories replaced and updated_at refreshed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, categories, message]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  categories:
+                    type: array
+                    items:
+                      type: string
+                  message:
+                    const: Track categories updated
+        '400':
+          description: >-
+            Blank category or shared category-limit validation failure (JSON),
+            malformed JSON syntax or invalid UUID path (Axum plain-text rejection).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: no categories selected, code: 400}
+            text/plain:
+              schema: {type: string}
+        '403':
+          description: The track exists, but the caller does not own it (including a private track).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: Access denied, code: 403}
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          description: Request exceeds the configured application body limit (framework rejection).
+        '415':
+          description: Missing or incompatible JSON Content-Type (Axum extractor rejection).
+          content:
+            text/plain:
+              schema: {type: string}
+        '422':
+          description: >-
+            JSON deserialization failure, including missing required fields, null
+            categories, non-string category entries or an invalid body session UUID.
+          content:
+            text/plain:
+              schema: {type: string}
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Valid Bearer token takes precedence over the access_token cookie.
+    accessTokenCookie:
+      type: apiKey
+      in: cookie
+      name: access_token
+    anonymousSession:
+      type: apiKey
+      in: header
+      name: x-session-id
+      description: Anonymous read ownership only; category updates use the required JSON session_id.
+  parameters:
+    TrackId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    SessionHeader:
+      name: x-session-id
+      in: header
+      description: >-
+        Optional anonymous viewer session UUID. Missing or invalid values are
+        ignored. It cannot grant ownership of a track with a user_id.
+      schema: {type: string, format: uuid}
+  responses:
+    NotFound:
+      description: Missing track; GET also uses this response for a private track hidden from the viewer.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {error: Resource not found, code: 404}
+    InternalError:
+      description: Database or internal failure; details are not exposed.
+      headers:
+        x-error-id:
+          description: Support reference matching error_id in the JSON body.
+          schema: {type: string, format: uuid}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example: {error: Internal server error, code: 500, error_id: 00000000-0000-4000-8000-000000000002}
+  schemas:
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: {type: string}
+        code: {type: integer}
+        error_id: {type: string, format: uuid}
+    Geometry:
+      type: object
+      description: >-
+        GeoJSON track geometry. Coordinates use longitude, latitude order.
+        Segment boundaries represent discontinuities; do not measure across them.
+      required: [type, coordinates]
+      oneOf:
+        - properties:
+            type: {const: LineString}
+            coordinates:
+              type: array
+              items: {$ref: '#/components/schemas/Position'}
+        - properties:
+            type: {const: MultiLineString}
+            coordinates:
+              type: array
+              items:
+                type: array
+                items: {$ref: '#/components/schemas/Position'}
+    Position:
+      type: array
+      minItems: 2
+      items: {type: number}
+    StoredSeries:
+      description: >-
+        Nullable stored JSON, returned without simplification in profile mode.
+        Current imports produce arrays with null for missing samples: heights in
+        metres, heart rate in bpm, temperature in degrees Celsius, speed in km/h,
+        pace in min/km, and time as RFC 3339 strings. No separate cumulative-distance
+        array is returned. Legacy JSON shapes are not converted by this handler;
+        clients must not assume every optional series exists or has equal length.
+    TrackDetail:
+      type: object
+      description: >-
+        Serialized TrackDetail. Nullable fields are emitted as null when absent.
+        Ownership identifiers session_id and user_id are intentionally omitted.
+      required: [id, name, categories, geom_geojson, length_km, is_public, is_owner]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: [string, 'null']}
+        categories:
+          type: array
+          items: {type: string}
+        geom_geojson: {$ref: '#/components/schemas/Geometry'}
+        length_km: {type: number, description: Stored canonical total distance in kilometres.}
+        is_public: {type: boolean}
+        is_owner: {type: boolean, description: Request-scoped ownership; public access alone does not imply ownership.}
+        distance_markers_enabled: {type: [boolean, 'null']}
+        elevation_profile: {$ref: '#/components/schemas/StoredSeries'}
+        hr_data: {$ref: '#/components/schemas/StoredSeries'}
+        temp_data: {$ref: '#/components/schemas/StoredSeries'}
+        time_data: {$ref: '#/components/schemas/StoredSeries'}
+        speed_data: {$ref: '#/components/schemas/StoredSeries'}
+        pace_data: {$ref: '#/components/schemas/StoredSeries'}
+        waypoints:
+          description: Nullable stored JSON describing sparse editor anchors; not one anchor per GPS sample.
+        segment_meta:
+          description: Nullable stored JSON containing per-segment editor metadata.
+        segment_gaps:
+          description: Nullable array of computed segment-gap descriptors; distances are metres.
+          type: [array, 'null']
+          items: {$ref: '#/components/schemas/Gap'}
+        pause_gaps:
+          description: Nullable array of computed pause-gap descriptors; durations are seconds.
+          type: [array, 'null']
+          items: {$ref: '#/components/schemas/Gap'}
+        slope_histogram:
+          description: Nullable stored slope histogram JSON.
+        slope_segments:
+          description: Nullable stored slope intervals JSON; distance_m and length_m are metres, slope_percent is percent.
+        elevation_gain:
+          type: [number, 'null']
+          description: Total ascent in metres.
+        elevation_loss:
+          type: [number, 'null']
+          description: Stored total descent in metres.
+        elevation_min:
+          type: [number, 'null']
+          description: Minimum height in metres.
+        elevation_max:
+          type: [number, 'null']
+          description: Maximum height in metres.
+        slope_min:
+          type: [number, 'null']
+          description: Minimum slope in percent.
+        slope_max:
+          type: [number, 'null']
+          description: Maximum slope in percent.
+        slope_avg:
+          type: [number, 'null']
+          description: Average slope in percent.
+        avg_speed:
+          type: [number, 'null']
+          description: Average speed in km/h.
+        moving_avg_speed:
+          type: [number, 'null']
+          description: Moving average speed in km/h.
+        moving_avg_pace:
+          type: [number, 'null']
+          description: Moving average pace in min/km.
+        avg_hr:
+          type: [integer, 'null']
+          description: Heart rate in bpm.
+        hr_min:
+          type: [integer, 'null']
+          description: Heart rate in bpm.
+        hr_max:
+          type: [integer, 'null']
+          description: Heart rate in bpm.
+        moving_time:
+          type: [integer, 'null']
+          description: Duration in seconds.
+        pause_time:
+          type: [integer, 'null']
+          description: Duration in seconds.
+        duration_seconds:
+          type: [integer, 'null']
+          description: Duration in seconds.
+        elevation_enriched: {type: [boolean, 'null']}
+        elevation_dataset: {type: [string, 'null']}
+        elevation_enriched_at:
+          type: [string, 'null']
+          description: Serialized naive database timestamp, without a timezone suffix.
+        recorded_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: [string, 'null'], format: date-time}
+        updated_at: {type: [string, 'null'], format: date-time}
+    Gap:
+      type: object
+      required: [kind, from, to, distance_m, duration_seconds]
+      properties:
+        kind: {type: string, enum: [segment, pause]}
+        from: {$ref: '#/components/schemas/GapEndpoint'}
+        to: {$ref: '#/components/schemas/GapEndpoint'}
+        distance_m: {type: number}
+        duration_seconds: {type: [integer, 'null']}
+    GapEndpoint:
+      type: object
+      required: [lat, lon, segment_index, point_index]
+      properties:
+        lat: {type: number}
+        lon: {type: number}
+        segment_index: {type: integer, minimum: 0}
+        point_index: {type: integer, minimum: 0}

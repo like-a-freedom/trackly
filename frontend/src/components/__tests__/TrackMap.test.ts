@@ -1707,7 +1707,7 @@ describe('TrackMap', () => {
             expect(color).toBe('#3B82F6'); // Default blue
         });
 
-        it('should show pin icon when marker is fixed', async () => {
+        it('shows distance and elevation for the fixed marker', async () => {
             wrapper = mount(TrackMap, {
                 props: {
                     ...defaultProps,
@@ -1715,8 +1715,8 @@ describe('TrackMap', () => {
                 }
             });
 
-            // Tooltip mock should render the fixed icon
-            expect(wrapper.html()).toContain('📍');
+            expect(wrapper.get('.marker-tooltip').text()).toContain('1.20 km');
+            expect(wrapper.get('.marker-tooltip').text()).toContain('120 m');
             const tooltip = wrapper.find('.mock-tooltip');
             expect(tooltip.exists()).toBe(true);
         });

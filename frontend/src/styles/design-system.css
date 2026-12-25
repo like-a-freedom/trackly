@@ -41,6 +41,17 @@
   button, a, input, select, textarea { touch-action: manipulation; }
 }
 @layer components {
+  .editor-surface {
+    @apply rounded-xl border border-line bg-surface text-ink;
+    box-shadow: 0 1px 3px #162b4814, 0 4px 14px #162b4814;
+  }
+  .editor-control {
+    @apply inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-sm font-medium text-ink no-underline;
+  }
+  .editor-control:disabled { @apply cursor-default opacity-40; }
+  @media (hover: hover) {
+    .editor-control:hover:not(:disabled) { @apply bg-canvas text-action; }
+  }
   .ui-field {
     @apply min-h-11 w-full border border-line bg-surface px-3 py-2 text-base text-ink;
     border-radius: var(--radius-control);

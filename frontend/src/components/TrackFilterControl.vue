@@ -23,6 +23,7 @@
       >
         <path d="M3 5h18v2H3V5zm3 6h12v2H6v-2zm4 6h4v2h-4v-2z" />
       </svg>
+      <span>Filters</span>
     </button>
 
     <!-- Sliding panel when expanded -->
@@ -327,7 +328,11 @@
           </div>
           <div class="placeholder-text">
             <h3>No tracks here yet</h3>
-            <p>Upload a file or draw one with Create Track.</p>
+            <p>Import a GPS track file<span v-if="createEnabled"> or draw a route</span>.</p>
+            <div class="mt-3 flex flex-wrap justify-center gap-2">
+              <button type="button" class="ui-secondary min-h-11 px-3" @click="emit('open-upload')">Upload a file</button>
+              <button v-if="createEnabled" type="button" class="ui-primary min-h-11 px-3" @click="emit('create-route')">Create route</button>
+            </div>
           </div>
         </div>
       </div>
@@ -339,7 +344,7 @@
 import { TRACK_CATEGORIES } from '../domain/trackCategories';
 const supportedCategories = values => (values ?? []).filter(value => TRACK_CATEGORIES.some(option => option.value === value));
 import { formatFilterRange as formatRange } from "../utils/filterRange";
-import { ref, reactive, watch, onMounted, onUnmounted, computed } from 'vue';
+import { ref, reactive, watch, onMounted, onUnmounted, computed, nextTick } from 'vue';
 import Slider from '@vueform/slider';
 import '@vueform/slider/themes/default.css';
 // Import debouncing functionality to prevent excessive filter updates
@@ -348,6 +353,8 @@ import { useUnitsStore } from '../stores/units.js';
 import { capitalize } from '../utils/string';
 
 const props = defineProps({
+  open: { type: Boolean, default: undefined },
+  createEnabled: Boolean,
   categories: Array, // All available categories (viewport-based)
   minLength: Number, // Minimum track length in km (viewport-based)
   maxLength: Number, // Maximum track length in km (viewport-based)
@@ -367,7 +374,7 @@ const props = defineProps({
   hasSlopeData: Boolean, // Whether any tracks in viewport have slope data
 });
 
-const emit = defineEmits(['update:filter']);
+const emit = defineEmits(['update:filter', 'update:open', 'open-upload', 'create-route']);
 
 // Debounced emit function to prevent excessive filter updates
 const debouncedEmitFilter = useAdvancedDebounce((filterState) => {
@@ -525,7 +532,11 @@ const selectedCategories = ref([]); // Will be set in onMounted
 const lengthRange = ref([props.minLength, props.maxLength]);
 const elevationGainRange = ref([props.minElevationGain, props.maxElevationGain]);
 const slopeRange = ref([props.minSlope, props.maxSlope]);
-const isOpen = ref(true);
+const localOpen = ref(true);
+const isOpen = computed({
+  get: () => props.open ?? localOpen.value,
+  set: value => { localOpen.value = value; emit('update:open', value); },
+});
 
 // Stable local copies of props to prevent UI flickering during data refresh
 // These are only updated when NOT in a pending filter state
@@ -562,11 +573,11 @@ onMounted(() => {
     const mm = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 640px)') : null;
     prefersClosed = !!(mm && typeof mm.matches === 'boolean' && mm.matches);
   } catch { /* ignore */ }
-  isOpen.value = !prefersClosed;
+  localOpen.value = !prefersClosed;
   try {
     const savedOpen = localStorage.getItem(LOCAL_UI_KEY);
     if (savedOpen !== null) {
-      isOpen.value = savedOpen === 'true';
+      localOpen.value = savedOpen === 'true';
     }
   } catch {}
 
@@ -815,11 +826,14 @@ function resetFilters() {
   }
 }
 
-function toggleOpen() {
-  isOpen.value = !isOpen.value;
+async function toggleOpen() {
+  const opening = !isOpen.value;
+  isOpen.value = opening;
   // Close filter options when collapsing the panel
-  if (!isOpen.value) {
+  if (!opening) {
     showFilterOptions.value = false;
+    await nextTick();
+    document.querySelector('.filter-button-compact')?.focus();
   }
 }
 
@@ -848,6 +862,11 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* The filter button is teleported outside the map's dimmed stacking context. */
+.track-filter-wrapper[inert] {
+  visibility: hidden;
+}
+
 .track-filter-wrapper {
   position: fixed;
   inset-block-start: calc(16px + env(safe-area-inset-top, 0px));
@@ -1262,4 +1281,6 @@ onUnmounted(() => {
       transform 0.25s var(--ease-out, ease-out);
   }
 }
+.filter-button-compact.map-disclosure-button { inline-size:auto !important; padding-inline:12px !important; display:flex; align-items:center; gap:8px; font-size:var(--text-sm); }
+.track-filter-control.map-disclosure-panel { margin-block-start:56px !important; max-block-size:calc(100dvh - 144px); }
 </style>

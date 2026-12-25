@@ -15,8 +15,9 @@ data/
 !/docs/adr/
 !/docs/audit/
 !/docs/superpowers/
-# Architecture plan keeps docs/adr (ADRs) and docs/audit (audits) and
-# docs/superpowers (skill plans) tracked; everything else under docs/ is ignored.
+!/docs/api/
+/docs/api/*
+!/docs/api/*.openapi.yaml
 
 .superpowers/
 skills/

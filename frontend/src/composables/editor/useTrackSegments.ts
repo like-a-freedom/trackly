@@ -192,10 +192,13 @@ export function useTrackSegments(ctx: SegmentEditorContext): SegmentOperations {
         if (!seg || seg.points.length === 0) return false;
 
         saveUndoState();
-        seg.points.pop();
-        if (seg.surfaceTypes && seg.surfaceTypes.length > seg.points.length) {
-            seg.surfaceTypes.pop();
-        }
+        // A routed leg may contain hundreds of intermediate coordinates.
+        const end = seg.points.length - 1;
+        const previous = seg.waypoints.at(-2);
+        const length = previous != null && previous >= 0 && previous < end && seg.waypoints.at(-1) === end
+            ? previous + 1 : end;
+        seg.points.length = length;
+        if (seg.surfaceTypes && seg.surfaceTypes.length > length) seg.surfaceTypes.length = length;
         // Remove waypoint indices that no longer point to valid points
         seg.waypoints = seg.waypoints.filter((idx) => idx < seg.points.length);
         // Ensure last point is a waypoint

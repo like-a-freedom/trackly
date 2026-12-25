@@ -26,6 +26,7 @@ export interface DraftState {
         activeSegment?: number;
         routingMode?: string;
         routingProfile?: string;
+        followActivity?: boolean;
         snapToRoadMode?: string;
         createRequestId?: string;
         contentDirty?: boolean;
@@ -54,38 +55,17 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
     const draftKey = trackId ? `${DRAFT_KEY}:${trackId}` : DRAFT_KEY;
     const storageError = ref<string | null>(null);
     const conflict = ref(false);
+    const recoveryPending = ref(false);
     const writerId = generateSessionId();
     let pendingState: DraftState | null = null;
+    let lastSavedState: DraftState | null = null;
     const hasDraft: Ref<boolean> = ref(false);
     const isDirty: Ref<boolean> = ref(false);
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-    /** Check if a draft exists in localStorage and is not expired (30 days TTL). */
     function checkDraft(): boolean {
-        try {
-            const raw = localStorage.getItem(draftKey);
-            if (raw) {
-                const parsed = JSON.parse(raw) as DraftData;
-                if (parsed?.version !== DRAFT_VERSION || !parsed?.track) {
-                    hasDraft.value = false;
-                    return false;
-                }
-                // Check 30-day TTL
-                if (parsed.timestamp) {
-                    const age = Date.now() - new Date(parsed.timestamp).getTime();
-                    if (age > DRAFT_MAX_AGE_MS) {
-                        deleteDraft();
-                        return false;
-                    }
-                }
-                hasDraft.value = true;
-                return true;
-            }
-        } catch {
-            // Corrupted data — ignore
-        }
-        hasDraft.value = false;
-        return false;
+        hasDraft.value = loadDraft() !== null;
+        return hasDraft.value;
     }
 
     /** Load draft from localStorage. Returns parsed draft object or null. Enforces 30-day TTL. */
@@ -94,7 +74,7 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
             const raw = localStorage.getItem(draftKey);
             if (!raw) return null;
             const parsed = JSON.parse(raw) as DraftData;
-            if (parsed?.version !== DRAFT_VERSION || !parsed.track || !parsed.editingState) return null;
+            if (parsed?.version !== DRAFT_VERSION || !parsed.track) return null;
             if (typeof parsed.track.name !== 'string') return null;
             if (parsed.track.categories && (!Array.isArray(parsed.track.categories) || parsed.track.categories.some(c => typeof c !== 'string'))) return null;
             if (parsed.track.segments) {
@@ -118,6 +98,12 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
                     return null;
                 }
             }
+            // Early version 1 drafts stored only the track.
+            parsed.editingState ??= { mode: 'edit', activeSegmentIndex: 0 };
+            const viewport = parsed.editingState.viewport;
+            if (viewport && (!Number.isFinite(viewport.lat) || Math.abs(viewport.lat) > 90 ||
+                !Number.isFinite(viewport.lng) || Math.abs(viewport.lng) > 180 ||
+                !Number.isFinite(viewport.zoom) || viewport.zoom < 0 || viewport.zoom > 24)) return null;
             return parsed;
         } catch {
             return null;
@@ -128,7 +114,7 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
      * Save current editor state as draft.
      */
     function saveDraft(state: DraftState): void {
-        if (conflict.value) return;
+        if (conflict.value || recoveryPending.value) return;
         try {
             const draft: DraftData = {
                 version: DRAFT_VERSION,
@@ -138,27 +124,28 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
                 editingState: state.editingState,
             };
             localStorage.setItem(draftKey, JSON.stringify({ ...draft, origin: trackId ? { kind: 'edit', trackId } : { kind: 'new' } }));
+            lastSavedState = state;
             storageError.value = null;
             hasDraft.value = true;
         } catch (e: unknown) {
-            // localStorage full — try to clean old data
+            pendingState = state;
             console.warn('Failed to save draft:', e instanceof Error ? e.message : String(e));
             storageError.value = 'Your work is not backed up on this device. Keep this page open and save the track.';
         }
     }
 
     /** Remove draft from localStorage. */
-    function deleteDraft(): void {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = null;
-        pendingState = null;
+    function deleteDraft(): boolean {
         try {
             localStorage.removeItem(draftKey);
         } catch {
-            // ignore
+            storageError.value = 'Could not remove the local draft. Check browser storage and try again.';
+            return false;
         }
+        acceptIncoming();
         hasDraft.value = false;
         isDirty.value = false;
+        return true;
     }
 
     /**
@@ -174,7 +161,7 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
     }
 
     function flush(): void {
-        if (conflict.value) return;
+        if (conflict.value || recoveryPending.value) return;
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = null;
         if (pendingState) {
@@ -185,19 +172,26 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
     }
 
     function handleStorage(event: StorageEvent): void {
-        if (event.key !== draftKey) return;
-        try {
-            const incoming = event.newValue ? JSON.parse(event.newValue) as DraftData : null;
-            if (!incoming || incoming.writerId !== writerId) conflict.value = true;
-        } catch { conflict.value = true; }
+        if (event.key !== draftKey && event.key !== null) return;
+        // A queued event can arrive after this tab already wrote a newer copy.
+        const current = loadDraft();
+        if (current?.writerId === writerId) return;
+        hasDraft.value = !!current;
+        recoveryPending.value = false;
+        conflict.value = !!current || isDirty.value;
     }
 
     function resumeWrites(): void {
+        recoveryPending.value = false;
+        if (conflict.value && isDirty.value) pendingState ??= lastSavedState;
         conflict.value = false;
         flush();
     }
 
     function acceptIncoming(): void {
+        storageError.value = null;
+        lastSavedState = null;
+        recoveryPending.value = false;
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = null;
         pendingState = null;
@@ -244,10 +238,11 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
     });
 
     // Check for existing draft on init
-    checkDraft();
+    recoveryPending.value = checkDraft();
 
     return {
         hasDraft,
+        recoveryPending,
         conflict,
         resumeWrites,
         acceptIncoming,

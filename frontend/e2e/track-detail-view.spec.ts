@@ -109,9 +109,11 @@ test.describe("Track Detail View — Panel & Sections", () => {
   }: {
     page: Page;
   }) => {
-    await expect(
-      page.getByRole("button", { name: "Distance markers", exact: true }),
-    ).toBeVisible({ timeout: 5000 });
+    await page.getByRole("button", { name: "More track actions" }).click();
+    const markers = page.getByRole("button", { name: "Distance markers", exact: true });
+    await expect(markers).toHaveAttribute("aria-pressed", "true");
+    await markers.click();
+    await expect(markers).toHaveAttribute("aria-pressed", "false");
   });
 
   test("distance statistic is visible in basic info", async ({ page }: { page: Page }) => {

@@ -1,19 +1,16 @@
 <template>
-  <section
-    class="sidebar-section"
-    data-testid="inspector-segments"
-  >
+  <section class="sidebar-section" data-testid="inspector-segments">
     <div class="section-header">
-      <h3 class="section-title">
-        Segments
-      </h3>
+      <h3 class="section-title">Segments</h3>
       <button
         class="btn-icon"
-        v-tooltip="'New segment (Ctrl+S)'" :aria-label="'New segment (Ctrl+S)'"
+        v-tooltip="'New segment (N)'"
+        aria-label="New segment (N)"
+        aria-keyshortcuts="N"
         data-testid="add-segment-btn"
         @click="$emit('addSegment')"
       >
-        ＋
+        <Plus :size="18" />
       </button>
     </div>
 
@@ -35,14 +32,10 @@
         @mouseenter="$emit('hoverSegment', i)"
         @mouseleave="$emit('leaveSegment')"
       >
-        <span
-          class="segment-color"
-          :style="{ background: stat.color }"
-        />
+        <span class="segment-color" :style="{ background: stat.color }" />
         <span class="segment-info">
           {{ stat.displayName }}
-          <small>{{ stat.pointCount }} points ·
-            {{ formatDistance(stat.distanceKm) }}</small>
+          <small>{{ stat.pointCount }} points · {{ formatDistance(stat.distanceKm) }}</small>
           <div class="segment-meta">
             <input
               class="form-input segment-name-input ui-field"
@@ -53,7 +46,7 @@
               maxlength="80"
               @click.stop
               @input="$emit('updateSegmentName', i, $event.target.value)"
-            >
+            />
             <input
               class="segment-color-input"
               type="color"
@@ -61,40 +54,44 @@
               :value="stat.color"
               @click.stop
               @input="$emit('updateSegmentColor', i, $event.target.value)"
-            >
+            />
           </div>
         </span>
         <div class="segment-actions">
           <button
             v-if="i < segmentStats.length - 1"
             class="btn-icon-sm"
-            v-tooltip="'Merge with next (Ctrl+J)'" :aria-label="'Merge with next (Ctrl+J)'"
+            v-tooltip="'Merge with next (Ctrl+J)'"
+            :aria-label="'Merge with next (Ctrl+J)'"
             data-testid="join-segment-btn"
             @click.stop="$emit('joinSegments', i, i + 1)"
           >
-            ⇋
+            <Merge :size="18" />
           </button>
           <button
             class="btn-icon-sm"
-            v-tooltip="'New track from segment'" :aria-label="'New track from segment'"
+            v-tooltip="'New track from segment'"
+            :aria-label="'New track from segment'"
             data-testid="new-track-from-segment-btn"
             @click.stop="$emit('newTrackFromSegment', i)"
           >
-            🧭
+            <CopyPlus :size="18" />
           </button>
           <button
             class="btn-icon-sm"
-            v-tooltip="'Reverse'" :aria-label="'Reverse'"
+            v-tooltip="'Reverse'"
+            :aria-label="'Reverse'"
             @click.stop="$emit('reverseSegment', i)"
           >
-            ↔
+            <ArrowLeftRight :size="18" />
           </button>
           <button
             class="btn-icon-sm danger"
-            v-tooltip="'Delete segment'" :aria-label="'Delete segment'"
+            v-tooltip="'Delete segment'"
+            :aria-label="'Delete segment'"
             @click.stop="$emit('deleteSegment', i)"
           >
-            ✕
+            <Trash2 :size="18" />
           </button>
         </div>
       </li>
@@ -103,6 +100,7 @@
 </template>
 
 <script setup>
+import { ArrowLeftRight, CopyPlus, Merge, Plus, Trash2 } from "lucide-vue-next";
 defineProps({
   segmentStats: { type: Array, default: () => [] },
   activeSegmentIndex: { type: Number, default: 0 },
@@ -155,6 +153,7 @@ function formatDistance(km) {
 
 .segment-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
@@ -198,7 +197,7 @@ function formatDistance(km) {
 .segment-info small {
   display: block;
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .segment-meta {
@@ -208,16 +207,16 @@ function formatDistance(km) {
   margin-block-start: 6px;
 }
 
-
-
 .segment-name-input {
   padding: 4px 6px;
-  font-size: 11px;
+  font-size: 16px;
+  min-width: 0;
 }
 
 .segment-color-input {
-  width: 26px;
-  height: 26px;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
   border: 1px solid oklch(89.8% 0 none);
   border-radius: 6px;
   padding: 0;
@@ -226,27 +225,18 @@ function formatDistance(km) {
 
 .segment-actions {
   display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.15s var(--ease-out, ease-out);
+  width: 100%;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .segment-item:hover .segment-actions {
-    opacity: 1;
-  }
-}
-
-/* Touch devices have no hover: keep the actions visible there and whenever a
-   control inside the row holds focus, so they are never invisible yet tappable. */
-.segment-item:focus-within .segment-actions {
-  opacity: 1;
-}
-
-@media (pointer: coarse) {
-  .segment-actions {
-    opacity: 1;
-  }
+.btn-icon,
+.btn-icon-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .btn-icon {

@@ -1,3 +1,4 @@
+import { isProxy } from 'vue';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 // Mock dependencies before importing the composable
@@ -18,6 +19,12 @@ vi.mock('vue', async () => {
         ...actual,
         onBeforeUnmount: vi.fn(),
     };
+});
+
+const raceLoaders = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
+vi.mock('../useRouting', async importOriginal => {
+    const actual = await importOriginal<typeof import('../useRouting')>();
+    return { ...actual, useRouting: (options = {}) => actual.useRouting({ ...options, ...raceLoaders.current }) };
 });
 
 // Stub window event listeners for draft save
@@ -45,12 +52,193 @@ describe('useTrackEditor', () => {
         editor.routing.setMode('manual');
     });
 
-    it('restores map context without marking a clean route as changed', async () => {
-        editor.setViewport({lat:56,lng:37,zoom:12});
+    it('keeps the second profile and routed path when two road packs finish in reverse order', async () => {
+        let first!: (data: unknown) => void;
+        let second!: (data: unknown) => void;
+        const firstPack = new Promise(resolve => { first = resolve; });
+        const secondPack = new Promise(resolve => { second = resolve; });
+        const loadGraph = vi.fn().mockReturnValueOnce(firstPack).mockReturnValueOnce(secondPack);
+        class Router {
+            private id: number;
+            constructor(bytes: Uint8Array) { this.id = bytes[0]; }
+            calc_path() { return this.id === 1 ? [0, 1] : [0, 2, 1]; }
+        }
+        const pack = (id: number) => ({
+            graphBytes: new Uint8Array([id]).buffer,
+            nodeBytes: new Float64Array([50,30,51,31,50.5,30.5]).buffer,
+            nodesFormat: 'f64', surfacesBytes: null, surfacesFormat: 'u8', coverage: null,
+        });
+        raceLoaders.current = { loadWasm: async () => ({ FastPathsRouter: Router }), loadGraph };
+        try {
+            const current = useTrackEditor();
+            const pendingFirst = current.routing.ensureGraphLoaded();
+            await vi.waitFor(() => expect(loadGraph).toHaveBeenCalledWith('hiking', expect.any(Function)));
+            current.setRoutingProfile('cycling');
+            await vi.waitFor(() => expect(loadGraph).toHaveBeenCalledWith('cycling', expect.any(Function)));
+            second(pack(2));
+            await vi.waitFor(() => expect(current.routing.graphReady.value).toBe(true));
+            current.addWaypoint(50,30);
+            current.addWaypoint(51,31);
+            const secondPath = [[50,30],[50.5,30.5],[51,31]];
+            expect(current.segments.value[0].points).toEqual(secondPath);
+            first(pack(1));
+            await pendingFirst;
+            expect(current.routing.profile.value).toBe('cycling');
+            expect(current.routing.graphLoading.value).toBe(false);
+            expect(current.rerouteSegment(0)).toBe(true);
+            expect(current.segments.value[0].points).toEqual(secondPath);
+            expect(current.segments.value[0].waypoints).toEqual([0,2]);
+        } finally { raceLoaders.current = null; }
+    });
+
+    it('serializes a pan snapshot once and keeps it independent of later edits', () => {
+        vi.useFakeTimers();
+        try {
+            editor.addWaypoint(51,30);
+            editor.addWaypoint(51,31);
+            const stringify = vi.spyOn(JSON, 'stringify');
+            editor.setViewport({lat:51,lng:31,zoom:13});
+            const fullCopies = stringify.mock.calls.filter(([value]) => Array.isArray(value) && value[0]?.points || value?.track?.segments);
+            stringify.mockRestore();
+            editor.segments.value[0].points[0][0] = 45;
+            editor.flushDraft();
+            expect(JSON.parse(storage.trackly_draft).track.segments[0].points[0]).toEqual([51,30]);
+            expect(fullCopies).toHaveLength(1);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it('snapshots geometry once per undo step and once per draft, without cloning reactive vertices', () => {
+        editor.addWaypoint(51,30);
+        editor.addWaypoint(51,31);
+        const stringify = vi.spyOn(JSON, 'stringify');
+        editor.moveWaypoint(0,1,51,32);
+        const copies = stringify.mock.calls.map(([state]) => state?.segments ?? state?.track?.segments ?? state)
+            .filter(value => Array.isArray(value) && value[0]?.points);
+        stringify.mockRestore();
+        expect(copies).toHaveLength(2);
+        expect(copies.every(value => !isProxy(value))).toBe(true);
+        editor.handleUndo();
+        expect(editor.segments.value[0].points[1]).toEqual([51,31]);
+    });
+
+    it('preserves all samples across a manual anchor drag, undo, redo and GeoJSON export', () => {
+        const points: [number,number][] = Array.from({length:21},(_,index)=>[51,30+index/100]);
+        editor.segments.value[0].points = points.slice();
+        editor.segments.value[0].waypoints = [0,20];
+        expect(editor.moveWaypoint(0,20,52,32)).toBe(true);
+        editor.handleUndo();
+        expect(editor.segments.value[0].points).toEqual(points);
+        editor.handleRedo();
+        const exported = editor.toGeoJSON()!.coordinates[0];
+        expect(exported).toEqual([...points.slice(0,20).map(([lat,lon])=>[lon,lat]),[32,52]]);
+    });
+
+    it('preserves a pending recovery draft while the map initializes and another route is started', () => {
+        vi.useFakeTimers();
+        editor.trackName.value = 'Original forest route';
+        editor.addWaypoint(56.04, 37.83);
+        editor.addWaypoint(56.05, 37.84);
+        vi.advanceTimersByTime(600);
+        const original = storage.trackly_draft;
+        const reopened = useTrackEditor();
+        reopened.setViewport({ lat: 56.1, lng: 37.9, zoom: 13 });
+        reopened.trackName.value = 'Different route';
+        reopened.addWaypoint(57, 38);
+        vi.advanceTimersByTime(3000);
+        expect(storage.trackly_draft).toBe(original);
+        expect(reopened.isDirty.value).toBe(true);
+        expect(reopened.restoreDraft()).toBe(true);
+        expect(reopened.trackName.value).toBe('Original forest route');
+        expect(reopened.totalPoints.value).toBe(2);
+        vi.useRealTimers();
+    });
+
+    it('discards the recovery draft while preserving new work already started in this editor', () => {
+        vi.useFakeTimers();
+        editor.trackName.value = 'Recovery route';
+        vi.advanceTimersByTime(600);
+        const current = useTrackEditor();
+        current.trackName.value = 'New work';
+        current.addWaypoint(50, 30);
+        current.deleteDraft();
+        expect(current.isDirty.value).toBe(true);
+        vi.advanceTimersByTime(600);
+        expect(JSON.parse(storage.trackly_draft).track.name).toBe('New work');
+        expect(JSON.parse(storage.trackly_draft).track.segments[0].points).toEqual([[50, 30]]);
+        vi.useRealTimers();
+    });
+
+    it('detaches a partially created route before restoring another draft', async () => {
+        vi.useFakeTimers();
+        editor.trackName.value = 'Recovery route';
+        editor.addWaypoint(56.04,37.83);
+        editor.addWaypoint(56.05,37.84);
+        vi.advanceTimersByTime(600);
+        const recoveryId = JSON.parse(storage.trackly_draft).editingState.createRequestId;
+        const current = useTrackEditor();
+        current.routing.setMode('manual');
+        current.trackName.value = 'Separate route';
+        current.addWaypoint(50,30);
+        current.addWaypoint(51,31);
+        const request = vi.fn().mockImplementation(async (url:string) => url.endsWith('/tracks/create')
+            ? {ok:true,status:201,json:async()=>({id:'separate-route'})}
+            : {ok:false,status:503});
+        vi.stubGlobal('fetch',request);
+        expect(await current.saveTrack()).toBeNull();
+        expect(current.savedTrackId.value).toBe('separate-route');
+        expect(current.restoreDraft()).toBe(true);
+        expect(current.savedTrackId.value).toBeNull();
+        expect(current.pendingSaveFields.value).toEqual([]);
+        expect(current.error.value).toBeNull();
+        await current.saveTrack();
+        const creates=request.mock.calls.filter(([url]) => url.endsWith('/tracks/create'));
+        expect(creates).toHaveLength(2);
+        expect(JSON.parse(creates[1][1].body).request_id).toBe(recoveryId);
+        vi.useRealTimers();
+    });
+
+    it('saves another route without deleting the pending recovery draft', async () => {
+        vi.useFakeTimers();
+        editor.trackName.value = 'Recovery route';
+        editor.addWaypoint(56.04, 37.83);
+        editor.addWaypoint(56.05, 37.84);
+        vi.advanceTimersByTime(600);
+        const original = storage.trackly_draft;
+        const current = useTrackEditor();
+        current.routing.setMode('manual');
+        current.trackName.value = 'Separate route';
+        current.addWaypoint(50, 30);
+        current.addWaypoint(51, 31);
+        vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => Promise.resolve({
+            ok: true,
+            json: async () => url.endsWith('/pois') ? [] : {
+                id: 'separate-route', name: 'Separate route', description: '', categories: [],
+                waypoints: [{ lat: 50, lon: 30, index: 0 }, { lat: 51, lon: 31, index: 1 }],
+                segment_meta: [{ name: null, color: '#1976D2' }],
+                geom_geojson: { type: 'MultiLineString', coordinates: [[[30, 50], [31, 51]]] },
+            },
+        })));
+        expect(await current.saveTrack()).toBe('separate-route');
+        expect(current.isDirty.value).toBe(false);
+        expect(storage.trackly_draft).toBe(original);
+        vi.advanceTimersByTime(600);
+        expect(storage.trackly_draft).toBe(original);
+        vi.useRealTimers();
+    });
+
+    it('keeps camera and tool changes out of a pristine content draft', () => {
+        vi.useFakeTimers();
+        editor.setViewport({ lat: 56, lng: 37, zoom: 12 });
+        editor.setMode('view');
+        vi.advanceTimersByTime(600);
         expect(editor.isDirty.value).toBe(false);
-        await new Promise(resolve => setTimeout(resolve, 550));
-        const restored=useTrackEditor(); restored.restoreDraft();
-        expect(restored.viewport.value).toEqual({lat:56,lng:37,zoom:12});
+        expect(storage.trackly_draft).toBeUndefined();
+        editor.trackName.value = 'Forest route';
+        vi.advanceTimersByTime(600);
+        const restored = useTrackEditor();
+        expect(restored.restoreDraft()).toBe(true);
+        expect(restored.viewport.value).toEqual({ lat: 56, lng: 37, zoom: 12 });
+        vi.useRealTimers();
     });
 
     it('undoes a completed trace as one action', () => {
@@ -523,6 +711,18 @@ describe('useTrackEditor', () => {
         });
     });
 
+    it('selects routing from the first supported activity until manually overridden', () => {
+        editor.trackCategories.value = ['custom','cycling'];
+        expect(editor.routing.profile.value).toBe('cycling');
+        editor.setRoutingProfile('mtb');
+        editor.trackCategories.value = ['running'];
+        expect(editor.routing.profile.value).toBe('mtb');
+        editor.setRoutingProfile('category');
+        expect(editor.routing.profile.value).toBe('running');
+        editor.trackCategories.value = [];
+        expect(editor.routing.profile.value).toBe('hiking');
+    });
+
     describe('canSave', () => {
         it('rejects categories beyond the server UTF-8 limit before sending save', async () => {
             editor.trackName.value = 'Category contract';
@@ -534,7 +734,7 @@ describe('useTrackEditor', () => {
             editor.trackCategories.value = [];
             expect(editor.canSave.value).toBe(true);
         });
-        it('requires name and at least 2 points', () => {
+        it('requires at least two points even with a name', () => {
             expect(editor.canSave.value).toBe(false);
 
             editor.trackName.value = 'My Track';
@@ -547,10 +747,13 @@ describe('useTrackEditor', () => {
             expect(editor.canSave.value).toBe(true);
         });
 
-        it('whitespace-only name is not valid', () => {
+        it('uses a suggested name for blank new tracks only', () => {
             editor.trackName.value = '   ';
             editor.addWaypoint(50.0, 30.0);
             editor.addWaypoint(51.0, 31.0);
+            expect(editor.canSave.value).toBe(true);
+            expect(editor.suggestedTrackName.value).toMatch(/^Route · [\d.]+ km$/);
+            editor.savedTrackId.value = 'existing';
             expect(editor.canSave.value).toBe(false);
         });
     });
@@ -1174,10 +1377,11 @@ describe('useTrackEditor', () => {
     });
 
     describe('canSave', () => {
-        it('is false when name is empty', () => {
+        it('allows a new unnamed track without editing the input itself', () => {
             editor.addWaypoint(50.0, 30.0);
             editor.addWaypoint(51.0, 31.0);
-            expect(editor.canSave.value).toBe(false);
+            expect(editor.canSave.value).toBe(true);
+            expect(editor.trackName.value).toBe('');
         });
 
         it('is true when name and points present', () => {

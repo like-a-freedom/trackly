@@ -6,6 +6,7 @@
     <TrackEditorInspectorOverview
       :show-context-alerts="false"
       :track-name="trackName"
+      :name-placeholder="namePlaceholder"
       :track-description="trackDescription"
       :track-categories="trackCategories"
       :total-points="totalPoints"
@@ -20,6 +21,7 @@
 import TrackEditorInspectorOverview from "./TrackEditorInspectorOverview.vue";
 
 defineProps({
+  namePlaceholder: String,
   trackName: { type: String, default: "" },
   trackDescription: { type: String, default: "" },
   trackCategories: { type: Array, default: () => [] },

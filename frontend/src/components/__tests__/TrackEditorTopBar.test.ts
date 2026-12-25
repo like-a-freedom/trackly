@@ -4,7 +4,14 @@ import { mount } from '@vue/test-utils';
 import TrackEditorTopBar from '../editor/TrackEditorTopBar.vue';
 
 describe('TrackEditorTopBar', () => {
-    it('renders track context live metrics and save action', async () => {
+    it.each([{ savedTrackId:null, isDirty:false },{ savedTrackId:'saved', isDirty:true }])('explains unavailable exports without offering a stale download', async state => {
+        const wrapper = mount(TrackEditorTopBar, {props:{...state,totalPoints:3},global:{stubs:{RouterLink:true}}});
+        await wrapper.get('[data-testid="top-bar-overflow-toggle"]').trigger('click');
+        expect(wrapper.find('[data-testid="top-bar-export-gpx"]').exists()).toBe(false);
+        expect(wrapper.text()).toContain('Save to export');
+    });
+
+    it('keeps editing, history, save and export accessible', async () => {
         const wrapper = mount(TrackEditorTopBar, {
             global: { stubs: { teleport: true, RouterLink: true } },
             props: {
@@ -20,10 +27,9 @@ describe('TrackEditorTopBar', () => {
         });
 
         expect(wrapper.find('[data-testid="top-bar-track-name"]').text()).toContain('Morning Ride');
-        expect(wrapper.find('[data-testid="top-bar-distance"]').text()).toContain('12.34 km');
-        expect(wrapper.find('[data-testid="top-bar-time"]').text()).toContain('1 h 18 min');
-        expect(wrapper.find('[data-testid="top-bar-points"]').text()).toContain('24');
-        expect(wrapper.find('[data-testid="top-bar-manual-warning"]').text()).toContain('15%');
+        await wrapper.get('[data-testid="top-bar-track-name"]').trigger('click');
+        expect(wrapper.emitted('editDetails')).toHaveLength(1);
+        expect(wrapper.get('[data-testid="left-rail-undo"]').attributes('disabled')).toBeDefined();
         expect(wrapper.find('[data-testid="top-bar-save"]').attributes('disabled')).toBeUndefined();
         expect(wrapper.find('[data-testid="top-bar-saved-badge"]').exists()).toBe(true);
 
@@ -33,13 +39,13 @@ describe('TrackEditorTopBar', () => {
         await overflowToggle.trigger('click');
 
         expect(wrapper.find('[data-testid="top-bar-overflow-menu"]').exists()).toBe(true);
-        expect(wrapper.find('[data-testid="top-bar-routing-toggle"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="top-bar-export-gpx"]').exists()).toBe(true);
         expect(wrapper.find('[data-testid="top-bar-snap-mode"]').exists()).toBe(true);
-        expect(wrapper.find('[data-testid="top-bar-routing-profile"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="top-bar-export-geojson"]').exists()).toBe(true);
         expect(wrapper.find('[data-testid="top-bar-distance-markers"]').exists()).toBe(true);
         expect(wrapper.find('[data-testid="top-bar-export-kml"]').exists()).toBe(true);
 
-        await wrapper.find('[data-testid="top-bar-distance-markers"]').trigger('click');
+        await wrapper.find('[data-testid="top-bar-distance-markers"]').setValue(true);
         await wrapper.find('[data-testid="top-bar-export-kml"]').trigger('click');
         await wrapper.find('[data-testid="top-bar-save"]').trigger('click');
 

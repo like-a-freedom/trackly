@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 declare global {
@@ -8,18 +8,26 @@ declare global {
  }
 }
 
-const build = path.resolve('dist');
-const evidence = path.resolve('../docs/audit/2026-10-04-design-evidence/implementation');
+const build = path.resolve(process.env.TRACKLY_BUILD_DIR ?? 'dist');
+const evidence = path.resolve(process.env.TRACKLY_EVIDENCE_DIR ?? 'test-results/design-evidence');
 const types: Record<string,string> = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.wasm':'application/wasm', '.png':'image/png', '.svg':'image/svg+xml', '.json':'application/json' };
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
+ const editorFixture = testInfo.title.startsWith('editor ');
  await page.route('http://localhost:81/**', async route => {
   const request = route.request(); const url = new URL(request.url());
   if (url.pathname === '/api/feature-flags') return route.fulfill({ json:{auth:false,editor:true} });
+  if (editorFixture && url.pathname === '/api/elevation/preview') {
+   const coordinates = request.postDataJSON()?.coordinates ?? [];
+   return route.fulfill({json:{elevation_profile:coordinates.map((_:unknown,index:number)=>100+index*15),elevation_gain:Math.max(0,coordinates.length-1)*15,elevation_loss:0,elevation_min:100,elevation_max:100+Math.max(0,coordinates.length-1)*15}});
+  }
+  if (editorFixture && url.pathname.startsWith('/graphs/')) return route.fulfill({status:503,json:{error:'Road graph is outside this coordinate-entry fixture'}});
   if (url.pathname === '/api/elevation/preview') return route.fulfill({status:503,json:{error:'Elevation unavailable in the browser fixture'}});
   if (url.pathname.startsWith('/api/')) {
+   // Editor regressions run without either application server or a live API.
+   if (editorFixture) return route.fulfill({json:{type:'FeatureCollection',features:[]}});
    try {
-    const response = await route.fetch({url:`http://localhost:8080${url.pathname}${url.search}`});
+    const response = await route.fetch({url:`${process.env.TRACKLY_TEST_API ?? 'http://localhost:8080'}${url.pathname}${url.search}`});
     return route.fulfill({response});
    } catch {
     return route.fulfill({status:503,json:{error:'Local API unavailable'}});
@@ -30,78 +38,279 @@ test.beforeEach(async ({ page }) => {
   try { return route.fulfill({body:await readFile(file),contentType:types[path.extname(file)] ?? 'application/octet-stream'}); }
   catch { return route.fulfill({body:await readFile(path.join(build,'index.html')),contentType:'text/html'}); }
  });
+ if (editorFixture) {
+  await page.route(/^https?:\/\/(?!localhost:81(?:\/|$))/, route => {
+   const url = new URL(route.request().url());
+   if (url.port === '8080') throw new Error('Editor fixture must not call port 8080');
+   return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#eef2ec"/></svg>'});
+  });
+ }
 });
 
 test.afterEach(async ({page}) => { await page.unrouteAll({behavior:'ignoreErrors'}); });
 
-for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:568}]) {
- test(`editor preserves map and reachable commands at ${viewport.width}px`, async ({page}) => {
+const editorViewports = [{width:1440,height:900},{width:1280,height:800},{width:768,height:1024},{width:390,height:844},{width:320,height:568},{width:844,height:390}];
+const coordinatePoints = [[56.04,37.83],[56.05,37.84],[56.045,37.85]];
+
+async function expectReachable(locator: Locator) {
+ await expect(locator).toBeVisible();
+ await locator.scrollIntoViewIfNeeded();
+ await expect(locator).toBeInViewport();
+ expect(await locator.evaluate(element => {
+  const box = element.getBoundingClientRect();
+  const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  return target !== null && (element === target || element.contains(target));
+ })).toBe(true);
+}
+
+async function expectUnclipped(locator: Locator) {
+ const clipping = await locator.evaluate(element => {
+  const box = element.getBoundingClientRect();
+  let top = 0; let left = 0; let right = innerWidth; let bottom = innerHeight;
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+   const style = getComputedStyle(parent); const bounds = parent.getBoundingClientRect();
+   if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) {left=Math.max(left,bounds.left);right=Math.min(right,bounds.right);}
+   if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {top=Math.max(top,bounds.top);bottom=Math.min(bottom,bounds.bottom);}
+  }
+  return {x:Math.max(0,left-box.left,box.right-right),y:Math.max(0,top-box.top,box.bottom-bottom)};
+ });
+ expect(clipping.x,'Element must fit its visible horizontal area').toBeLessThanOrEqual(1);
+ expect(clipping.y,'Element must fit its visible vertical area').toBeLessThanOrEqual(1);
+}
+
+async function hoverMarkerPixels(page: Page, visibleOnly = false) {
+ // Leaflet uses Canvas for vector markers, so there is no SVG path to query.
+ return page.locator('.leaflet-marker-pane canvas').evaluateAll((canvases, checkVisibility) => canvases.reduce((count, element) => {
+  const canvas = element as HTMLCanvasElement;
+  const pixels = canvas.getContext('2d')?.getImageData(0,0,canvas.width,canvas.height).data;
+  if (!pixels) return count;
+  const box = canvas.getBoundingClientRect();
+  for (let index=0;index<pixels.length;index+=4) {
+   if (pixels[index]<70 && pixels[index+1]>100 && pixels[index+1]<175 && pixels[index+2]>190 && pixels[index+3]>128) {
+    const x = box.left + (index/4 % canvas.width) * box.width/canvas.width;
+    const y = box.top + Math.floor(index/4/canvas.width) * box.height/canvas.height;
+    if (!checkVisibility || document.elementFromPoint(x,y)?.closest('.leaflet-container')) count++;
+   }
+  }
+  return count;
+ },0),visibleOnly);
+}
+
+async function addCoordinateRoute(page: Page) {
+ await page.getByRole('combobox',{name:'Drawing tool',exact:true}).selectOption('straight');
+ await page.getByTestId('route-points').click();
+ const controls = page.getByTestId('editor-point-controls');
+ await controls.getByText('Edit points by coordinates',{exact:true}).click();
+ for (const [latitude,longitude] of coordinatePoints) {
+  await controls.getByLabel('Latitude',{exact:true}).fill(String(latitude));
+  await controls.getByLabel('Longitude',{exact:true}).fill(String(longitude));
+  await controls.getByRole('button',{name:'Add point',exact:true}).click();
+ }
+ await expect(controls.getByTestId('anchor-row')).toHaveCount(3);
+ await expect(page.getByTestId('top-bar-save')).toBeEnabled();
+ return controls;
+}
+
+async function moveCamera(page: Page) {
+ const map = page.locator('.editor-map-region .leaflet-container');
+ const box = await map.boundingBox();
+ expect(box).not.toBeNull();
+ const start = {x:box!.x+box!.width*0.6,y:box!.y+box!.height*0.45};
+ await page.mouse.move(start.x,start.y);
+ await page.mouse.down();
+ await page.mouse.move(start.x-65,start.y+35,{steps:10});
+ await page.mouse.up();
+}
+
+test('editor names the drawing tools, then guides the first two points offline', async ({page},info) => {
+ await page.setViewportSize({width:320,height:568});
+ await page.goto('/tracks/new');
+ await page.getByTestId('top-bar-switch-to-manual').click();
+ const rail = page.getByTestId('editor-left-rail');
+ for (const label of ['Place','Points','Details']) await expect(rail.getByText(label,{exact:true})).toBeVisible();
+ const profile = page.getByTestId('editor-profile');
+ await expect(profile).toContainText('Add two route points');
+ await expect(profile.locator('dl')).toHaveCount(0);
+ await page.getByTestId('edit-track-details').click();
+ await page.getByTestId('track-name-input').fill('Лесной круг');
+ await page.getByRole('checkbox',{name:'Walking',exact:true}).check();
+ await page.getByRole('button',{name:'Close panel'}).click();
+ await expect(page.getByTestId('editor-left-rail').locator('.activity')).toContainText('Walking');
+ await page.context().setOffline(true);
+ await page.mouse.click(100,250);
+ await expect(profile).toContainText('Add one more');
+ await page.screenshot({path:info.outputPath('one.png'),animations:'disabled'});
+ await page.mouse.click(190,312);
+ await expect(profile.getByText('Distance',{exact:true})).toBeVisible();
+ await expect(page.getByTestId('top-bar-save')).toBeEnabled();
+ await expect(page.getByTestId('top-bar-track-name')).toHaveText('Лесной круг');
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('trackly_draft')??'{}').track?.segments[0].points.length)).toBe(2);
+ await page.context().setOffline(false);
+});
+
+test('editor panels return to each invoking control across rotation and keyboard resize', async ({page},info) => {
+ await page.setViewportSize({width:320,height:568});
+ await page.goto('/tracks/new');
+ const points = page.getByTestId('route-points');
+ const details = page.getByRole('button',{name:'Details',exact:true}).first();
+ const name = page.getByTestId('track-name-input');
+ const title = page.getByTestId('edit-track-details');
+ const menu = page.getByTestId('top-bar-overflow-toggle');
+ const close = page.getByRole('button',{name:'Close panel',exact:true});
+ for (const trigger of [points,details,title,menu]) {
+  await trigger.click();
+  if (trigger===menu) await page.getByRole('button',{name:'Route tools'}).click();
+  await expect(page.getByTestId('track-editor-left-panel').locator(':focus')).toHaveCount(1);
+  await close.click();
+  await expect(trigger).toBeFocused();
+ }
+ await points.focus();
+ await page.keyboard.press('i');
+ await expect(name).toBeFocused();
+ const longName = 'Перевал вдоль хребта '.repeat(5);
+ await name.fill(longName);
+ await page.evaluate(()=>document.documentElement.style.fontSize='20px');
+ await page.setViewportSize({width:390,height:420});
+ await expectReachable(name);
+ await expectReachable(close);
+ await expectReachable(page.getByTestId('top-bar-save'));
+ await page.screenshot({path:info.outputPath('editor-keyboard.png')});
+ await expectUnclipped(page.getByTestId('track-editor-left-panel').locator('nav').first());
+ const rail = page.getByTestId('editor-left-rail');
+ if (await rail.isVisible()) await expectUnclipped(rail);
+ const retry = page.getByTestId('top-bar-reload-graph');
+ if (await retry.isVisible()) await expectReachable(retry);
+ await name.press('Escape');
+ await expect(points).toBeFocused();
+ await page.setViewportSize({width:844,height:390});
+ await title.click();
+ await expect(name).toHaveValue(longName);
+ await expectReachable(name);
+ await expectReachable(close);
+ await close.press('Escape');
+ await expect(title).toBeFocused();
+});
+
+test('editor retains the selected stop through panel switches, profile, rotation and return to drawing', async ({page})=>{
+ await page.goto('/tracks/new');
+ const controls = await addCoordinateRoute(page);
+ await controls.locator('summary').click();
+ await controls.getByTestId('anchor-select-1').click();
+ await controls.getByTestId('point-move-down').click();
+ const selected = controls.getByTestId('anchor-select-2');
+ await expect(selected).toHaveAttribute('aria-current','true');
+ await page.getByRole('button',{name:'Close panel'}).click();
+ await page.getByTestId('editor-profile-toggle').click();
+ await page.getByTestId('route-points').click();
+ await expect(selected).toHaveAttribute('aria-current','true');
+ await page.setViewportSize({width:390,height:844});
+ await expect(selected).toHaveAttribute('aria-current','true');
+ await page.getByRole('button',{name:'Close panel'}).click();
+ await expect(page.getByTestId('editor-profile-toggle')).toHaveAttribute('aria-expanded','false');
+ await page.getByTestId('editor-map-region').click({position:{x:140,y:245}});
+ await page.getByTestId('route-points').click();
+ await expect(controls.getByTestId('anchor-row')).toHaveCount(4);
+});
+
+for (const viewport of editorViewports) {
+ test(`editor Points Details and Profile stay reachable at ${viewport.width}x${viewport.height}`, async ({page},testInfo) => {
   await page.setViewportSize(viewport);
   await page.goto('/tracks/new');
-  if (viewport.width > 900) await expect(page.getByRole('button',{name:'Draw',exact:true})).toBeVisible();
-  else await expect(page.getByRole('combobox',{name:'Drawing tool'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeVisible();
-  await expect(page.getByTestId('top-bar-save')).toBeVisible();
-  await page.getByRole('button',{name:'Description',exact:true}).click();
-  await expect(page.getByTestId('track-name-input')).toBeVisible();
-  expect(await page.getByTestId('track-name-input').count()).toBe(1);
-  const map = await page.getByTestId('editor-map-region').boundingBox();
-  const panel = await page.getByTestId('editor-left-panel').boundingBox();
-  expect(map).not.toBeNull(); expect(panel).not.toBeNull();
-  if (viewport.width > 900) expect(map!.x+map!.width).toBeLessThanOrEqual(panel!.x+1);
-  else {
-   expect(panel!.y-map!.y).toBeGreaterThan(150);
-   await page.getByRole('button',{name:'Expand route panel',exact:true}).click();
-   await expect(page.getByRole('button',{name:'Collapse route panel',exact:true})).toBeVisible();
-   await page.getByRole('button',{name:'Collapse route panel',exact:true}).click();
-   await expect(page.getByRole('button',{name:'Open route panel',exact:true})).toBeVisible();
+  await expectReachable(page.getByTestId('top-bar-save'));
+  await expectReachable(page.getByTestId('route-points'));
+  for (const [name,value] of [['Drawing tool','straight'],['Routing activity','cycling']]) {
+   const input = page.getByLabel(name,{exact:true});
+   await expect(input).toBeInViewport({ratio:1});
+   await input.click({trial:true});
+   await input.selectOption(value);
+   await expect(input).toHaveValue(value);
   }
-  await page.getByRole('button',{name:'More',exact:true}).click();
-  const activity = page.getByRole('combobox',{name:'Routing activity'});
-  await expect(activity).toBeVisible();
-  await activity.selectOption('walking');
-  await activity.press('Escape');
-  await expect(page.getByRole('button',{name:'More',exact:true})).toBeFocused();
+  const controls = await addCoordinateRoute(page);
+  await controls.locator('summary').click();
+  await controls.getByTestId('anchor-select-1').click();
+  await expectReachable(controls.getByRole('button',{name:'Move selected point down',exact:true}));
+  await controls.getByRole('button',{name:'Move selected point down',exact:true}).click();
+  await expect(controls.getByTestId('anchor-select-2')).toHaveAttribute('aria-current','true');
+  await expectReachable(controls.getByRole('button',{name:'Show selected point on map',exact:true}));
+  await page.screenshot({path:testInfo.outputPath('editor-points.png'),fullPage:true,animations:'disabled'});
+  await page.getByTestId('panel-tab-description').click();
+  await expect(page.getByTestId('track-name-input')).toHaveCount(1);
+  await expectReachable(page.getByTestId('track-name-input'));
+  await page.getByTestId('track-name-input').fill(`Coordinate route ${viewport.width}`);
+  await page.getByTestId('track-desc-input').fill('Details remain editable after reordering points.');
+  await expectReachable(page.getByRole('button',{name:'Close panel',exact:true}));
+  await page.screenshot({path:testInfo.outputPath('editor-details.png'),fullPage:true,animations:'disabled'});
+  await page.getByRole('button',{name:'Close panel',exact:true}).click();
+  await page.getByRole('button',{name:'Fit route',exact:true}).click();
+  await expectReachable(page.getByTestId('editor-profile-toggle'));
+  await page.getByTestId('editor-profile-toggle').click();
+  const slider = page.getByRole('slider',{name:'Explore elevation along route',exact:true});
+  await expectReachable(slider);
+  await slider.press('End'); await slider.press('Enter');
+  await expect(page.getByTestId('profile-unpin')).toBeVisible();
+  await expect(page.getByTestId('editor-profile')).toContainText('Pinned');
+  await expect.poll(() => hoverMarkerPixels(page,true)).toBeGreaterThan(0);
+  await page.screenshot({path:testInfo.outputPath('editor-profile.png'),fullPage:true,animations:'disabled'});
+  await expectUnclipped(slider.locator('..'));
+  await expectUnclipped(page.getByTestId('editor-profile').locator('dl'));
+  await slider.press('Escape');
+  await expect(page.getByTestId('profile-unpin')).toHaveCount(0);
+  await expect.poll(() => hoverMarkerPixels(page)).toBe(0);
+  await page.getByTestId('editor-profile-toggle').click();
+  await expect(slider).toHaveCount(0);
+  await page.getByTestId('edit-track-details').click();
+  await expect(page.getByTestId('track-name-input')).toHaveValue(`Coordinate route ${viewport.width}`);
+  await expect(page.getByTestId('track-name-input')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.locator('.leaflet-tile-loaded').first().waitFor({state:'visible',timeout:10000}).catch(() => {});
-  await page.screenshot({path:path.join(evidence,`editor-${viewport.width}.png`),fullPage:true,animations:'disabled'});
-  if (viewport.width <= 900) {
-   await page.getByRole('button',{name:'Open route panel',exact:true}).click();
-   await page.screenshot({path:path.join(evidence,`editor-medium-${viewport.width}.png`),fullPage:true,animations:'disabled'});
-   await page.getByRole('button',{name:'Expand route panel',exact:true}).click();
-   await page.screenshot({path:path.join(evidence,`editor-full-${viewport.width}.png`),fullPage:true,animations:'disabled'});
-  }
+  const region = await page.getByTestId('editor-map-region').boundingBox();
+  expect(region!.height).toBeGreaterThan(100);
  });
 }
 
-test('coordinate entry and name survive a reload', async ({page}) => {
+test('editor restores a draft while offline road actions are also visible',async ({page})=>{
+ await page.setViewportSize({width:1280,height:800});
  await page.goto('/tracks/new');
- await page.getByRole('button',{name:'More',exact:true}).click();
- await page.getByTestId('top-bar-routing-toggle').uncheck();
- await page.getByTestId('top-bar-routing-toggle').press('Escape');
- await page.getByRole('button',{name:'Description',exact:true}).click();
- await page.getByTestId('track-name-input').fill('Draft regression route');
- await page.getByRole('button',{name:'Route',exact:true}).click();
- await page.getByText('Edit points by coordinates',{exact:true}).click();
- await page.getByLabel('Latitude',{exact:true}).fill('56.04');
- await page.getByLabel('Longitude',{exact:true}).fill('37.83');
- await page.getByRole('button',{name:'Add point',exact:true}).click();
- await page.getByLabel('Latitude',{exact:true}).fill('56.05');
- await page.getByRole('button',{name:'Add point',exact:true}).click();
- await expect(page.getByTestId('top-bar-save')).toBeEnabled();
- await page.waitForFunction(() => JSON.parse(localStorage.getItem('trackly_draft') ?? '{}').track?.name === 'Draft regression route');
+ await page.getByTestId('edit-track-details').click();
+ await page.getByTestId('track-name-input').fill('Restore offline');
+ await expect.poll(()=>page.evaluate(()=>localStorage.getItem('trackly_draft'))).toContain('Restore offline');
  await page.reload();
- await page.getByRole('button',{name:'Restore',exact:true}).click();
+ await expect(page.getByTestId('top-bar-reload-graph')).toBeVisible();
+ const restore = page.getByTestId('top-alert-restore-draft');
+ await expectReachable(restore);
+ await restore.click();
+ await expect(page.getByTestId('top-bar-track-name')).toHaveText('Restore offline');
+});
+
+test('editor coordinate draft survives reload and camera changes before Restore',async ({page},testInfo) => {
+ await page.setViewportSize({width:390,height:844});
+ await page.goto('/tracks/new');
+ await addCoordinateRoute(page);
+ await page.getByTestId('panel-tab-description').click();
+ await page.getByTestId('track-name-input').fill('Draft regression route');
+ await page.getByTestId('track-desc-input').fill('Coordinates and description survive camera changes.');
+ await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('trackly_draft') ?? '{}').track?.name)).toBe('Draft regression route');
+ const draft = await page.evaluate(() => JSON.parse(localStorage.getItem('trackly_draft') ?? '{}').track);
+ expect(draft.segments[0].points).toEqual(coordinatePoints);
+ await page.reload();
+ await expect(page.getByTestId('top-alert-restore-draft')).toBeVisible();
+ await moveCamera(page);
+ await page.setViewportSize({width:844,height:390});
+ // The old loss happened after the 500ms autosave debounce, while recovery awaited a decision.
+ await page.waitForTimeout(1200);
+ expect(await page.evaluate(() => JSON.parse(localStorage.getItem('trackly_draft') ?? '{}').track)).toEqual(draft);
+ await page.screenshot({path:testInfo.outputPath('editor-pending-restore.png'),fullPage:true,animations:'disabled'});
+ await page.getByTestId('top-alert-restore-draft').click();
  await expect(page.getByTestId('top-bar-track-name')).toHaveText('Draft regression route');
  await expect(page.getByTestId('top-bar-save')).toBeEnabled();
- await page.getByRole('link',{name:'Back to map'}).click();
- await expect(page.getByRole('dialog',{name:'Leave editor?'})).toBeVisible();
- await page.getByRole('button',{name:'Keep editing',exact:true}).click();
- await expect(page).toHaveURL(/tracks\/new/);
- await page.getByRole('link',{name:'Back to map'}).click();
- await page.getByRole('button',{name:'Leave editor',exact:true}).click();
- await expect(page).toHaveURL('http://localhost:81/');
- expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('trackly_draft')??'{}').track?.name)).toBe('Draft regression route');
+ await page.getByTestId('route-points').click();
+ await expect(page.getByTestId('editor-point-controls').getByTestId('anchor-row')).toHaveCount(3);
+ await page.getByTestId('panel-tab-description').click();
+ await expect(page.getByTestId('track-desc-input')).toHaveValue('Coordinates and description survive camera changes.');
+ await page.getByRole('button',{name:'Close panel',exact:true}).click();
+ await moveCamera(page);
+ await page.waitForTimeout(700);
+ expect(await page.evaluate(() => JSON.parse(localStorage.getItem('trackly_draft') ?? '{}').track)).toEqual(draft);
+ await page.screenshot({path:testInfo.outputPath('editor-restored.png'),fullPage:true,animations:'disabled'});
 });
 
 const fixtureId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -117,7 +326,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:32
    return route.fulfill({json:{type:'FeatureCollection',features:[]}});
   });
   await page.goto('/');
-  await expect(page.getByText('Create route',{exact:true})).toBeVisible();
+  await expect(page.locator('.map-controls-overlay').getByRole('button',{name:'Create route',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Upload track file',exact:true}).click();
   await expect(page.getByLabel('Choose GPX or KML track')).toBeAttached();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -181,7 +390,7 @@ test('account distinguishes an empty collection from a loading failure and traps
 
 
 for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:740}]) {
- test(`distance markers are a personal browser preference across segmented tracks at ${viewport.width}px`, async ({page, browserName}) => {
+ test(`distance markers are a personal browser preference across segmented tracks at ${viewport.width}px`, async ({page, browserName},testInfo) => {
   await page.setViewportSize(viewport);
   let writes = 0;
   await page.route('**/api/tracks**', route => {
@@ -194,15 +403,20 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:32
     geom_geojson:{type:'MultiLineString',coordinates:[[[37,56],[37.001,56]],[[37.01,56],[38.5,56]]]}}});
   });
   await page.goto('/track/'+fixtureId+'?zoom=10&lat=56&lng=37.7');
-  const display = page.locator('.track-name-block .header-actions');
+  const display = page.locator('.track-name-block');
+  await page.getByRole('button',{name:'More track actions',exact:true}).click();
   await expect(page.getByRole('region', {name:'Map display'})).toHaveCount(0);
   const toggle = display.getByRole('button', {name:'Distance markers',exact:true});
   const markers = page.locator('.km-label');
+  await expect(page.getByRole('button',{name:'Route start',exact:true})).toHaveCount(1);
+  await expect(page.getByRole('button',{name:'Route finish',exact:true})).toHaveCount(1);
+  await expect(page.getByRole('button',{name:'Marker',exact:true})).toHaveCount(0);
   await expect.poll(() => markers.count()).toBeGreaterThan(0);
+  expect(await page.locator('.km-label, .km-dot').evaluateAll(elements => elements.every(el => el.getAttribute('tabindex') !== '0' && el.getAttribute('alt') === ''))).toBe(true);
   await expect(toggle).toBeEnabled();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await display.scrollIntoViewIfNeeded();
-  await display.screenshot({path:`../.impeccable/review/distance-markers-${viewport.width}${browserName === 'webkit' ? '-webkit' : ''}.png`,animations:'disabled'});
+  await display.screenshot({path:testInfo.outputPath(`distance-markers-${viewport.width}-${browserName}.png`),animations:'disabled'});
   await toggle.focus();
   await expect(page.getByRole('tooltip')).toBeVisible();
   const hintBox = await page.getByRole('tooltip').boundingBox();
@@ -226,13 +440,16 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:32
   await expect(page.getByRole('tooltip')).toHaveText('Copy shareable link');
   expect(await page.getByRole('tooltip').evaluate(el => getComputedStyle(el).backgroundColor)).toBe(hintColor);
   await toggle.focus();
-  await page.screenshot({path:`../.impeccable/review/markers-toolbar-hint-${viewport.width}-${browserName}.png`,animations:'disabled'});
+  await page.screenshot({path:testInfo.outputPath(`markers-toolbar-hint-${viewport.width}-${browserName}.png`),animations:'disabled'});
   await toggle.press('Escape');
   await expect(page.getByRole('tooltip')).not.toBeVisible();
+  await expect(page.getByRole('button',{name:'More track actions',exact:true})).toBeFocused();
+  await page.getByRole('button',{name:'More track actions',exact:true}).click();
   await toggle.click();
   await expect(markers).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('trackly_distance_markers'))).toBe('false');
   await page.reload();
+  await page.getByRole('button',{name:'More track actions',exact:true}).click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(markers).toHaveCount(0);
   await toggle.focus();
@@ -240,6 +457,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:32
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => markers.count()).toBeGreaterThan(0);
   await page.reload();
+  await page.getByRole('button',{name:'More track actions',exact:true}).click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => markers.count()).toBeGreaterThan(0);
   expect(writes).toBe(0);
@@ -260,14 +478,14 @@ for (const width of [1280, 390]) {
   await nameEdit.click();
   const nameForm = page.locator('.name-edit-block');
   await expect(nameForm.locator('.track-action-button')).toHaveCount(2);
-  await nameForm.screenshot({path:`../.impeccable/review/name-actions-${width}.png`});
+  await nameForm.screenshot({path:`${evidence}/review/name-actions-${width}.png`});
   await nameForm.getByRole('button',{name:'Cancel',exact:true}).click();
   const descriptionEdit = page.locator('.edit-description-btn');
   await expect(descriptionEdit).toHaveClass(/track-action-button/);
   await descriptionEdit.click();
   const descriptionForm = page.locator('.description-edit-block');
   await expect(descriptionForm.locator('.track-action-button')).toHaveCount(2);
-  await descriptionForm.screenshot({path:`../.impeccable/review/description-actions-${width}.png`});
+  await descriptionForm.screenshot({path:`${evidence}/review/description-actions-${width}.png`});
   await descriptionForm.getByRole('button',{name:'Cancel',exact:true}).click();
   const categories = page.getByRole('region',{name:'Track categories',exact:true});
   await expect(categories.locator('.track-tag')).toHaveCount(2);
@@ -281,7 +499,7 @@ for (const width of [1280, 390]) {
   expect(editBox!.height).toBe(28);
   expect(await editAction.evaluate(el => { const box = el.getBoundingClientRect(); const inset = parseFloat(getComputedStyle(el, "::after").top); return box.height - 2 * inset; })).toBeGreaterThanOrEqual(44);
   await categories.scrollIntoViewIfNeeded();
-  await categories.screenshot({path:`../.impeccable/review/categories-view-${width}.png`});
+  await categories.screenshot({path:`${evidence}/review/categories-view-${width}.png`});
   await categories.getByRole('button',{name:'Edit categories',exact:true}).click();
   await expect(categories.getByRole('checkbox')).toHaveCount(6);
   await expect(categories.getByRole('checkbox').first()).toBeFocused();
@@ -299,7 +517,7 @@ for (const width of [1280, 390]) {
   expect(cancelBox!.x - saveBox!.x - saveBox!.width).toBeCloseTo(12, 0);
   const option = categories.locator('.track-tag-option').first();
   expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await categories.screenshot({path:`../.impeccable/review/categories-edit-${width}.png`});
+  await categories.screenshot({path:`${evidence}/review/categories-edit-${width}.png`});
   await categories.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(categories.locator('input')).toHaveCount(0);
   await expect(categories.locator('.track-tag')).toHaveText(['Hiking','Running']);
@@ -313,7 +531,7 @@ for (const width of [1280, 390, 320]) {
   await page.setViewportSize({width,height:844});
   await page.route('**/api/tracks**', route => {
    if (new URL(route.request().url()).pathname.endsWith('/pois')) return route.fulfill({json:[]});
-   return route.fulfill({json:{...fixtureTrack,is_owner:true,slope_segments:[{start_index:0,end_index:2,slope:3}]}});
+   return route.fulfill({json:{...fixtureTrack,is_owner:true,elevation_profile:[100,220,120],slope_segments:[{distance_m:0,length_m:2500,slope_percent:3}]}});
   });
   await page.goto('/track/'+fixtureId);
   const refresh = page.getByRole('button',{name:'Recalculate elevation',exact:true});
@@ -330,7 +548,7 @@ for (const width of [1280, 390, 320]) {
   await expect(page.getByTestId('elevation-slope-toggle')).toBeVisible();
   await page.getByTestId('elevation-slope-toggle').click();
   await expect(page.getByTestId('elevation-slope-toggle')).toHaveClass(/active/);
-  await controls.screenshot({path:`../.impeccable/review/elevation-actions-${width}.png`});
+  await controls.screenshot({path:`${evidence}/review/elevation-actions-${width}.png`});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
  });
 }
@@ -387,7 +605,7 @@ for (const width of [1280, 390, 320]) {
   expect(box.x + box.width).toBeLessThanOrEqual(width);
   expect(await panel.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.mouse.move(0,843);
-  await panel.screenshot({path:`../.impeccable/review/filter-layout-${width}.png`,animations:'disabled'});
+  await panel.screenshot({path:`${evidence}/review/filter-layout-${width}.png`,animations:'disabled'});
  });
 }
 
@@ -429,6 +647,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 test('heatmap toggle draws API points and removes the layer when disabled', async ({page}) => {
  await page.route('**/api/tracks/heatmap?**', route => route.fulfill({json:[{lat:56,lon:37,weight:10}]}));
  await page.goto('/?zoom=10&lat=56&lng=37');
+ if (page.viewportSize()!.width < 640) await page.getByRole('button',{name:'Show filters',exact:true}).click();
  await page.getByRole('button',{name:'Toggle filter options'}).click();
  const toggle = page.getByLabel('Heatmap layer', {exact:true});
  await toggle.check();
@@ -441,9 +660,320 @@ test('heatmap toggle draws API points and removes the layer when disabled', asyn
 test('omits filter options without data instead of disabled no-data entries', async ({page}) => {
  await page.route('**/api/tracks?**', route => route.fulfill({json:{type:'FeatureCollection',features:[{type:'Feature',properties:{id:fixtureId,categories:['hiking'],length_km:5},geometry:{type:'MultiLineString',coordinates:[[[37,56],[37.01,56.01]]]}}]}}));
  await page.goto('/?zoom=10&lat=56&lng=37');
+ if (page.viewportSize()!.width < 640) await page.getByRole('button',{name:'Show filters',exact:true}).click();
  await page.getByRole('button',{name:'Toggle filter options'}).click();
  await expect(page.locator('#show-length')).toBeVisible();
  await expect(page.locator('#show-elevation')).toHaveCount(0);
  await expect(page.locator('#show-slope')).toHaveCount(0);
  await expect(page.getByText('(no data)', {exact:true})).toHaveCount(0);
+});
+
+for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1280,height:800}]) {
+ test(`home panels preserve import and search with recovery at ${viewport.width}x${viewport.height}`, async ({page}) => {
+  await page.setViewportSize(viewport);
+  await page.route(/^https?:\/\/(?!localhost:81(?:\/|$))/, route => route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'}));
+  let searchFailed = true;
+  let uploads = 0;
+  await page.route('**/api/**', route => {
+   const url = new URL(route.request().url());
+   if (url.pathname === '/api/feature-flags') return route.fulfill({json:{auth:false,editor:true}});
+   if (url.pathname === '/api/tracks/search') return searchFailed ? route.fulfill({status:503,json:{error:'Unavailable'}}) : route.fulfill({json:[]});
+   if (url.pathname === '/api/tracks/upload') { uploads++; return route.fulfill({status:201,json:{id:fixtureId}}); }
+   return route.fulfill({json:{type:'FeatureCollection',features:[]}});
+  });
+  await page.goto('/');
+  const filters = page.getByRole('group',{name:'Track filters',exact:true});
+  const upload = page.getByRole('button',{name:'Upload track file',exact:true});
+  if (!await filters.isVisible()) await page.getByRole('button',{name:'Show filters',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Upload a file',exact:true})).toBeVisible();
+  await expect(filters.getByRole('button',{name:'Create route',exact:true})).toBeVisible();
+  await page.screenshot({path:path.join(evidence,`home-filters-${viewport.width}.png`),animations:'disabled'});
+  await upload.click();
+  await expect(filters).not.toBeVisible();
+  await page.getByLabel('Choose GPX or KML track').setInputFiles({name:'retained.gpx',mimeType:'application/gpx+xml',buffer:Buffer.from('<gpx/>')});
+  await page.getByRole('textbox',{name:'Track name',exact:true}).fill('Preserved import');
+  await page.getByRole('checkbox',{name:'Walking',exact:true}).check();
+  const collapse = page.getByRole('button',{name:'Collapse upload form',exact:true});
+  await expectReachable(collapse);
+  await collapse.click();
+  await expect(upload).toBeFocused();
+  await page.getByRole('button',{name:'Show filters',exact:true}).click();
+  await expect(filters).toBeVisible();
+  await upload.click();
+  await expect(filters).not.toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Track name',exact:true})).toHaveValue('Preserved import');
+  await expect(page.getByRole('checkbox',{name:'Walking',exact:true})).toBeChecked();
+  await page.setViewportSize(viewport.width < 640 ? {width:844,height:390} : {width:390,height:844});
+  await expectReachable(collapse);
+  await collapse.click();
+  await expect(upload).toBeFocused();
+  const search = page.getByRole('button',{name:'Search tracks',exact:true});
+  await search.click();
+  const dialog = page.getByRole('dialog',{name:'Search tracks',exact:true});
+  await dialog.getByRole('textbox').fill('Лес');
+  await expect(dialog.getByRole('status')).toHaveText('Could not search tracks. Please retry.');
+  await expect(dialog.getByText(/No tracks match/)).toHaveCount(0);
+  searchFailed = false;
+  await dialog.getByRole('button',{name:'Retry search',exact:true}).click();
+  await expect(dialog.getByText('No tracks match "Лес".',{exact:true})).toBeVisible();
+  await expectReachable(dialog.getByRole('button',{name:'Cancel',exact:true}));
+  await page.setViewportSize(viewport);
+  const cancel = dialog.getByRole('button',{name:'Cancel',exact:true});
+  await expectReachable(cancel);
+  await expect(dialog.getByText('No tracks match "Лес".',{exact:true})).toBeInViewport({ratio:1});
+  await expect(page.locator('.map-filter-control')).toBeHidden();
+  await expect(cancel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const {default:AxeBuilder}=await import('@axe-core/playwright');
+  const wcag = await new AxeBuilder({page}).include('.search-modal').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+  expect(wcag.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+  await page.screenshot({path:path.join(evidence,`home-search-${viewport.width}.png`),animations:'disabled'});
+  await page.keyboard.press('Tab');
+  expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
+  expect(await page.locator('.map-controls-overlay').evaluate(el => el.closest('[inert]') !== null)).toBe(true);
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(search).toBeFocused();
+  await search.click();
+  await expect(dialog.getByRole('textbox')).toHaveValue('Лес');
+  await dialog.getByRole('button',{name:'Clear search query',exact:true}).click();
+  await expect(dialog.getByRole('textbox')).toHaveValue('');
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await upload.click();
+  await expect(page.getByRole('textbox',{name:'Track name',exact:true})).toHaveValue('Preserved import');
+  await page.setViewportSize(viewport);
+  await expectReachable(collapse);
+  await page.screenshot({path:path.join(evidence,`home-upload-${viewport.width}.png`),animations:'disabled'});
+  await page.getByRole('button',{name:'Upload track',exact:true}).click();
+  await expect(page.getByText('Track uploaded successfully!',{exact:true})).toBeVisible();
+  expect(uploads).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+ });
+}
+
+for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1280,height:800}]) {
+ for (const owner of [false,true]) {
+  test(`details hierarchy ${owner ? 'owner' : 'guest'} at ${viewport.width}px`, async ({page}) => {
+   await page.setViewportSize(viewport);
+   const longName = 'A long route beside the river and through the forest '.repeat(4);
+   await page.route('**/api/**', route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/api/feature-flags') return route.fulfill({json:{auth:false,editor:true}});
+    if (pathname.endsWith('/pois') || pathname.endsWith('/distance-markers')) return route.fulfill({json:[]});
+    if (pathname.includes(fixtureId)) return route.fulfill({json:{...fixtureTrack,name:longName,description:'',is_owner:owner,elevation_gain:null,elevation_up:null,elevation_loss:null}});
+    return route.fulfill({json:{type:'FeatureCollection',features:[]}});
+   });
+   await page.goto('/track/'+fixtureId);
+   const panel=page.locator('.track-detail-flyout');
+   await expect(panel.getByRole('heading',{name:longName,exact:true})).toBeVisible();
+   const close=panel.getByRole('button',{name:'Close panel',exact:true});
+   await expect(close).toBeInViewport({ratio:1});
+   await expect(panel.locator('.basic-info-grid')).toBeInViewport({ratio:1});
+   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+   await expectReachable(close);
+   const sheetTop = (await panel.boundingBox())!.y;
+   for (const name of ['Route start', 'Route finish']) {
+    const marker = page.getByRole('button',{name,exact:true});
+    await expect.poll(async () => {
+     const box = await marker.boundingBox();
+     return box !== null && box.y > 0 && box.y + box.height <= sheetTop;
+    }).toBe(true);
+   }
+   await expectReachable(page.locator('.leaflet-control-attribution a[href*="openstreetmap.org/copyright"]'));
+   await page.screenshot({path:path.join(evidence,`detail-evidence/details-${owner ? 'owner' : 'guest'}-${viewport.width}.png`),animations:'disabled'});
+   await expect(panel.getByText('No description added yet',{exact:true})).toHaveCount(0);
+   await expect(panel.getByRole('button',{name:'Add description',exact:true})).toHaveCount(owner ? 1 : 0);
+   await expect(panel.getByRole('button',{name:'Share track',exact:true})).toContainText('Share');
+   await expect(panel.getByRole('button',{name:'Delete track',exact:true})).toBeHidden();
+   const more=panel.getByRole('button',{name:'More track actions',exact:true});
+   await more.focus(); await more.press('Enter');
+   await expect(panel.getByRole('button',{name:'Export GPX',exact:true})).toBeVisible();
+   if (owner) await expect(panel.getByRole('button',{name:'Delete track',exact:true})).toBeVisible();
+   await panel.getByRole('button',{name:'Export GPX',exact:true}).focus();
+   await page.keyboard.press('Escape');
+   await expect(page).toHaveURL(new RegExp('/track/'+fixtureId+'$'));
+   await expect(panel.getByRole('button',{name:'Export GPX',exact:true})).toBeHidden();
+   await expect(more).toBeFocused();
+   if (viewport.width <= 390) {
+    const {default:AxeBuilder}=await import('@axe-core/playwright');
+    const result=await new AxeBuilder({page}).include('.track-detail-flyout').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+    expect(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+   }
+   await close.focus(); await page.keyboard.press('Enter');
+   await expect(panel).toHaveCount(0);
+  });
+ }
+}
+
+for (const width of [320,390]) {
+ test(`account keyboard links and loaded search scope at ${width}px`, async ({page,browserName}) => {
+  await page.setViewportSize({width,height:844});
+  await page.route('**/api/**', route => {
+   const url=new URL(route.request().url());
+   if(url.pathname==='/api/feature-flags')return route.fulfill({json:{auth:true,editor:true}});
+   if(url.pathname==='/api/auth/refresh')return route.fulfill({json:{access_token:'fixture.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.fixture'}});
+   if(url.pathname==='/api/account/me')return route.fulfill({json:{user_id:fixtureId,nickname:'Design fixture',email:'fixture@example.invalid',created_at:'2026-10-05T00:00:00Z'}});
+   if(url.pathname==='/api/account/tracks')return route.fulfill({json:{tracks:url.searchParams.get('offset')==='0' ? [{...fixtureTrack,name:'River route'},{...fixtureTrack,id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',name:'Forest route'}] : [{...fixtureTrack,id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',name:'Mountain route'}],total:3}});
+   if(url.pathname.endsWith('/pois'))return route.fulfill({json:[]});
+   if(url.pathname.includes(fixtureId))return route.fulfill({json:{...fixtureTrack,name:'River route'}});
+   return route.fulfill({json:{type:'FeatureCollection',features:[]}});
+  });
+  await page.goto('/account');
+  const river=page.getByRole('link',{name:/River route/});
+  await expect(river).toHaveAttribute('href','/track/'+fixtureId);
+  await page.getByRole('checkbox',{name:'Select River route',exact:true}).check();
+  await page.getByRole('checkbox',{name:'Select Forest route',exact:true}).check();
+  await expect(page.getByRole('button',{name:'Toggle visibility (2)',exact:true})).toBeVisible();
+  await page.getByRole('textbox',{name:'Search tracks',exact:true}).fill('Mountain');
+  await expect(page.getByText('1 track not loaded yet.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Load more tracks to search',exact:true}).click();
+  await expect(page.getByRole('link',{name:/Mountain route/})).toBeVisible();
+  await expect(page.getByRole('status').filter({hasText:'Searching all 3 tracks.'})).toBeVisible();
+  await page.getByRole('textbox',{name:'Search tracks',exact:true}).fill('');
+  await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+  const {default:AxeBuilder}=await import('@axe-core/playwright');
+  const result=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+  expect(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+  await page.screenshot({path:path.join(evidence,`detail-evidence/account-${width}.png`),fullPage:true,animations:'disabled'});
+  await river.focus();
+  // WebKit uses Option+Tab to include links in its native tab order.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab');
+  await expect(river).toBeFocused(); await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp('/track/'+fixtureId+'$'));
+ });
+}
+
+
+test('home empty map offers available actions when editor is disabled', async ({page}) => {
+ await page.setViewportSize({width:320,height:568});
+ await page.route(/^https?:\/\/(?!localhost:81(?:\/|$))/, route => route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'}));
+ await page.route('**/api/**', route => route.fulfill({json:new URL(route.request().url()).pathname === '/api/feature-flags' ? {auth:false,editor:false} : {type:'FeatureCollection',features:[]}}));
+ await page.goto('/');
+ const showFilters = page.getByRole('button',{name:'Show filters',exact:true});
+ await expect(showFilters).toHaveText('Filters');
+ await expectReachable(showFilters);
+ await showFilters.click();
+ await expect(page.getByText('No tracks here yet',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Create route',exact:true})).toHaveCount(0);
+ await expect(page.getByText(/Create Track/)).toHaveCount(0);
+ await page.getByRole('button',{name:'Upload a file',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Collapse upload form',exact:true})).toBeVisible();
+ await expect(page.getByRole('group',{name:'Track filters',exact:true})).toHaveCount(0);
+});
+
+test('home retains selected filters while opening upload and returning', async ({page}) => {
+ await page.setViewportSize({width:320,height:568});
+ await page.route(/^https?:\/\/(?!localhost:81(?:\/|$))/, route => route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'}));
+ await page.route('**/api/**', route => route.fulfill({json:new URL(route.request().url()).pathname === '/api/feature-flags' ? {auth:false,editor:true} : {type:'FeatureCollection',features:[
+  {type:'Feature',properties:{id:fixtureId,name:'Filter preservation',categories:['hiking','running'],length_km:10},geometry:{type:'MultiLineString',coordinates:[[[37,56],[37.1,56.1]]]}}
+ ]}}));
+ await page.goto('/?zoom=7&lat=56&lng=37');
+ const showFilters = page.getByRole('button',{name:'Show filters',exact:true});
+ await showFilters.click();
+ const hiking = page.getByRole('checkbox',{name:'Hiking',exact:true});
+ await hiking.check();
+ await expect(hiking).toBeChecked();
+ await page.getByRole('button',{name:'Upload track file',exact:true}).click();
+ await expect(page.getByRole('group',{name:'Track filters',exact:true})).toHaveCount(0);
+ await showFilters.click();
+ await expect(hiking).toBeChecked();
+ await page.getByRole('button',{name:'Collapse filters',exact:true}).click();
+ await expect(showFilters).toBeFocused();
+ await expect(page.getByRole('button',{name:'Upload track file',exact:true})).toHaveText('Upload file');
+});
+
+for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1280,height:800}]) {
+ test(`viewer follows a segmented profile and retains its pin at ${viewport.width}px`,async({page},info)=>{
+  await page.setViewportSize(viewport);
+  let mode = '';
+  await page.route('**/api/tracks**',route=>{
+   const url = new URL(route.request().url());
+   if (url.pathname.endsWith('/pois')) return route.fulfill({json:[{name:'Forest spring',description:'Rest stop',geom:{type:'Point',coordinates:[37.835,56.055]}}]});
+   if (url.pathname.endsWith(fixtureId)) mode = url.searchParams.get('mode') ?? '';
+   return route.fulfill({json:{...fixtureTrack, length_km:3, is_owner:false, duration_seconds:null,
+    geom_geojson:{type:'MultiLineString',coordinates:[[[37.83,56.04],[37.83,56.05]],[[37.85,56.05],[37.85,56.06],[37.85,56.05]]]},
+    elevation_profile:[100,120,400,410,395], elevation_gain:30, elevation_loss:15, time_data:null}});
+  });
+  await page.goto('/track/'+fixtureId);
+  const surface=page.locator('.elevation-chart-container');
+  await expect(surface).toBeVisible();
+  expect(mode).toBe('profile');
+  const summary=page.locator('.basic-info-grid');
+  const initial=await summary.innerText();
+  const output=page.getByTestId('profile-position');
+  await surface.press('Home');
+  await expect(output).toContainText('0.00 km');
+  await surface.press('ArrowRight');
+  await surface.press('ArrowRight');
+  await surface.press('ArrowRight');
+  await surface.press('Enter');
+  await expect(output).toContainText('Pinned');
+  await expect(output).toContainText('2.00 km');
+  await expect(output).toContainText('410 m');
+  await expect(output).toContainText('+30 m');
+  const marker=page.locator('.marker-tooltip');
+  await expect(marker).toContainText('410 m');
+  await expect(marker).toContainText('2.00 km');
+  expect(await summary.innerText()).toBe(initial);
+  const place = page.getByRole('button',{name:'Forest spring'});
+  await place.focus();
+  await place.press('Enter');
+  await expect(page.getByText('Rest stop',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Back to track',exact:true}).click();
+  await expect(output).toContainText('410 m');
+  await page.getByRole('button',{name:'Hide profile',exact:true}).click();
+  await expect(surface).toBeHidden();
+  await page.setViewportSize({width:viewport.height,height:viewport.width});
+  await page.getByRole('button',{name:'Show profile',exact:true}).click();
+  await expect(output).toContainText('410 m');
+  await page.setViewportSize(viewport);
+  await surface.scrollIntoViewIfNeeded();
+  await expect(page.locator('.profile-pin')).toBeInViewport({ratio:1});
+  await expect.poll(async () => {
+   const box = await page.locator('.profile-pin').boundingBox();
+   const sheet = await page.locator('.track-detail-flyout').boundingBox();
+   return box && sheet && box.y + box.height <= sheet.y;
+  }).toBe(true);
+  await page.screenshot({path:info.outputPath('profile.png'), animations:'disabled'});
+  await surface.press('Escape');
+  await expect(marker).toHaveCount(0);
+  await surface.press('End');
+  await expect(output).toContainText('3.00 km');
+  await expect(output).toContainText('395 m');
+  const canvas = surface.locator('canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const bounds = await canvas.boundingBox();
+  const p = {x:Math.round(bounds!.width*0.68),y:Math.round(bounds!.height*0.5)};
+  if (info.project.use.hasTouch) await canvas.tap({position:p});
+  else {await canvas.hover({position:p}); await canvas.click({position:p});}
+  await expect(output).toContainText('Pinned');
+  await expect(marker).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+  if(viewport.width<760) expect((await page.locator('.track-detail-flyout').first().boundingBox())!.y).toBeGreaterThan(64);
+ });
+}
+
+test('viewer reaches the final recorded height and matching position on a 10,000-vertex track',async ({page},info) => {
+ const count = 10_000;
+ const coordinates = Array.from({length:count}, (_,i)=>[37.8+i*0.00001,56+0.02*Math.sin(i/1100)]);
+ const heights = coordinates.map((_,i)=>Math.round(155+50*Math.sin(i/800)));
+ heights[count-1] = 274;
+ let requests = 0;
+ await page.route('**/api/tracks**',route=>{
+  const url = new URL(route.request().url());
+  if (!url.pathname.endsWith(fixtureId)) return route.fulfill({json:[]});
+  requests++;
+  return route.fulfill({json:{...fixtureTrack, length_km:17.65,is_owner:false,
+   geom_geojson:{type:'MultiLineString',coordinates:[coordinates]}, elevation_profile:heights}});
+ });
+ await page.goto('/track/'+fixtureId);
+ const surface = page.locator('.elevation-chart-container');
+ await surface.press('End');
+ await surface.press('Enter');
+ const output = page.getByTestId('profile-position');
+ await expect(output).toContainText('Point 10000.');
+ await expect(output).toContainText('17.65 km');
+ await expect(output).toContainText('274 m');
+ await expect(page.locator('.marker-tooltip')).toContainText('274 m');
+ expect(requests).toBe(1);
+ await page.screenshot({path:info.outputPath('dense-profile.png'),animations:'disabled'});
 });

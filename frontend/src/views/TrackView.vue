@@ -103,8 +103,16 @@
       />
 
     </TrackMap>
+    <aside v-if="selectedPlace" class="absolute inset-x-2 bottom-6 z-[1100] max-h-[45dvh] overflow-auto rounded-xl bg-surface px-4 pb-4 text-ink shadow-lg md:left-4 md:right-auto md:w-80"
+      aria-label="Place details" @keydown.esc.stop="handleBackToTrack">
+      <button ref="backToTrack" type="button" class="min-h-11 border-0 bg-transparent px-0 text-action" @click="handleBackToTrack">Back to track</button>
+      <h2 class="m-0 break-words text-lg">{{ selectedPlace.name || 'Place' }}</h2>
+      <p v-if="selectedPlace.category" class="my-1 text-sm text-muted">{{ selectedPlace.category }}</p>
+      <p v-if="selectedPlace.description" class="mb-0 mt-2 break-words text-sm">{{ selectedPlace.description }}</p>
+    </aside>
     <TrackDetailPanel
       v-if="track"
+      v-show="!selectedPlace"
       :track="track"
       :is-owner="isOwner"
       :session-id="sessionId"
@@ -336,8 +344,8 @@ const debouncedFetchTrack = useAdvancedDebounce(
         return;
       }
 
-      // Use detail mode for track view with current zoom for optimal data
-      const trackData = await fetchTrackDetail(id, zoomLevel, "detail");
+      // Keep original sample and coordinate indices across zoom changes.
+      const trackData = await fetchTrackDetail(id, zoomLevel, "profile");
 
       // Double-check if this is still the current route track
       if (id !== route.params.id) {
@@ -505,8 +513,7 @@ const coordinateData = computed(() => {
     return [];
   }
 
-  // Return latlngs array directly - it's already in [lat, lng] format
-  return track.value.latlngs;
+  return track.value.segments?.length ? track.value.segments.flat() : track.value.latlngs;
 });
 
 // Computed center based on track - avoids showing default St. Petersburg coordinates
@@ -743,6 +750,9 @@ function goHome() {
 // Handle ESC key to exit track details
 function handleKeyDown(event) {
   if (event.key === "Escape") {
+    if (event.defaultPrevented) return;
+    if (selectedPlace.value) return handleBackToTrack();
+    if (isChartPointFixed.value) return;
     // Only handle ESC if we're not in an input field or modal
     const activeElement = document.activeElement;
     const isInInput =
@@ -894,7 +904,8 @@ function handleChartPointHover(payload) {
     elevation: payload.elevation,
     slope: payload.slope,
     coordinateIndex: effectiveIndex,
-    segmentIndex: findSegmentIndex(effectiveIndex),
+    segmentIndex: payload.segmentIndex ?? findSegmentIndex(effectiveIndex),
+    distanceLabel: payload.distanceLabel,
     isFixed: !!payload.isFixed,
   };
 }
@@ -937,19 +948,20 @@ const e2eHooks = useTrackViewE2E({
   handleChartPointHover,
 });
 
-function handlePoiClick(poi) {
-  console.log("[TrackView] POI clicked:", poi);
-  // You can add more functionality here, like showing a popup with POI details
-  const poiData = poi.poi || poi;
-  const name = poiData.name || "Unknown POI";
-  const description = poiData.description || "";
-  const category = poiData.category || "";
-
-  let message = `${name}`;
-  if (category) message += ` (${category})`;
-  if (description) message += `: ${description}`;
-
-  showToast(message, "info", 5000);
+const selectedPlace = ref<{name?:string;category?:string;description?:string} | null>(null);
+const backToTrack = ref<HTMLButtonElement>();
+let placeTrigger: HTMLElement | null = null;
+async function handlePoiClick(poi) {
+  placeTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  selectedPlace.value = poi.poi ?? poi;
+  await nextTick();
+  backToTrack.value?.focus({preventScroll:true});
+}
+async function handleBackToTrack() {
+  selectedPlace.value = null;
+  await nextTick();
+  placeTrigger?.focus({preventScroll:true});
+  placeTrigger = null;
 }
 
 function handleDistanceMarkerClick(data) {
@@ -1052,6 +1064,8 @@ watch(
   () => route.params.id,
   async (newId, oldId) => {
     if (newId && newId !== oldId) {
+      selectedPlace.value = null;
+      handleChartPointLeave({clearFixed:true});
       console.log(
         `Route changed from ${oldId} to ${newId}, preparing for new track`
       );

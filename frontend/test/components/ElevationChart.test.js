@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElevationChart from '../../src/components/ElevationChart.vue'
 
@@ -272,364 +272,48 @@ describe('ElevationChart', () => {
         expect(wrapper.find('.elevation-chart-container').exists()).toBe(true)
     })
 
-    describe('Custom Tooltip Functionality', () => {
-        let tooltipElement
-
-        beforeEach(() => {
-            // Clean up any existing tooltip elements
-            const existingTooltip = document.getElementById('elevation-chart-tooltip')
-            if (existingTooltip) {
-                existingTooltip.remove()
-            }
+    describe('Profile readout', () => {
+        const profile = (props = {}) => mount(ElevationChart, {
+            props: { elevationData: [110, 125, 117], totalDistance: 1, trackName: 'Lake loop', ...props }
         })
 
-        afterEach(() => {
-            // Clean up tooltip element after each test
-            const tooltip = document.getElementById('elevation-chart-tooltip')
-            if (tooltip) {
-                tooltip.remove()
-            }
+        it.each([
+            ['elevation', {}, '125 m'],
+            ['elevation-with-slope', { slopeData: [1, 5, -2] }, '5% slope'],
+            ['pulse', { heartRateData: [110, 130, 120] }, 'Pulse (bpm) 130'],
+            ['temperature', { temperatureData: [15, 16, 17] }, 'Temperature (°C) 16'],
+            ['elevation', { timeData: [0, 330, 660] }, '5:30'],
+        ])('exposes the selected %s sample, including available measurements', async (chartMode, props, expected) => {
+            const wrapper = profile({ chartMode, ...props })
+            const surface = wrapper.get('.elevation-chart-container')
+            await surface.trigger('keydown', { key: 'Home' })
+            await surface.trigger('keydown', { key: 'ArrowRight' })
+            const output = wrapper.get('output')
+            expect(output.text()).toContain('0.50 km')
+            expect(output.text()).toContain(expected)
+            wrapper.unmount()
         })
 
-        it('should create custom tooltip element when external tooltip handler is called', () => {
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 105, 120],
-                    totalDistance: 1000,
-                    trackName: 'Test Track',
-                    chartMode: 'elevation',
-                    timeData: ['10:00:00', '10:01:00', '10:02:00', '10:03:00']
-                }
-            })
-
-            // Simulate tooltip context
-            const mockContext = {
-                chart: {
-                    canvas: {
-                        getBoundingClientRect: () => ({ left: 100, top: 100 })
-                    }
-                },
-                tooltip: {
-                    opacity: 1,
-                    body: [{ lines: ['Elevation: 110m'] }],
-                    title: ['Distance: 0.1 km'],
-                    dataPoints: [{
-                        label: '0.10 km',
-                        dataIndex: 1,
-                        parsed: { y: 110 },
-                        dataset: { yAxisID: 'y-elevation' },
-                        raw: 110
-                    }],
-                    caretX: 50,
-                    caretY: 50
-                }
-            }
-
-            // Get the chart options and call external tooltip handler
-            const chartOptions = wrapper.vm.chartOptions
-            if (chartOptions && chartOptions.plugins && chartOptions.plugins.tooltip && chartOptions.plugins.tooltip.external) {
-                chartOptions.plugins.tooltip.external(mockContext)
-            }
-
-            // Check if tooltip element was created
-            const tooltip = document.getElementById('elevation-chart-tooltip')
-            expect(tooltip).toBeTruthy()
-            expect(tooltip.className).toBe('elevation-tooltip')
+        it('returns to the instruction on Escape after pinning a sample', async () => {
+            const wrapper = profile()
+            const surface = wrapper.get('.elevation-chart-container')
+            await surface.trigger('keydown', {key:'Enter'})
+            expect(wrapper.get('output').text()).toContain('Pinned')
+            await surface.trigger('keydown', {key:'Escape'})
+            expect(wrapper.get('output').text()).toContain('arrow keys')
+            wrapper.unmount()
         })
 
-        it('should display elevation data correctly in tooltip', () => {
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 105, 120],
-                    totalDistance: 1000,
-                    trackName: 'Test Track',
-                    chartMode: 'elevation'
-                }
-            })
-
-            const mockContext = {
-                chart: {
-                    canvas: {
-                        getBoundingClientRect: () => ({ left: 100, top: 100 })
-                    }
-                },
-                tooltip: {
-                    opacity: 1,
-                    body: [{ lines: ['Elevation: 110m'] }],
-                    title: ['Distance: 0.1 km'],
-                    dataPoints: [{
-                        label: '0.25 km',
-                        dataIndex: 1,
-                        parsed: { y: 110 },
-                        dataset: { yAxisID: 'y-elevation' },
-                        raw: 110
-                    }],
-                    caretX: 50,
-                    caretY: 50
-                }
+        it('keeps the selection inside the profile at either edge without a floating tooltip', async () => {
+            const wrapper = profile()
+            for (const [key,label] of [['ArrowLeft','0.00 km'],['ArrowRight','1.00 km']]) {
+                const surface = wrapper.get('.elevation-chart-container')
+                await surface.trigger('keydown',{key:key==='ArrowLeft'?'Home':'End'})
+                await surface.trigger('keydown',{key})
+                expect(surface.get('output').text()).toContain(label)
             }
-
-            const chartOptions = wrapper.vm.chartOptions
-            if (chartOptions && chartOptions.plugins && chartOptions.plugins.tooltip && chartOptions.plugins.tooltip.external) {
-                chartOptions.plugins.tooltip.external(mockContext)
-            }
-
-            const tooltip = document.getElementById('elevation-chart-tooltip')
-            expect(tooltip).toBeTruthy()
-            // Distance header uses an inline SVG pin icon instead of the 📍 emoji
-            expect(tooltip.innerHTML).toContain('class="tooltip-distance"')
-            expect(tooltip.innerHTML).toContain('tooltip-distance-icon')
-            expect(tooltip.innerHTML).toContain('<span>0.25 km</span>')
-            expect(tooltip.innerHTML).toContain('⛰️')
-            expect(tooltip.innerHTML).toContain('Elevation:')
-            expect(tooltip.innerHTML).toContain('110 m')
-        })
-
-        it('should display slope data correctly in elevation-with-slope mode', () => {
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 105, 120],
-                    slopeData: mockSlopeProfile,
-                    totalDistance: 1000,
-                    trackName: 'Test Track',
-                    chartMode: 'elevation-with-slope'
-                }
-            })
-
-            const mockContext = {
-                chart: {
-                    canvas: {
-                        getBoundingClientRect: () => ({ left: 100, top: 100 })
-                    }
-                },
-                tooltip: {
-                    opacity: 1,
-                    body: [{ lines: ['Elevation: 110m'] }],
-                    title: ['Distance: 0.1 km'],
-                    dataPoints: [{
-                        label: '0.25 km',
-                        dataIndex: 1,
-                        parsed: { y: 110 },
-                        dataset: { yAxisID: 'y-elevation' },
-                        raw: {
-                            x: '0.25 km',
-                            y: 110,
-                            slope: 5.2,
-                            slopeCategory: 'Moderate Incline'
-                        }
-                    }],
-                    caretX: 50,
-                    caretY: 50
-                }
-            }
-
-            const chartOptions = wrapper.vm.chartOptions
-            if (chartOptions && chartOptions.plugins && chartOptions.plugins.tooltip && chartOptions.plugins.tooltip.external) {
-                chartOptions.plugins.tooltip.external(mockContext)
-            }
-
-            const tooltip = document.getElementById('elevation-chart-tooltip')
-            expect(tooltip).toBeTruthy()
-            expect(tooltip.innerHTML).toContain('📐')
-            expect(tooltip.innerHTML).toContain('Slope:')
-            expect(tooltip.innerHTML).toContain('5.2%')
-            expect(tooltip.innerHTML).toContain('Moderate Incline')
-        })
-
-        it('should display pulse data correctly', () => {
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 105, 120],
-                    heartRateData: [120, 125, 130, 128],
-                    totalDistance: 1000,
-                    trackName: 'Test Track',
-                    chartMode: 'both'
-                }
-            })
-
-            const mockContext = {
-                chart: {
-                    canvas: {
-                        getBoundingClientRect: () => ({ left: 100, top: 100 })
-                    }
-                },
-                tooltip: {
-                    opacity: 1,
-                    body: [{ lines: ['Pulse: 125 bpm'] }],
-                    title: ['Distance: 0.1 km'],
-                    dataPoints: [{
-                        label: '0.25 km',
-                        dataIndex: 1,
-                        parsed: { y: 125 },
-                        dataset: { yAxisID: 'y-pulse' },
-                        raw: 125
-                    }],
-                    caretX: 50,
-                    caretY: 50
-                }
-            }
-
-            const chartOptions = wrapper.vm.chartOptions
-            if (chartOptions && chartOptions.plugins && chartOptions.plugins.tooltip && chartOptions.plugins.tooltip.external) {
-                chartOptions.plugins.tooltip.external(mockContext)
-            }
-
-            const tooltip = document.getElementById('elevation-chart-tooltip')
-            expect(tooltip).toBeTruthy()
-            expect(tooltip.innerHTML).toContain('💗')
-            expect(tooltip.innerHTML).toContain('Heart Rate:')
-            expect(tooltip.innerHTML).toContain('125 bpm')
-        })
-
-        it('should display time data when available', () => {
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 105, 120],
-                    totalDistance: 1000,
-                    trackName: 'Test Track',
-                    chartMode: 'elevation',
-                    timeData: [0, 60, 120, 180] // elapsed seconds
-                }
-            })
-
-            const mockContext = {
-                chart: {
-                    canvas: {
-                        getBoundingClientRect: () => ({ left: 100, top: 100 })
-                    }
-                },
-                tooltip: {
-                    opacity: 1,
-                    body: [{ lines: ['Elevation: 110m'] }],
-                    title: ['Distance: 0.1 km'],
-                    dataPoints: [{
-                        label: '0.25 km',
-                        dataIndex: 1,
-                        parsed: { y: 110 },
-                        dataset: { yAxisID: 'y-elevation' },
-                        raw: 110
-                    }],
-                    caretX: 50,
-                    caretY: 50
-                }
-            }
-
-            const chartOptions = wrapper.vm.chartOptions
-            if (chartOptions && chartOptions.plugins && chartOptions.plugins.tooltip && chartOptions.plugins.tooltip.external) {
-                chartOptions.plugins.tooltip.external(mockContext)
-            }
-
-            const tooltip = document.getElementById('elevation-chart-tooltip')
-            expect(tooltip).toBeTruthy()
-            expect(tooltip.innerHTML).toContain('⏱️')
-            expect(tooltip.innerHTML).toContain('1:00') // 60 seconds formatted as 1:00
-        })
-
-        it('should hide tooltip when opacity is 0', () => {
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 105, 120],
-                    totalDistance: 1000,
-                    trackName: 'Test Track',
-                    chartMode: 'elevation'
-                }
-            })
-
-            // First create tooltip
-            const mockShowContext = {
-                chart: {
-                    canvas: {
-                        getBoundingClientRect: () => ({ left: 100, top: 100 })
-                    }
-                },
-                tooltip: {
-                    opacity: 1,
-                    body: [{ lines: ['Elevation: 110m'] }],
-                    title: ['Distance: 0.1 km'],
-                    dataPoints: [{
-                        label: '0.25 km',
-                        dataIndex: 1,
-                        parsed: { y: 110 },
-                        dataset: { yAxisID: 'y-elevation' },
-                        raw: 110
-                    }],
-                    caretX: 50,
-                    caretY: 50
-                }
-            }
-
-            const chartOptions = wrapper.vm.chartOptions
-            if (chartOptions && chartOptions.plugins && chartOptions.plugins.tooltip && chartOptions.plugins.tooltip.external) {
-                chartOptions.plugins.tooltip.external(mockShowContext)
-            }
-
-            let tooltip = document.getElementById('elevation-chart-tooltip')
-            expect(tooltip).toBeTruthy()
-
-            // Then hide tooltip
-            const mockHideContext = {
-                chart: {
-                    canvas: {
-                        getBoundingClientRect: () => ({ left: 100, top: 100 })
-                    }
-                },
-                tooltip: {
-                    opacity: 0
-                }
-            }
-
-            chartOptions.plugins.tooltip.external(mockHideContext)
-
-            tooltip = document.getElementById('elevation-chart-tooltip')
-            expect(tooltip.style.opacity).toBe('0')
-            expect(tooltip.style.transform).toBe('translateY(-5px)')
-        })
-
-        it('should position tooltip correctly and handle screen edges', () => {
-            // Mock window dimensions
-            Object.defineProperty(window, 'innerWidth', { value: 1000, writable: true })
-            Object.defineProperty(window, 'innerHeight', { value: 800, writable: true })
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 105, 120],
-                    totalDistance: 1000,
-                    trackName: 'Test Track',
-                    chartMode: 'elevation'
-                }
-            })
-
-            const mockContext = {
-                chart: {
-                    canvas: {
-                        getBoundingClientRect: () => ({ left: 100, top: 100 })
-                    }
-                },
-                tooltip: {
-                    opacity: 1,
-                    body: [{ lines: ['Elevation: 110m'] }],
-                    title: ['Distance: 0.1 km'],
-                    dataPoints: [{
-                        label: '0.25 km',
-                        dataIndex: 1,
-                        parsed: { y: 110 },
-                        dataset: { yAxisID: 'y-elevation' },
-                        raw: 110
-                    }],
-                    caretX: 950, // Near right edge
-                    caretY: 50
-                }
-            }
-
-            const chartOptions = wrapper.vm.chartOptions
-            if (chartOptions && chartOptions.plugins && chartOptions.plugins.tooltip && chartOptions.plugins.tooltip.external) {
-                chartOptions.plugins.tooltip.external(mockContext)
-            }
-
-            const tooltip = document.getElementById('elevation-chart-tooltip')
-            expect(tooltip).toBeTruthy()
-            expect(tooltip.style.position).toBe('absolute')
-            expect(tooltip.style.zIndex).toBe('9999')
+            expect(document.getElementById('elevation-chart-tooltip')).toBeNull()
+            wrapper.unmount()
         })
     })
 })

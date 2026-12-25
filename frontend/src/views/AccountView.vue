@@ -264,7 +264,7 @@
       <section class="account-section tracks-section">
         <div class="section-header">
           <h2>My Tracks</h2>
-          <span class="track-count" v-tooltip="'Search and selection apply to loaded tracks'">{{ search.filteredTracks.value.length }} loaded tracks</span>
+          <span class="track-count">{{ search.filteredTracks.value.length }} shown · {{ trackList.tracks.value.length }} loaded</span>
         </div>
 
         <!-- Search and Bulk Actions Bar -->
@@ -272,7 +272,11 @@
           v-if="trackList.tracks.value.length > 0"
           class="tracks-toolbar"
         >
-          <p class="text-sm text-muted">Search and selection apply to the tracks loaded below. Use Load more to include more tracks.</p>
+          <div id="account-search-scope" class="text-sm text-muted" role="status">
+            <p class="m-0">{{ trackList.hasMore.value ? `Searching ${trackList.tracks.value.length} loaded tracks.` : `Searching all ${trackList.tracks.value.length} tracks.` }} Selection applies to shown tracks.</p>
+            <p v-if="trackList.hasMore.value" class="m-0">{{ remainingTracks }} {{ remainingTracks === 1 ? 'track' : 'tracks' }} not loaded yet.</p>
+          </div>
+          <button v-if="trackList.hasMore.value && search.query.value.trim()" type="button" class="min-h-11 rounded border border-line bg-surface px-3 text-sm text-ink" :disabled="trackList.loading.value" @click="trackList.loadMore">Load more tracks to search</button>
           <p v-if="bulkOps.error.value" class="text-sm text-red-800" role="alert">{{ bulkOps.error.value }}</p>
           <div class="search-box">
             <svg
@@ -294,6 +298,7 @@
               v-model="search.query.value"
               type="text"
               aria-label="Search tracks"
+              aria-describedby="account-search-scope"
               placeholder="Search tracks..."
               class="search-input"
             >
@@ -401,7 +406,7 @@
           v-else-if="search.filteredTracks.value.length === 0"
           class="tracks-empty"
         >
-          <p>No tracks match your search</p>
+          <p>{{ trackList.hasMore.value ? "No loaded tracks match your search" : "No tracks match your search" }}</p>
           <button
             class="btn-secondary ui-secondary"
             @click="search.clear"
@@ -432,10 +437,7 @@
                   @change="bulkOps.toggleSelection(track.id)"
                 >
               </label>
-              <div
-                class="track-info"
-                @click="openTrack(track.id)"
-              >
+              <a class="track-info min-w-0 text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-action" :href="`/track/${track.id}`">
                 <h4 class="track-name">
                   {{ track.name || "Unnamed Track" }}
                 </h4>
@@ -473,13 +475,13 @@
                     formatDate(track.created_at)
                   }}</span>
                 </div>
-              </div>
+              </a>
               <button
                 class="visibility-toggle"
                 :class="{ public: track.is_public }"
                 :disabled="togglingVisibility === track.id"
                 v-tooltip="track.is_public ? 'Make private' : 'Make public'"
-                :aria-label="track.is_public ? 'Make private' : 'Make public'"
+                :aria-label="`${track.is_public ? 'Make private' : 'Make public'}: ${track.name || 'Unnamed Track'}`"
                 @click.stop="handleToggleVisibility(track)"
               >
                 <svg
@@ -585,6 +587,7 @@ const { confirm } = useConfirm();
 const settingsMenu = useSettingsMenu();
 const trackList = useTrackList({ limit: 20 });
 const search = useTrackSearch(trackList.tracks);
+const remainingTracks = computed(() => Math.max(0, (trackList.total?.value ?? trackList.tracks.value.length) - trackList.tracks.value.length));
 const nicknameEdit = useNicknameEdit(computed({ get: () => user.value?.nickname || "", set: value => { if (user.value) useAuthStore().user = { ...user.value, nickname: value }; } }));
 const handleEditNickname = () => {
   settingsMenu.close();
@@ -701,10 +704,6 @@ function goBack() {
 
 function goToUpload() {
   router.push("/");
-}
-
-function openTrack(trackId) {
-  router.push(`/track/${trackId}`);
 }
 
 onMounted(async () => {

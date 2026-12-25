@@ -38,6 +38,11 @@
         v-if="!props.selectedTrackDetail"
         class="map-filter-control"
         :categories="allCategories"
+        :open="props.filtersOpen"
+        :create-enabled="props.createEnabled"
+        @update:open="emit('update:filtersOpen', $event)"
+        @open-upload="emit('open-upload')"
+        @create-route="emit('create-route')"
         :min-length="minTrackLength"
         :max-length="maxTrackLength"
         :min-elevation-gain="minElevationGain"
@@ -63,8 +68,9 @@
     <!-- Chart hover/fixed marker -->
     <LCircleMarker
       v-if="markerLatLng && markerLatLng.latlng && !isPanningOrZooming"
+      :key="markerLatLng.isFixed ? 'pinned' : 'hover'"
       :lat-lng="markerLatLng.latlng"
-      :radius="markerLatLng.isFixed ? 8 : 7"
+      :radius="markerLatLng.isFixed ? 14 : 7"
       :fill-color="
         markerLatLng.isFixed ? getMarkerFillColor(markerLatLng) : 'white'
       "
@@ -72,19 +78,18 @@
       :fill-opacity="markerLatLng.isFixed ? 0.3 : 1"
       :weight="markerLatLng.isFixed ? 3 : 2.5"
       :pane="'markerPane'"
+      :options="{ interactive: false, keyboard: false }"
       class="chart-hover-marker"
       :class="{ 'chart-fixed-marker': markerLatLng.isFixed }"
     >
       <LTooltip
         v-if="markerLatLng.isFixed"
-        permanent
-        sticky
-        :direction="'center'"
+        :options="{ permanent: true, direction: 'auto', offset: [14,0], className: 'profile-pin' }"
       >
         <div class="marker-tooltip">
-          <div class="fixed-icon" aria-hidden="true">📍</div>
+
           <div v-if="typeof markerLatLng.distanceKm === 'number'">
-            {{ markerLatLng.distanceKm.toFixed(2) }} km
+            {{ markerLatLng.distanceLabel ?? (markerLatLng.distanceKm.toFixed(2) + " km") }}
           </div>
           <div v-if="typeof markerLatLng.elevation === 'number'">
             {{ markerLatLng.elevation.toFixed(0) }} m
@@ -98,7 +103,7 @@
           <div v-if="markerLatLng.time !== undefined">
             {{ formatTime(markerLatLng.time) }}
           </div>
-          <div class="fixed-hint">(click/ESC to unpin)</div>
+
         </div>
       </LTooltip>
 
@@ -224,6 +229,8 @@ function fitBoundsWithPadding(bounds, options = {}) {
 }
 
 const props = defineProps({
+  filtersOpen: { type: Boolean, default: undefined },
+  createEnabled: Boolean,
   polylines: Array,
   zoom: Number,
   center: Array,
@@ -261,6 +268,9 @@ const emit = defineEmits([
   "update:bounds",
   "open-search",
   "filter-changed",
+  "update:filtersOpen",
+  "open-upload",
+  "create-route",
 ]);
 
 // State management for map and animations
@@ -582,8 +592,8 @@ async function onMapReady(e) {
     mapState.value.lastKnownGood.zoom = leafletAdapter.getZoom();
     mapState.value.lastKnownGood.center = leafletAdapter.getCenter();
 
-    // Move attribution control to bottom-left to avoid collision with panel toggle
-    leafletAdapter.repositionAttribution("bottomleft");
+    // Keep attribution above the detail sheet and clear of the home toolbar.
+    leafletAdapter.repositionAttribution(props.selectedTrackDetail ? "topleft" : "bottomleft");
 
     // Also update preSelection values if no track is selected
     if (!props.selectedTrackDetail) {

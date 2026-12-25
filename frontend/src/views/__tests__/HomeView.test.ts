@@ -214,7 +214,7 @@ describe('HomeView', () => {
             await collapseButton.trigger('click');
 
             // Should now be collapsed
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(false);
+            expect(wrapper.get('.upload-form-expanded').isVisible()).toBe(false);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(true);
         });
 

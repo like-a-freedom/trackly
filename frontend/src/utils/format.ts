@@ -159,19 +159,7 @@ export function calculatePaceFromSpeed(speed: number, unit: 'min/km' | 'min/mi' 
   const validSpeed = validateSpeedData(speed);
   if (validSpeed === null || validSpeed === 0) return 'N/A';
 
-  let paceMinutes: number;
-  if (unit === 'min/mi') {
-    // Convert km/h to min/mi: 60 / (km/h * 0.621371)
-    paceMinutes = 60 / (validSpeed * 0.621371);
-  } else {
-    // Convert km/h to min/km: 60 / km/h
-    paceMinutes = 60 / validSpeed;
-  }
-
-  const minutes = Math.floor(paceMinutes);
-  const seconds = Math.round((paceMinutes - minutes) * 60);
-
-  return `${minutes}:${seconds.toString().padStart(2, '0')} ${unit}`;
+  return formatPace(60 / (unit === 'min/mi' ? validSpeed * 0.621371 : validSpeed), unit);
 }
 
 /**
@@ -220,12 +208,13 @@ export function paceToSpeed(paceString: string, unit: 'min/km' | 'min/mi' = 'min
  * @returns Formatted pace string
  */
 export function formatPace(paceMinutes: number, unit: 'min/km' | 'min/mi' = 'min/km'): string {
-  if (typeof paceMinutes !== 'number' || isNaN(paceMinutes) || paceMinutes <= 0) {
+  if (typeof paceMinutes !== 'number' || !Number.isFinite(paceMinutes) || paceMinutes <= 0) {
     return 'N/A';
   }
 
-  const minutes = Math.floor(paceMinutes);
-  const seconds = Math.round((paceMinutes - minutes) * 60);
+  const totalSeconds = Math.round(paceMinutes * 60);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
 
   return `${minutes}:${seconds.toString().padStart(2, '0')} ${unit}`;
 }

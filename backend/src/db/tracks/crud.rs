@@ -318,6 +318,8 @@ pub async fn get_track_detail_adaptive(
     mode: Option<&str>,
 ) -> Result<Option<TrackDetail>, sqlx::Error> {
     let start = Instant::now();
+    // The profile viewer needs the original vertex and sensor indices, including the finish.
+    let full_profile = mode == Some("profile");
     let track_mode = TrackMode::from_string(mode.unwrap_or("detail"));
     let zoom_level = zoom.unwrap_or(15.0); // Default to high detail for track detail view
 
@@ -362,7 +364,8 @@ pub async fn get_track_detail_adaptive(
 
     // Apply simplification for huge tracks or overview mode
     let params = get_simplification_params(track_mode, Some(zoom_level), original_points as usize);
-    if params.should_simplify(original_points as usize)
+    if !full_profile
+        && params.should_simplify(original_points as usize)
         && let Ok(segments) = extract_segments_from_geojson(&geom_geojson)
         && !segments.is_empty()
     {
@@ -404,12 +407,13 @@ pub async fn get_track_detail_adaptive(
     detail.segment_gaps = segment_gaps;
     detail.pause_gaps = pause_gaps;
 
-    // Simplify profile data for charts based on mode
-    detail.elevation_profile =
-        simplify_chart_data(detail.elevation_profile.take(), track_mode, zoom_level);
-    detail.hr_data = simplify_chart_data(detail.hr_data.take(), track_mode, zoom_level);
-    detail.temp_data = simplify_chart_data(detail.temp_data.take(), track_mode, zoom_level);
-    detail.time_data = simplify_chart_data(detail.time_data.take(), track_mode, zoom_level);
+    if !full_profile {
+        detail.elevation_profile =
+            simplify_chart_data(detail.elevation_profile.take(), track_mode, zoom_level);
+        detail.hr_data = simplify_chart_data(detail.hr_data.take(), track_mode, zoom_level);
+        detail.temp_data = simplify_chart_data(detail.temp_data.take(), track_mode, zoom_level);
+        detail.time_data = simplify_chart_data(detail.time_data.take(), track_mode, zoom_level);
+    }
 
     metrics::observe_db_query("get_track_detail_adaptive", start.elapsed().as_secs_f64());
     Ok(Some(detail))

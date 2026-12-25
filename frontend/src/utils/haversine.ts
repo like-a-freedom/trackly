@@ -18,7 +18,7 @@ export function haversineDistance(a: Coordinates, b: Coordinates): number {
         Math.cos((a.lat * Math.PI) / 180) *
         Math.cos((b.lat * Math.PI) / 180) *
         sinLng * sinLng;
-    return R * 2 * Math.atan2(Math.sqrt(aVal), Math.sqrt(1 - aVal));
+    return R * 2 * Math.atan2(Math.sqrt(aVal), Math.sqrt(Math.max(0, 1 - aVal)));
 }
 
 /**

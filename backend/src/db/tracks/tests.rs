@@ -319,6 +319,18 @@ async fn test_update_track_categories_handler_owner_check() {
     .await;
     assert!(matches!(res, Err(AppError::Forbidden)));
 
+    let clear_without_ownership = crate::handlers::update_track_categories(
+        State(pool.clone()),
+        Path(id),
+        crate::auth::OptionalAuthUser(None),
+        Json(Req {
+            session_id: other,
+            categories: vec![],
+        }),
+    )
+    .await;
+    assert!(matches!(clear_without_ownership, Err(AppError::Forbidden)));
+
     // Update with owner session
     let payload_ok = Req {
         session_id: owner,
@@ -341,7 +353,7 @@ async fn test_update_track_categories_handler_owner_check() {
 
 #[tokio::test]
 #[ignore] // Requires database setup
-async fn test_update_track_categories_empty_rejected() {
+async fn test_update_track_categories_empty_clears_and_blank_is_rejected() {
     use crate::models::UpdateTrackCategoriesRequest as Req;
     use axum::Json;
     use axum::extract::{Path, State};
@@ -421,7 +433,15 @@ async fn test_update_track_categories_empty_rejected() {
         Json(payload),
     )
     .await;
-    assert!(matches!(res, Err(AppError::BadRequest(_))));
+    let response = res.expect("an owner can clear all categories");
+    assert_eq!(response.0["categories"], serde_json::json!([]));
+    let stored_categories: Vec<String> =
+        sqlx::query_scalar("SELECT categories FROM tracks WHERE id = $1")
+            .bind(id)
+            .fetch_one(pool.as_ref())
+            .await
+            .expect("the updated track exists");
+    assert!(stored_categories.is_empty());
 
     // Attempt update with only whitespace categories
     let payload2 = Req {
@@ -1065,4 +1085,41 @@ fn test_slope_data_validation() {
     assert!(valid_params.slope_min.unwrap() >= -100.0);
     assert!(valid_params.slope_max.unwrap() <= 100.0);
     assert!(valid_params.slope_min.unwrap() <= valid_params.slope_max.unwrap());
+}
+
+#[tokio::test]
+#[ignore] // Requires isolated PostGIS.
+async fn profile_mode_keeps_the_whole_recording() -> Result<(), Box<dyn std::error::Error>> {
+    let pool = std::sync::Arc::new(sqlx::PgPool::connect(&std::env::var("DATABASE_URL")?).await?);
+    let id = uuid::Uuid::new_v4();
+    let heights = json!((0..1751).collect::<Vec<_>>());
+    sqlx::query(
+        "INSERT INTO tracks (id, name, hash, geom, length_km, elevation_profile, session_id, categories)
+         VALUES ($1, 'Recorded profile', $2,
+           (SELECT ST_Multi(ST_MakeLine(ST_SetSRID(ST_Point(37.0 + n * 0.00001,56.0),4326) ORDER BY n))
+            FROM generate_series(0,1750) n), 1.09, $3, $4, '{}')",
+    )
+    .bind(id)
+    .bind(id.to_string())
+    .bind(&heights)
+    .bind(uuid::Uuid::new_v4())
+    .execute(&*pool)
+    .await?;
+    let detail = get_track_detail_adaptive(&pool, id, Some(8.0), Some("profile")).await;
+    sqlx::query("DELETE FROM tracks WHERE id=$1")
+        .bind(id)
+        .execute(&*pool)
+        .await?;
+    let track = detail?.ok_or("missing profile")?;
+    assert_eq!(
+        track.elevation_profile.as_ref().and_then(|v| v.get(1750)),
+        Some(&json!(1750))
+    );
+    assert_eq!(
+        track.geom_geojson["coordinates"][0]
+            .as_array()
+            .map(Vec::len),
+        Some(1751)
+    );
+    Ok(())
 }

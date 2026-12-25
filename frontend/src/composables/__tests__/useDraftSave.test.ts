@@ -84,6 +84,7 @@ describe('useDraftSave', () => {
     it('rejects a draft with invalid coordinates before restoring it', () => {
         storage['trackly_draft']=JSON.stringify({version:1,track:{name:'Broken',segments:[{points:[[91,30]]}]},editingState:{}});
         const draft=createDraft(); expect(draft.loadDraft()).toBeNull();
+        expect(draft.recoveryPending.value).toBe(false);
     });
 
     describe('saveDraft / loadDraft', () => {
@@ -124,7 +125,70 @@ describe('useDraftSave', () => {
         ds.uninstall();
     });
 
+    it('reclaims a flushed local snapshot only after an explicit conflict choice', () => {
+        const ds = createDraft();
+        ds.install();
+        ds.debouncedSave({ track: { name: 'Local' }, editingState: {} });
+        vi.advanceTimersByTime(200);
+        const listener = vi.mocked(window.addEventListener).mock.calls.find(([name]) => name === 'storage')?.[1];
+        const remote = JSON.stringify({ version: 1, track: { name: 'Remote' }, editingState: {} });
+        storage.trackly_draft = remote;
+        listener(new StorageEvent('storage', { key: 'trackly_draft', newValue: remote }));
+        ds.flush();
+        expect(ds.loadDraft()?.track.name).toBe('Remote');
+        ds.resumeWrites();
+        expect(ds.loadDraft()?.track.name).toBe('Local');
+        delete storage.trackly_draft;
+        listener(new StorageEvent('storage', { key: 'trackly_draft', newValue: null }));
+        expect(ds.hasDraft.value).toBe(false);
+        ds.resumeWrites();
+        expect(ds.loadDraft()?.track.name).toBe('Local');
+        ds.uninstall();
+    });
+
+    it('keeps recovery available when browser refuses to discard it', () => {
+        storage.trackly_draft = JSON.stringify({ version: 1, track: { name: 'Keep' }, editingState: {} });
+        const ds = createDraft();
+        localStorage.removeItem.mockImplementationOnce(() => { throw new Error('Denied'); });
+        ds.deleteDraft();
+        expect(ds.hasDraft.value).toBe(true);
+        expect(ds.recoveryPending.value).toBe(true);
+        expect(ds.storageError.value).toMatch(/could not/i);
+        ds.deleteDraft();
+        expect(ds.storageError.value).toBeNull();
+        expect(ds.hasDraft.value).toBe(false);
+    });
+
+    it('retries the latest pending backup after a storage failure', () => {
+        const ds = createDraft();
+        localStorage.setItem.mockImplementationOnce(() => { throw new Error('Quota'); });
+        ds.debouncedSave({ track: { name: 'Pending' }, editingState: {} });
+        vi.advanceTimersByTime(200);
+        expect(ds.storageError.value).toBeTruthy();
+        ds.flush();
+        expect(ds.loadDraft()?.track.name).toBe('Pending');
+        expect(ds.storageError.value).toBeNull();
+    });
+
     describe('deleteDraft', () => {
+        it('preserves pending recovery through timer, pagehide and unmount flushes', () => {
+            storage.trackly_draft = JSON.stringify({ version: 1, track: { name: 'Recovered work' }, editingState: {} });
+            const original = storage.trackly_draft;
+            const ds = createDraft();
+            ds.install();
+            ds.debouncedSave({ track: { name: 'New work' }, editingState: {} });
+            vi.advanceTimersByTime(200);
+            const pagehide = vi.mocked(window.addEventListener).mock.calls.find(([name]) => name === 'pagehide')?.[1];
+            pagehide();
+            ds.uninstall();
+            expect(ds.recoveryPending.value).toBe(true);
+            expect(ds.isDirty.value).toBe(true);
+            expect(storage.trackly_draft).toBe(original);
+            ds.resumeWrites();
+            expect(ds.recoveryPending.value).toBe(false);
+            expect(ds.loadDraft()?.track.name).toBe('New work');
+        });
+
         it('does not restore a discarded draft when a pending save expires', () => {
             const ds = createDraft();
             ds.debouncedSave({ track: { name: 'discarded' }, editingState: {} });

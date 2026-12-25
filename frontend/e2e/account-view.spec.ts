@@ -422,17 +422,17 @@ test.describe('Account View - Track Count Display', () => {
         await expect(trackCount).toBeVisible();
 
         const text = await trackCount.textContent();
-        expect(text).toBe('2 loaded tracks');
+        expect(text).toBe('2 shown · 2 loaded');
     });
 
     test('track count updates when filtering', async ({ page }) => {
         const searchInput = page.locator('.search-input');
 
-        await expect(page.locator('.track-count')).toHaveText('2 loaded tracks');
+        await expect(page.locator('.track-count')).toHaveText('2 shown · 2 loaded');
         await searchInput.fill('Morning');
-        await expect(page.locator('.track-count')).toHaveText('1 loaded tracks');
+        await expect(page.locator('.track-count')).toHaveText('1 shown · 2 loaded');
         await searchInput.fill('NonExistentTrack');
-        await expect(page.locator('.track-count')).toHaveText('0 loaded tracks');
+        await expect(page.locator('.track-count')).toHaveText('0 shown · 2 loaded');
     });
 });
 

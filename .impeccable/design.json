@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-05T10:41:53.424Z",
+  "generatedAt": "2026-12-25T14:57:31.612Z",
   "title": "Design System: Trackly",
   "extensions": {
     "shadows": [
@@ -15,14 +15,14 @@
         "purpose": "Shared floating map-control hover."
       },
       {
-        "name": "editor-top-bar-local",
-        "value": "0 12px 32px rgba(15, 23, 42, 0.08)",
-        "purpose": "Current top-bar compatibility styling."
+        "name": "editor-surface",
+        "value": "0 1px 3px #162b4814, 0 4px 14px #162b4814",
+        "purpose": "Floating editor heading, tools, summary and overflow menu."
       },
       {
-        "name": "editor-menu-local",
-        "value": "0 14px 28px rgba(15, 23, 42, 0.12)",
-        "purpose": "Current overflow-menu compatibility styling."
+        "name": "editor-mobile-history",
+        "value": "0 2px 8px #17365320",
+        "purpose": "Undo and Redo on the phone map."
       }
     ],
     "motion": [
@@ -39,16 +39,16 @@
     ],
     "breakpoints": [
       {
-        "name": "editor-top-bar",
-        "value": "1100px"
+        "name": "editor-sheet-max-width",
+        "value": "759px"
       },
       {
-        "name": "editor-sheet",
-        "value": "900px"
+        "name": "editor-short-max-height",
+        "value": "520px"
       },
       {
-        "name": "editor-menu",
-        "value": "768px"
+        "name": "editor-floating-summary-min-canvas-width",
+        "value": "1060px"
       }
     ],
     "focus": {
@@ -67,9 +67,11 @@
         "frontend/src/components/editor/TrackEditorPointControls.vue",
         "frontend/src/views/TrackEditorView.vue",
         "frontend/src/composables/useRouting.ts",
-        "frontend/src/auth/pkce.ts"
+        "frontend/src/auth/pkce.ts",
+        "frontend/src/components/editor/TrackEditorProfile.vue",
+        "frontend/src/components/editor/TrackEditorShortcuts.vue"
       ],
-      "evidence": "docs/audit/2026-10-04-design-evidence/implementation/editor-1280.png",
+      "evidence": "docs/audit/2026-12-25-ux/implemented-profile.png",
       "migration": "Shared ui-field/ui-primary/ui-secondary/ui-danger primitives have incremental adoption in editor, upload, account, authentication and confirmation flows. Local unlayered component styling coexists with layered primitives; complete migration or computed-style conformance is not claimed.",
       "typography": "App.vue role tokens coexist with local component sizes and an explicit native body stack.",
       "browserLimits": "Evidence uses built-frontend interception and synthetic fixtures. Physical device keyboard, VoiceOver and touch remain external checks.",
@@ -310,13 +312,13 @@
       "name": "Task Tabs",
       "kind": "nav",
       "description": "Three equal tabs select content inside the existing task pane.",
-      "html": "<nav class=\"ds-tabs\" aria-label=\"Panel sections\"><button class=\"ds-tab ds-tab-active\" aria-pressed=\"true\">Route</button><button class=\"ds-tab\" aria-pressed=\"false\">Description</button><button class=\"ds-tab\" aria-pressed=\"false\">Review</button></nav>",
+      "html": "<nav class=\"ds-tabs\" aria-label=\"Panel sections\"><button class=\"ds-tab ds-tab-active\" aria-pressed=\"true\">Points</button><button class=\"ds-tab\" aria-pressed=\"false\">Details</button><button class=\"ds-tab\" aria-pressed=\"false\">Tools</button></nav>",
       "css": ".ds-tabs{display:flex;border-bottom:1px solid var(--color-line)}.ds-tab{flex:1;min-height:44px;background:transparent;border:0;border-bottom:3px solid transparent;color:var(--color-muted);cursor:pointer;font-family:system-ui,sans-serif}.ds-tab-active{color:var(--color-action);border-bottom-color:var(--color-action);font-weight:600}.ds-tab:hover{cursor:pointer}.ds-tab:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}"
     },
     {
       "name": "Existing Metric Chip",
       "kind": "chip",
-      "description": "Desktop top-bar metric with existing local typography and colors.",
+      "description": "Legacy metric style retained for compatibility.",
       "html": "<span class=\"ds-metric\">12.40 km</span>",
       "css": ".ds-metric{display:inline-flex;align-items:center;padding:6px 10px;border-radius:999px;background:#eff6ff;color:#1e3a8a;font-family:system-ui,sans-serif;font-size:.84rem}"
     },
@@ -324,9 +326,9 @@
       "name": "Task Pane",
       "kind": "card",
       "refersTo": "task-pane",
-      "description": "Flat structural workspace container; width adapts to its host.",
+      "description": "Optional left pane with Points, Details and Tools.",
       "html": "<section class=\"ds-pane\">Route details</section>",
-      "css": ".ds-pane{width:360px;max-width:100%;padding:16px;border-left:1px solid var(--color-line);background:var(--color-surface);color:var(--color-ink);font-family:system-ui,sans-serif}"
+      "css": ".ds-pane{width:clamp(318px,26vw,374px);max-width:100%;padding:16px;border-right:1px solid var(--color-line);background:var(--color-surface);color:var(--color-ink);font-family:system-ui,sans-serif}"
     },
     {
       "name": "Shared Destructive Action",

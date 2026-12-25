@@ -88,7 +88,7 @@ components:
   task-pane:
     backgroundColor: "{colors.surface}"
     padding: "16px"
-    width: "360px"
+    width: "clamp(318px, 26vw, 374px)"
 ---
 
 # Design System: Trackly
@@ -140,15 +140,15 @@ Mobile text fields use a 16px minimum in the shared responsive foundation. Prefe
 
 Shared spacing follows the small steps documented in the frontmatter. Components use compact internal gaps and more generous pane padding. Layout remains specific to each surface.
 
-The editor uses a flexible map alongside one 360px task pane. Route, Description and Review share this pane; contextual point and POI editing stay within it. At widths at or below 900px the pane becomes a bottom sheet: collapsed at 44px, medium at `min(36%, 280px)`, and full at `calc(100% - 80px)` of the map stage. Safe-area padding is applied at the bottom. Map tools remain horizontal; their mode buttons become a select on mobile.
+[The editor](.impeccable/surfaces/track-editor.md) opens directly on the map. Back, editable title, status, history and Save stay available. Activity and drawing method sit on the map. The route summary opens a linked elevation profile below it. On a map canvas at least 1060px wide the collapsed summary floats at the lower left and tools align to the lower right.
 
-The top bar changes composition at 1100px; its overflow menu adjusts at 768px. Maintain readable actions and independent pane scrolling. These are editor contracts, not a requirement that every future screen use a map/sidebar composition.
+Points, Details and Tools share one optional left pane, 318–374px wide. Below 760px the header occupies its own row and the pane opens below the map, up to 50dvh or 460px. On short phones up to 520px tall it opens beside the map. On phones the pane and expanded profile are mutually exclusive. Preserve map attribution and keep the drawing controls reachable. The activity and method selectors use native controls at every width.
 
 Track details use a full-width bottom panel on every screen, capped at half the viewport height with independently scrolling content. The map retains the full viewport width when details are expanded or collapsed. The title and actions share a row when space permits and wrap on narrow screens; long titles must not push actions outside the panel. This differs from the editor task pane.
 
 ## Elevation & Depth
 
-New task panes are flat, white and separated with thin borders. Floating map controls use the shared control shadows; their translucent white surface keeps the control plane distinct from arbitrary tile imagery. The existing editor top bar and overflow menu retain stronger local shadows. Exact shadow and focus values are captured in the sidecar.
+New task panes are flat, white and separated with thin borders. Floating map controls use the shared control shadows; their translucent white surface keeps the control plane distinct from arbitrary tile imagery. The editor heading, tools and overflow menu share the editor surface shadow. Exact shadow and focus values are captured in the sidecar.
 
 **The Structural Depth Rule.** Use elevation to separate controls from geography or to identify an overlay; do not add decorative shadows to every section.
 
@@ -168,7 +168,7 @@ The shared field primitive uses a surface background, neutral border, control ra
 
 ### Navigation
 
-Task tabs divide available pane width equally. A blue bottom rule, blue text and heavier weight identify the selected tab. Map-tool buttons carry accessible names and selected state; the mobile mode select expresses the same tools with text. Preserve focus visibility rather than relying on color alone. Auto-routing displays the manifest coverage name when available. Requests outside its declared bounds receive an explicit coverage message with manual-mode guidance; do not imply worldwide routing. Sign-in requires the browser cryptography capability provided by HTTPS or localhost; surface the explicit sign-in error rather than a silent failure. These constraints describe current behavior, not browser or routing acceptance evidence.
+Task tabs divide available pane width equally. A blue bottom rule, blue text and heavier weight identify the selected tab. Map tools expose their accessible names and selected state. Native menus provide activity and method labels. Preserve focus visibility rather than relying on color alone. Auto-routing displays the manifest coverage name when available. Requests outside its declared bounds receive an explicit coverage message with manual-mode guidance; do not imply worldwide routing. Sign-in requires the browser cryptography capability provided by HTTPS or localhost; surface the explicit sign-in error rather than a silent failure. These constraints describe current behavior, not browser or routing acceptance evidence.
 
 ### Chips / Containers
 

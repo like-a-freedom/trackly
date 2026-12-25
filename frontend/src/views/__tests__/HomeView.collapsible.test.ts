@@ -72,8 +72,8 @@ describe('HomeView - Collapsible Upload Form', () => {
                                 <slot />
                             </div>
                         `,
-                        props: ['center', 'zoom', 'bounds', 'polylines'],
-                        emits: ['mapReady', 'update:center', 'update:zoom', 'update:bounds', 'trackClick']
+                        props: ['center', 'zoom', 'bounds', 'polylines', 'filtersOpen'],
+                        emits: ['mapReady', 'update:center', 'update:zoom', 'update:bounds', 'trackClick', 'update:filtersOpen']
                     },
                     TrackTooltip: {
                         name: 'TrackTooltip',
@@ -82,7 +82,8 @@ describe('HomeView - Collapsible Upload Form', () => {
                     },
                     UploadForm: {
                         name: 'UploadForm',
-                        template: '<div class="upload-form-mock"></div>',
+                        data: () => ({ selection: '' }),
+                        template: '<div class="upload-form-mock"><input aria-label="Preserved selection" v-model="selection"></div>',
                         emits: ['upload', 'uploaded', 'update:dragActive'],
                         props: ['dragActive']
                     },
@@ -124,7 +125,7 @@ describe('HomeView - Collapsible Upload Form', () => {
         it('shows collapsed form by default', () => {
             const collapsibleUpload = wrapper.find('.collapsible-upload');
             expect(collapsibleUpload.classes()).not.toContain('expanded');
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(false);
+            expect((wrapper.find('.upload-form-expanded').exists() && wrapper.find('.upload-form-expanded').isVisible())).toBe(false);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(true);
         });
 
@@ -158,7 +159,7 @@ describe('HomeView - Collapsible Upload Form', () => {
     describe('Toggle Functionality', () => {
         it('expands the form when compact button is clicked', async () => {
             // Initially collapsed
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(false);
+            expect((wrapper.find('.upload-form-expanded').exists() && wrapper.find('.upload-form-expanded').isVisible())).toBe(false);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(true);
 
             // Click compact button to expand
@@ -166,7 +167,7 @@ describe('HomeView - Collapsible Upload Form', () => {
             await nextTick();
 
             // Should be expanded now
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(true);
+            expect((wrapper.find('.upload-form-expanded').exists() && wrapper.find('.upload-form-expanded').isVisible())).toBe(true);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(false);
             expect(wrapper.find('.collapsible-upload').classes()).toContain('expanded');
         });
@@ -177,7 +178,7 @@ describe('HomeView - Collapsible Upload Form', () => {
             await nextTick();
 
             // Verify it's expanded
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(true);
+            expect((wrapper.find('.upload-form-expanded').exists() && wrapper.find('.upload-form-expanded').isVisible())).toBe(true);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(false);
 
             // Click collapse button to collapse
@@ -185,7 +186,7 @@ describe('HomeView - Collapsible Upload Form', () => {
             await nextTick();
 
             // Should be collapsed now
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(false);
+            expect((wrapper.find('.upload-form-expanded').exists() && wrapper.find('.upload-form-expanded').isVisible())).toBe(false);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(true);
             expect(wrapper.find('.collapsible-upload').classes()).not.toContain('expanded');
         });
@@ -487,7 +488,7 @@ describe('HomeView - Collapsible Upload Form', () => {
 
         it('properly updates DOM when state changes', async () => {
             // Start collapsed
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(false);
+            expect((wrapper.find('.upload-form-expanded').exists() && wrapper.find('.upload-form-expanded').isVisible())).toBe(false);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(true);
 
             // Change state to expanded
@@ -495,7 +496,7 @@ describe('HomeView - Collapsible Upload Form', () => {
             await nextTick();
 
             // DOM should update
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(true);
+            expect((wrapper.find('.upload-form-expanded').exists() && wrapper.find('.upload-form-expanded').isVisible())).toBe(true);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(false);
 
             // Change state back to collapsed
@@ -503,8 +504,36 @@ describe('HomeView - Collapsible Upload Form', () => {
             await nextTick();
 
             // DOM should update again
-            expect(wrapper.find('.upload-form-expanded').exists()).toBe(false);
+            expect((wrapper.find('.upload-form-expanded').exists() && wrapper.find('.upload-form-expanded').isVisible())).toBe(false);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(true);
         });
     });
+    it('coordinates filters and upload in both opening orders and preserves upload selection', async () => {
+        const map = wrapper.findComponent({ name: 'TrackMap' });
+        await map.vm.$emit('update:filtersOpen', true);
+        await nextTick();
+        await wrapper.get('.upload-button-compact').trigger('click');
+        expect(map.props('filtersOpen')).toBe(false);
+        await wrapper.get('[aria-label="Preserved selection"]').setValue('retained.gpx');
+        await map.vm.$emit('update:filtersOpen', true);
+        await nextTick();
+        expect(wrapper.get('.upload-form-expanded').isVisible()).toBe(false);
+        await wrapper.get('.upload-button-compact').trigger('click');
+        expect(map.props('filtersOpen')).toBe(false);
+        expect(wrapper.get('[aria-label="Preserved selection"]').element.value).toBe('retained.gpx');
+    });
+
+    it('closes map panels on search without clearing their values', async () => {
+        await wrapper.get('.upload-button-compact').trigger('click');
+        await wrapper.get('[aria-label="Preserved selection"]').setValue('chosen.gpx');
+        await wrapper.get('.search-button').trigger('click');
+        expect(wrapper.findComponent({ name: 'TrackSearch' }).props('isVisible')).toBe(true);
+        expect(wrapper.get('.upload-form-expanded').isVisible()).toBe(false);
+        expect(wrapper.findComponent({ name: 'TrackMap' }).props('filtersOpen')).toBe(false);
+        await wrapper.findComponent({ name: 'TrackSearch' }).vm.$emit('close');
+        await nextTick();
+        await wrapper.get('.upload-button-compact').trigger('click');
+        expect(wrapper.get('[aria-label="Preserved selection"]').element.value).toBe('chosen.gpx');
+    });
+
 });

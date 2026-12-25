@@ -100,30 +100,25 @@ function getPoiLatLng(poi: PoiItem): L.LatLngExpression | null {
   return [geom.coordinates[1], geom.coordinates[0]];
 }
 
-// Create tooltip content for POI
-function createTooltipContent(poi: PoiItem): string {
-  const name = poi.poi?.name || poi.name;
+function createTooltipContent(poi: PoiItem): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'poi-tooltip';
+  const name = document.createElement('strong');
+  name.textContent = poi.poi?.name || poi.name || 'Place';
+  box.append(name);
+  const append = (className: string, value: string) => {
+    const text = document.createElement('span');
+    text.className = className;
+    text.textContent = value;
+    box.append(document.createElement('br'),text);
+  };
   const category = poi.poi?.category || poi.category;
-  const elevation = poi.poi?.elevation || poi.elevation;
+  const elevation = poi.poi?.elevation ?? poi.elevation;
+  if (category) append('poi-category',capitalize(category));
+  if (elevation != null) append('poi-elevation',Math.round(elevation)+' m');
   const distance = poi.distance_from_start_m;
-
-  let html = `<div class="poi-tooltip"><strong>${name}</strong>`;
-  
-  if (category) {
-    html += `<br><span class="poi-category">${capitalize(category)}</span>`;
-  }
-  if (elevation) {
-    html += `<br><span class="poi-elevation">${Math.round(elevation)}m</span>`;
-  }
-  if (distance !== undefined && distance !== null) {
-    const distStr = distance < 1000 
-      ? `${Math.round(distance)}m` 
-      : `${(distance / 1000).toFixed(1)}km`;
-    html += `<br><span class="poi-distance">${distStr} from start</span>`;
-  }
-  
-  html += '</div>';
-  return html;
+  if (distance != null) append('poi-distance',(distance < 1000 ? Math.round(distance)+' m' : (distance/1000).toFixed(1)+' km')+' from start');
+  return box;
 }
 
 // Initialize cluster group
@@ -168,7 +163,7 @@ function updateMarkers() {
     const latLng = getPoiLatLng(poi);
     if (!latLng) return;
 
-    const marker = L.marker(latLng, { icon });
+    const marker = L.marker(latLng, { icon, alt: poi.poi?.name || poi.name || 'Place' });
 
     // Add tooltip
     marker.bindTooltip(createTooltipContent(poi), {
@@ -181,6 +176,11 @@ function updateMarkers() {
       emit('poi-click', poi);
     });
 
+    marker.on('keydown', (event: L.LeafletKeyboardEvent) => {
+      if (!['Enter', ' '].includes(event.originalEvent.key)) return;
+      L.DomEvent.stop(event.originalEvent);
+      emit('poi-click', poi);
+    });
     group.addLayer(marker);
   });
 
@@ -225,7 +225,6 @@ watch(
         try {
           initClusterGroup(map);
         } catch (e) {
-          // eslint-disable-next-line no-console
           console.warn('[PoiClusterGroup] init failed:', e instanceof Error ? e.message : String(e));
         }
       }

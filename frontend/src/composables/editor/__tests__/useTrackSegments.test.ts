@@ -250,7 +250,7 @@ describe('useTrackSegments', () => {
     });
 
     describe('deleteLastPoint', () => {
-        it('deletes the last point of active segment', () => {
+        it('deletes the last routed leg up to the preceding anchor in one step', () => {
             const ctx = createMockContext();
             const ops = useTrackSegments(ctx);
 
@@ -259,7 +259,9 @@ describe('useTrackSegments', () => {
             expect(result).toBe(true);
             expect(ctx.saveUndoState).toHaveBeenCalled();
             expect(ctx.autosave).toHaveBeenCalled();
-            expect(ctx.geometry.segments.value[0].points.length).toBe(2);
+            expect(ctx.geometry.segments.value[0].points.length).toBe(1);
+            expect(ctx.geometry.segments.value[0].waypoints).toEqual([0]);
+            expect(ctx.geometry.segments.value[0].surfaceTypes).toHaveLength(1);
         });
 
         it('returns false for empty segment', () => {

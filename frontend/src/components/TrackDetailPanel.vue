@@ -103,26 +103,11 @@
           <!-- Name Display Mode -->
           <div v-else class="track-name-block" :class="{ editable: isOwner }">
             <div class="title-with-edit">
-              <h2>{{ track.name || "Unnamed Track" }}</h2>
-              <TrackActionButton action="edit" label="Edit track name"
-                v-if="isOwner"
-                class="edit-name-btn"
-                hint="Edit track name"
-                @click="startEditName"
-              >
-
-              </TrackActionButton>
+              <h2 :title="track.name || 'Unnamed Track'">{{ track.name || "Unnamed Track" }}</h2>
+              <TrackActionButton v-if="isOwner" action="edit" label="Edit track name" class="edit-name-btn" hint="Edit track name" @click="startEditName" />
             </div>
             <div class="header-actions grouped">
-              <div
-                class="action-group track-actions"
-                aria-label="Track actions"
-              >
-                <DistanceMarkersButton
-                  :enabled="distanceMarkersEnabled"
-                  :persisted="preferencePersisted"
-                  @toggle="handleDistanceMarkersToggle"
-                />
+              <div class="action-group track-actions" aria-label="Track actions">
                 <button
                   class="share-track-btn"
                   :disabled="copyingLink"
@@ -145,32 +130,7 @@
                       d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.53-1.53"
                     />
                   </svg>
-                </button>
-                <button
-                  class="export-gpx-btn"
-                  :disabled="exportDisabled"
-                  v-tooltip="
-                    exportingTrack
-                      ? 'Exporting...'
-                      : exportCooldown > 0
-                      ? `Export disabled: wait ${exportCooldown}s`
-                      : 'Export track as GPX file'
-                  "
-                  aria-label="Export GPX"
-                  @click="exportTrack"
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7,10 12,15 17,10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
+                <span>Share</span>
                 </button>
                 <button
                   v-if="isOwner && featureFlags.isEditorEnabled"
@@ -196,37 +156,13 @@
                       d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"
                     />
                   </svg>
+                <span>Edit route</span>
                 </button>
-                <button
-                  v-if="isOwner"
-                  class="delete-track-btn"
-                  v-tooltip="'Delete track permanently'"
-                  aria-label="Delete track"
-                  @click="confirmDelete"
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <polyline points="3 6 5 6 21 6" />
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-                    <path d="M10 11v6" />
-                    <path d="M14 11v6" />
-                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                  </svg>
-                </button>
+                <div class="relative" @keydown.esc.capture.stop.prevent="closeMoreActions">
+                  <button ref="moreActionsButton" type="button" class="more-track-actions min-h-11 shrink-0 rounded border border-line bg-surface px-2 text-sm text-ink" aria-label="More track actions" :aria-expanded="showMoreActions" aria-controls="secondary-track-actions" @click="showMoreActions = !showMoreActions">More</button>
+                </div>
               </div>
-              <div class="divider" aria-hidden="true" />
-              <div
-                class="action-group panel-actions"
-                aria-label="Panel layout controls"
-              >
+              <div class="action-group panel-actions" aria-label="Panel layout controls">
                 <button
                   class="collapse-toggle-btn"
                   v-tooltip="'Collapse panel'"
@@ -267,6 +203,61 @@
                   </svg>
                 </button>
               </div>
+            </div>
+            <div v-show="showMoreActions" ref="secondaryActions" id="secondary-track-actions" class="secondary-track-actions flex w-full flex-wrap items-center gap-3 rounded border border-line bg-surface p-2" role="group" aria-label="Additional track actions" @keydown.esc.capture.stop.prevent="closeMoreActions">
+              <DistanceMarkersButton :enabled="distanceMarkersEnabled" :persisted="preferencePersisted" @toggle="handleDistanceMarkersToggle" />
+              <button
+                  class="export-gpx-btn"
+                  :disabled="exportDisabled"
+                  v-tooltip="
+                    exportingTrack
+                      ? 'Exporting...'
+                      : exportCooldown > 0
+                      ? `Export disabled: wait ${exportCooldown}s`
+                      : 'Export track as GPX file'
+                  "
+                  aria-label="Export GPX"
+                  @click="exportTrack"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7,10 12,15 17,10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                <span>Export GPX</span>
+                </button>
+              <button
+                  v-if="isOwner"
+                  class="delete-track-btn"
+                  v-tooltip="'Delete track permanently'"
+                  aria-label="Delete track"
+                  @click="confirmDelete"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                    <path d="M10 11v6" />
+                    <path d="M14 11v6" />
+                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                  </svg>
+                <span>Delete track</span>
+                </button>
             </div>
           </div>
 
@@ -328,9 +319,9 @@
 
           <!-- Description Display Mode -->
           <div
-            v-else-if="track.description || isOwner"
+            v-else-if="track.description"
             class="track-description-block"
-            :class="{ editable: isOwner, empty: !track.description && isOwner }"
+            :class="{ editable: isOwner }"
           >
             <div class="description-content">
               <p
@@ -338,9 +329,7 @@
                 class="track-description-text"
                 v-html="processedDescription"
               />
-              <p v-else-if="isOwner" class="track-description-placeholder">
-                No description added yet
-              </p>
+
             </div>
             <TrackActionButton action="edit" :label="track.description ? 'Edit description' : 'Add description'"
               v-if="isOwner"
@@ -365,7 +354,31 @@
           @speed-unit-change="setSpeedUnit"
         />
 
+        <!-- Elevation Stats with Chart (extracted to ElevationPanel) -->
+        <ElevationPanel
+          :formatted-distance="formattedDistance"
+          :formatted-duration="formattedDuration"
+          :track="track"
+          :is-owner="isOwner"
+          :coordinate-data="coordinateData"
+          :parsed-time-data="parsedTimeData"
+          :chart-mode="chartMode"
+          :chart-update-key="chartUpdateKey"
+          :distance-unit="distanceUnit"
+          :is-polling-for-elevation="isPollingForElevation"
+          :enriching-elevation="enrichingElevation"
+          @force-enrich-elevation="forceEnrichElevation"
+          @stop-elevation-polling="stopElevationPolling"
+          @chart-mode-change="chartMode = $event"
+          @chart-point-hover="(payload) => emit('chart-point-hover', payload)"
+          @chart-point-leave="(payload) => emit('chart-point-leave', payload)"
+          @chart-point-click="(payload) => emit('chart-point-click', payload)"
+        />
 
+
+
+
+          <button v-if="isOwner && !track.description && !isEditingDescription" type="button" class="mb-2 min-h-11 border-0 bg-transparent px-0 text-sm text-action underline underline-offset-2" aria-label="Add description" @click="startEditDescription">Add description</button>
         </div>
 
         <!-- Categories (extracted to CategoriesPanel component) -->
@@ -417,25 +430,6 @@
             </span>
           </div>
         </div>
-
-        <!-- Elevation Stats with Chart (extracted to ElevationPanel) -->
-        <ElevationPanel
-          :track="track"
-          :is-owner="isOwner"
-          :coordinate-data="coordinateData"
-          :parsed-time-data="parsedTimeData"
-          :chart-mode="chartMode"
-          :chart-update-key="chartUpdateKey"
-          :distance-unit="distanceUnit"
-          :is-polling-for-elevation="isPollingForElevation"
-          :enriching-elevation="enrichingElevation"
-          @force-enrich-elevation="forceEnrichElevation"
-          @stop-elevation-polling="stopElevationPolling"
-          @chart-mode-change="chartMode = $event"
-          @chart-point-hover="(payload) => emit('chart-point-hover', payload)"
-          @chart-point-leave="(payload) => emit('chart-point-leave', payload)"
-          @chart-point-click="(payload) => emit('chart-point-click', payload)"
-        />
 
         <!-- Slope Analysis Section -->
         <div
@@ -566,6 +560,28 @@ import ElevationPanel from "./TrackDetailPanel/ElevationPanel.vue";
 import DistanceMarkersButton from "./TrackDetailPanel/DistanceMarkersButton.vue";
 import StatisticsPanel from "./TrackDetailPanel/StatisticsPanel.vue";
 import TrackInfoPanel from "./TrackDetailPanel/TrackInfoPanel.vue";
+
+const showMoreActions = ref(false);
+const moreActionsButton = ref(null);
+const secondaryActions = ref(null);
+function handleMoreActionsKeyDown(event) {
+  if (event.key !== "Escape" || !showMoreActions.value) return;
+  const target = event.target;
+  if (!(target instanceof Node) || (!secondaryActions.value?.contains(target) && !moreActionsButton.value?.contains(target))) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeMoreActions();
+}
+watch(showMoreActions, (open) => {
+  // Run before document-level hint and page shortcuts for this disclosure only.
+  if (open) window.addEventListener("keydown", handleMoreActionsKeyDown, true);
+  else window.removeEventListener("keydown", handleMoreActionsKeyDown, true);
+});
+onUnmounted(() => window.removeEventListener("keydown", handleMoreActionsKeyDown, true));
+function closeMoreActions() {
+  showMoreActions.value = false;
+  moreActionsButton.value?.focus();
+}
 
 const props = defineProps({
   track: {
@@ -2329,18 +2345,6 @@ defineExpose({
   }
 }
 
-.track-description-block.empty {
-  border: 2px dashed oklch(85.8% 0 none);
-  background: oklch(98.5% 0 none);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .track-description-block.empty:hover {
-    border-color: var(--accent-hover);
-    background: oklch(98.7% 0.0062 255.5);
-  }
-}
-
 .description-content {
   flex: 1;
   min-inline-size: 0;
@@ -2353,14 +2357,6 @@ defineExpose({
   margin: 0;
   word-break: break-word;
   white-space: pre-wrap;
-}
-
-.track-description-placeholder {
-  color: var(--color-muted);
-  font-size: 1.08em;
-  line-height: 1.6;
-  margin: 0;
-  font-style: italic;
 }
 
 .description-edit-block {
@@ -3060,6 +3056,37 @@ defineExpose({
 .header-actions.grouped {
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.track-name-block .header-actions { flex: 1 1 100%; justify-content: space-between; }
+.track-name-block .title-with-edit { flex: 1 1 100%; }
+.track-header .title-with-edit h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.track-name-block .share-track-btn,
+.track-name-block .edit-track-geometry-btn,
+.secondary-track-actions .export-gpx-btn,
+.secondary-track-actions .delete-track-btn { width: auto; min-height: 44px; height: auto; padding: 6px; gap: 6px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
+.track-name-block .header-actions .track-actions { flex-wrap: nowrap; gap: 4px; }
+.track-name-block .header-actions .panel-actions { flex-shrink: 0; gap: 0; }
+.track-name-block { gap: 6px; }
+.track-header { margin-block-end: 8px; }
+:deep(.basic-info-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:deep(.stats-section) { margin-block-end: 12px; padding-block-end: 12px; }
+:deep(.stats-section .stat-item) { padding: 8px; }
+@media (min-width: 760px) {
+  .track-name-block .title-with-edit { flex: 1 1 240px; }
+  .track-name-block .header-actions { flex: 0 0 auto; }
+}
+
+@media (max-width: 700px) {
+  .track-name-block .title-with-edit { padding-inline-end: 44px; }
+  .track-name-block .header-actions { flex-wrap: nowrap; }
+  .track-name-block .close-button { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+}
+
+@media (max-height: 500px) and (min-width: 700px) {
+  .track-detail-flyout { padding-block-start: 8px; }
+  :deep(.section-header) { margin-block-end: 8px; }
+  :deep(.stats-section .stat-item) { padding: 6px; }
 }
 
 /* Motion is opt-in: transitions that move or scale an element, smooth panel

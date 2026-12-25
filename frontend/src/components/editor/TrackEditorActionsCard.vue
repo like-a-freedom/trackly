@@ -3,7 +3,12 @@
     class="track-editor-actions-card"
     data-testid="track-editor-actions-card"
   >
+    <p v-if="totalPoints < 2" class="m-0 p-4 text-sm text-muted">
+      {{ totalPoints ? "Add one more point to use route tools." : "Draw a route to reverse it, close a loop or simplify the line." }}
+    </p>
+    <template v-else>
     <TrackEditorInspectorTrackActions
+      :can-duplicate="canDuplicate"
       @duplicate-track="$emit('duplicateTrack')"
       @reverse-track="$emit('reverseTrack')"
     />
@@ -45,6 +50,7 @@
       @reverse-fragment="$emit('reverseFragment')"
       @export-fragment="$emit('exportFragment')"
     />
+    </template>
   </section>
 </template>
 
@@ -57,6 +63,7 @@ import TrackEditorInspectorTrackActions from "./TrackEditorInspectorTrackActions
 defineProps({
   totalDistanceKm: { type: Number, default: 0 },
   estimatedTimeMinutes: { type: Number, default: 0 },
+  canDuplicate: { type: Boolean, default: true },
   totalPoints: { type: Number, default: 0 },
   segmentCount: { type: Number, default: 0 },
   poiCount: { type: Number, default: 0 },

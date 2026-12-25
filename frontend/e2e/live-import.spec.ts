@@ -1,10 +1,10 @@
+import { liveOrigin as origin } from './helpers/liveOrigin';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const origin = process.env.TRACKLY_LAN_URL ?? 'http://192.168.20.28:81/';
 for (const fixture of [
     { source: '../tracks/gpx/uncurated/alol_ultra_trail/5км.gpx', name: 'recorded.gpx', type: 'application/gpx+xml' },
     { source: '../tracks/kml/Смоленское поозерье - разведка.kml', name: 'route.kml', type: 'application/vnd.google-earth.kml+xml' },
@@ -19,6 +19,7 @@ for (const fixture of [
         await page.getByRole('button', { name: 'Upload track file', exact: true }).click();
         await page.getByLabel('Choose GPX or KML track', { exact: true }).setInputFiles({ name: fixture.name, mimeType: fixture.type, buffer });
         await page.getByLabel('Track name', { exact: true }).fill(`Source acceptance ${session}`);
+        await page.getByRole('checkbox', { name: 'Hiking', exact: true }).check();
         const uploaded = page.waitForResponse(r => r.url().endsWith('/api/tracks/upload') && r.request().method() === 'POST');
         await page.getByRole('button', { name: 'Upload track', exact: true }).click();
         const response = await uploaded;
@@ -42,13 +43,17 @@ for (const fixture of [
         await page.reload();
         await page.getByRole('button', { name: 'Upload track file', exact: true }).click();
         await page.getByLabel('Choose GPX or KML track', { exact: true }).setInputFiles({ name: fixture.name, mimeType: fixture.type, buffer });
+        await page.getByRole('checkbox', { name: 'Hiking', exact: true }).check();
+        const duplicateUpload = page.waitForResponse(r => r.url().endsWith('/api/tracks/upload') && r.request().method() === 'POST');
         await page.getByRole('button', { name: 'Upload track', exact: true }).click();
+        expect((await duplicateUpload).status()).toBe(409);
         await expect(page.getByRole('button', { name: 'View existing track' })).toBeVisible();
         await page.getByRole('button', { name: 'View existing track' }).click();
         await expect(page).toHaveURL(`${origin}track/${id}`);
         await expect(page.getByText(`Source acceptance ${session}`,{exact:true}).first()).toBeVisible();
         await page.waitForFunction(()=>document.getAnimations().every(a=>a.playState!=='running'));
         const panel=await page.locator('.track-detail-flyout').boundingBox();
+        await page.getByRole('button', { name: 'More track actions', exact: true }).click();
         for (const label of ['Delete track','Collapse panel','Close panel']) {
             const action=page.getByRole('button',{name:label,exact:true});
             const box=await action.boundingBox();
@@ -58,12 +63,12 @@ for (const fixture of [
         const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
         await testInfo.attach('detail-axe',{body:JSON.stringify(axe),contentType:'application/json'});
         expect(axe.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,html:n.html,summary:n.failureSummary}))}))).toEqual([]);
-        if (fixture.name.endsWith('.gpx')) await page.screenshot({path:`../docs/audit/2026-10-04-design-evidence/implementation/live-detail-${testInfo.project.name}.png`});
+        if (fixture.name.endsWith('.gpx')) await page.screenshot({path:testInfo.outputPath(`live-detail-${testInfo.project.name}.png`)});
         // A duplicate in another private session must not disclose its identifier.
         const visibility = await page.request.patch(`${origin}api/tracks/${id}/visibility`, { data: { session_id: session, is_public: false } });
         expect(visibility.ok()).toBe(true);
         const privateDuplicate = await page.request.post(`${origin}api/tracks/upload`, { multipart: {
-            file: { name: fixture.name, mimeType: fixture.type, buffer }, session_id: randomUUID(),
+            file: { name: fixture.name, mimeType: fixture.type, buffer }, session_id: randomUUID(), categories: 'hiking',
         } });
         expect(privateDuplicate.status()).toBe(409);
         expect((await privateDuplicate.json()).existing_track_id).toBeNull();

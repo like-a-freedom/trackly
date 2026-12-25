@@ -25,6 +25,7 @@ interface TrackListState {
   loading: Ref<boolean>;
   error: Ref<string | null>;
   hasMore: Ref<boolean>;
+  total: Ref<number>;
   offset: Ref<number>;
   loadTracks: (reset?: boolean) => Promise<void>;
   loadMore: () => Promise<void>;
@@ -39,6 +40,7 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
   const loading = ref(false);
   const error = ref<string | null>(null);
   const hasMore = ref(false);
+  const total = ref(0);
   const offset = ref(0);
 
   async function fetchTracks(currentOffset: number): Promise<TrackListResponse> {
@@ -64,6 +66,7 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
     try {
       const data = await fetchTracks(offset.value);
       tracks.value = data.tracks;
+      total.value = data.total;
       hasMore.value = offset.value + data.tracks.length < data.total;
     } catch (error) {
       console.error('Failed to load tracks:', error);
@@ -77,18 +80,20 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
 
   async function loadMore(): Promise<void> {
     if (loading.value) return;
-    offset.value += limit;
+    const previousOffset = offset.value;
+    offset.value = tracks.value.length;
     if (loading.value) return;
     loading.value = true;
     error.value = null;
     try {
       const data = await fetchTracks(offset.value);
       tracks.value = [...tracks.value, ...data.tracks];
+      total.value = data.total;
       hasMore.value = offset.value + data.tracks.length < data.total;
     } catch (error) {
       console.error('Failed to load more tracks:', error);
       loadError('Could not load more tracks. Please retry.');
-      offset.value -= limit;
+      offset.value = previousOffset;
     } finally {
       loading.value = false;
     }
@@ -118,7 +123,9 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
 
   function removeTracks(trackIds: string[]): void {
     const idSet = new Set(trackIds);
+    const previousCount = tracks.value.length;
     tracks.value = tracks.value.filter((t) => !idSet.has(t.id));
+    total.value = Math.max(0, total.value - (previousCount - tracks.value.length));
   }
 
   return {
@@ -126,6 +133,7 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
     loading,
     error,
     hasMore,
+    total,
     offset,
     loadTracks,
     loadMore,

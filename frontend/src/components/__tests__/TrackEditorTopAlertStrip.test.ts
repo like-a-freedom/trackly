@@ -53,16 +53,15 @@ describe('TrackEditorTopAlertStrip', () => {
         expect(wrapper.find('[data-testid="top-alert-tips"]').exists()).toBe(true);
     });
 
-    it('should show draft banner when showDraftBanner is true even with tips', () => {
+    it('gives recovery priority over starting tips', () => {
         const wrapper = createWrapper({ showDraftBanner: true, totalPoints: 0 });
         expect(wrapper.find('[data-testid="top-alert-draft"]').exists()).toBe(true);
-        // Tips also show because totalPoints < 2
-        expect(wrapper.find('[data-testid="top-alert-tips"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="top-alert-tips"]').exists()).toBe(false);
     });
 
-    it('should show both error and tips when both conditions met', () => {
+    it('gives errors priority over starting tips', () => {
         const wrapper = createWrapper({ error: 'Error', totalPoints: 0 });
         expect(wrapper.find('[data-testid="top-alert-error"]').exists()).toBe(true);
-        expect(wrapper.find('[data-testid="top-alert-tips"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="top-alert-tips"]').exists()).toBe(false);
     });
 });

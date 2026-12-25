@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { nextTick } from 'vue';
 import TrackSearch from '../TrackSearch.vue';
@@ -26,5 +26,69 @@ describe('TrackSearch modal isolation', () => {
             background.remove();
             container.remove();
         }
+    });
+});
+
+
+vi.mock('../../http-instance', () => ({ http: vi.fn() }));
+import { http } from '../../http-instance';
+
+const mockHttp = vi.mocked(http);
+afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
+
+async function openSearch() {
+    const wrapper = mount(TrackSearch, { global: { plugins: [createPinia()] } });
+    await wrapper.setProps({ isVisible: true });
+    return wrapper;
+}
+
+describe('TrackSearch recovery and query identity', () => {
+    it('distinguishes a failed search from empty success and retries the Cyrillic query', async () => {
+        vi.useFakeTimers();
+        mockHttp.mockResolvedValueOnce(new Response('{}', { status: 503 }));
+        mockHttp.mockResolvedValueOnce(new Response(JSON.stringify([{id:'forest',name:'Лесной маршрут'}])));
+        mockHttp.mockResolvedValueOnce(new Response('[]'));
+        const wrapper = await openSearch();
+        try {
+            await wrapper.get('input').setValue('Лес');
+            await vi.advanceTimersByTimeAsync(300);
+            await flushPromises();
+            expect(wrapper.text()).toContain('Could not search tracks');
+            expect(wrapper.text()).not.toContain('No tracks match');
+            await wrapper.get('button[aria-label="Retry search"]').trigger('click');
+            await flushPromises();
+            expect(wrapper.text()).toContain('Лесной маршрут');
+            expect(mockHttp.mock.calls[1][0]).toContain(encodeURIComponent('Лес'));
+            await wrapper.get('input').setValue('Пусто');
+            await vi.advanceTimersByTimeAsync(300);
+            await flushPromises();
+            expect(wrapper.text()).toContain('No tracks match "Пусто"');
+            expect(wrapper.text()).not.toContain('Could not search tracks');
+        } finally { wrapper.unmount(); }
+    });
+
+    it('ignores a previous response after the query changes or is cleared', async () => {
+        vi.useFakeTimers();
+        let resolveOld!: (response: Response) => void;
+        mockHttp.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }));
+        mockHttp.mockResolvedValueOnce(new Response(JSON.stringify([{id:'new',name:'Новый маршрут'}])));
+        const wrapper = await openSearch();
+        try {
+            await wrapper.get('input').setValue('Лес');
+            await vi.advanceTimersByTimeAsync(300);
+            await wrapper.get('input').setValue('Новый');
+            await vi.advanceTimersByTimeAsync(300);
+            await flushPromises();
+            resolveOld(new Response(JSON.stringify([{id:'old',name:'Устаревший лес'}])));
+            await flushPromises();
+            expect(wrapper.text()).toContain('Новый маршрут');
+            expect(wrapper.text()).not.toContain('Устаревший лес');
+            expect(wrapper.get('input').element.value).toBe('Новый');
+            await wrapper.get('[aria-label="Clear search query"]').trigger('click');
+            expect(wrapper.get('input').element.value).toBe('');
+            expect(wrapper.get('button').text()).toBe('Cancel');
+            await wrapper.get('button').trigger('click');
+            expect(wrapper.emitted('close')).toHaveLength(1);
+        } finally { wrapper.unmount(); }
     });
 });

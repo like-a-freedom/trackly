@@ -6,7 +6,7 @@ import TrackEndpoints from '../TrackEndpoints.vue';
 
 // Mock vue-leaflet components to render slots
 vi.mock('@vue-leaflet/vue-leaflet', () => ({
-    LMarker: { name: 'LMarker', template: '<div class="mock-marker"><slot /></div>', emits: ['click'] },
+    LMarker: { name: 'LMarker', props: ['options'], template: '<div class="mock-marker"><slot /></div>', emits: ['click'] },
     LIcon: { name: 'LIcon', template: '<div class="mock-icon"></div>' },
     LTooltip: { name: 'LTooltip', template: '<div class="mock-tooltip"><slot /></div>' }
 }));
@@ -24,6 +24,15 @@ describe('TrackEndpoints', () => {
         }
         vi.clearAllMocks();
     });
+
+    it.each([[false, ['Route start', 'Route finish']], [true, ['Route start and finish']]])(
+        'gives route endpoints distinct accessible names for loop=%s', (isLoop, names) => {
+            wrapper = mount(TrackEndpoints, { props: {
+                startPosition: [55, 37], endPosition: [55.1, 37.1], isLoop,
+            } });
+            expect(wrapper.findAllComponents({ name: 'LMarker' }).map(marker => marker.props('options')?.alt)).toEqual(names);
+        }
+    );
 
     it('renders start tooltip with formatted time when startTime is provided', () => {
         const props = {

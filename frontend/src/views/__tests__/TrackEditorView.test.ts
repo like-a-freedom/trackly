@@ -229,6 +229,8 @@ function createMockEditor() {
             mode: ref('auto'),
             profile: ref('hiking'),
             graphLoading: ref(false),
+            graphReady: ref(true),
+            setMode: vi.fn(),
             graphError: ref(null),
             graphProgress: ref(0),
             toggleMode: vi.fn(),
@@ -237,6 +239,7 @@ function createMockEditor() {
             snapToPoint: vi.fn(),
         },
         setMode: vi.fn(),
+        setRoutingProfile: vi.fn(),
         handleUndo: vi.fn(),
         handleRedo: vi.fn(),
         addSegment: vi.fn(),
@@ -287,6 +290,7 @@ describe('TrackEditorView keyboard shortcuts', () => {
         mapPanTo.mockClear();
         mapFitBounds.mockClear();
         showToast.mockClear();
+        mockRouter.push.mockClear();
         wrapper = mount(TrackEditorView, {
             global: {
                 stubs: {
@@ -318,7 +322,7 @@ describe('TrackEditorView keyboard shortcuts', () => {
 
         expect(topBar.exists()).toBe(true);
         expect(alertStrip.exists()).toBe(true);
-        expect(leftPanel.exists()).toBe(true);
+        expect(leftPanel.exists()).toBe(false);
         expect(leftRail.exists()).toBe(true);
         expect(mapRegion.exists()).toBe(true);
         expect(inspector.exists()).toBe(false);
@@ -332,9 +336,34 @@ describe('TrackEditorView keyboard shortcuts', () => {
         expect(overlayLayer.exists()).toBe(true);
         expect(mapStage.find('[data-testid="editor-map-region"]').exists()).toBe(true);
 
-        expect(overlayLayer.find('[data-testid="editor-left-panel"]').exists()).toBe(true);
+        expect(mapStage.find('[data-testid="editor-left-panel"]').exists()).toBe(false);
         expect(overlayLayer.find('[data-testid="editor-left-rail"]').exists()).toBe(true);
         expect(overlayLayer.find('[data-testid="editor-right-inspector"]').exists()).toBe(false);
+    });
+
+    it('routes clicks made during a graph load once, after it finishes', async () => {
+        mockEditor.routing.graphReady.value = false;
+        mockEditor.routing.graphLoading.value = true;
+        await wrapper.vm.$nextTick();
+        mockEditor.addWaypoint.mockReturnValue(true);
+        wrapper.vm.handleAddWaypoint(11, 22);
+        expect(mockEditor.addWaypoint).not.toHaveBeenCalled();
+        mockEditor.routing.graphReady.value = true;
+        mockEditor.routing.graphLoading.value = false;
+        await wrapper.vm.$nextTick();
+        expect(mockEditor.addWaypoint).toHaveBeenCalledWith(11, 22, expect.any(Object));
+        expect(mockEditor.addWaypoint).toHaveBeenCalledOnce();
+    });
+
+    it('cancels pending clicks on a different profile', async () => {
+        mockEditor.routing.graphReady.value = false;
+        mockEditor.routing.graphLoading.value = true;
+        wrapper.vm.handleAddWaypoint(11, 22);
+        mockEditor.routing.profile.value = 'running';
+        mockEditor.routing.graphReady.value = true;
+        mockEditor.routing.graphLoading.value = false;
+        await wrapper.vm.$nextTick();
+        expect(mockEditor.addWaypoint).not.toHaveBeenCalled();
     });
 
     it('zooms map with + and - hotkeys', () => {
@@ -355,6 +384,36 @@ describe('TrackEditorView keyboard shortcuts', () => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
         expect(mockEditor.setFragmentPoint).toHaveBeenCalledWith(0, 0);
+    });
+
+    it('supports physical drawing keys on non-Latin layouts and switches activity', async () => {
+        const key = (code:string, text:string) => document.dispatchEvent(new KeyboardEvent('keydown',{code,key:text}));
+        key('KeyD','в');
+        expect(mockEditor.routing.setMode).toHaveBeenCalledWith('manual');
+        key('KeyA','ф');
+        expect(mockEditor.setMode).toHaveBeenCalledWith('routing');
+        key('Digit4','4');
+        expect(mockEditor.setRoutingProfile).toHaveBeenCalledWith('cycling');
+        key('KeyL','д');
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('[data-testid="editor-left-panel"]').exists()).toBe(true);
+        key('Escape','Escape');
+        await wrapper.vm.$nextTick();
+        expect(wrapper.find('[data-testid="editor-left-panel"]').exists()).toBe(false);
+        key('KeyE','у');
+        expect(wrapper.vm.profileExpanded).toBe(true);
+    });
+
+    it('preserves text and browser shortcuts and respects modal focus', () => {
+        const input = document.createElement('textarea');
+        document.body.append(input);
+        input.dispatchEvent(new KeyboardEvent('keydown',{key:'a',code:'KeyA',bubbles:true}));
+        input.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}));
+        input.remove();
+        document.dispatchEvent(new KeyboardEvent('keydown',{key:'a',code:'KeyA',ctrlKey:true}));
+        document.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',repeat:true}));
+        expect(mockEditor.deleteLastPoint).not.toHaveBeenCalled();
+        expect(mockEditor.routing.setMode).not.toHaveBeenCalled();
     });
 
     it('preserves mode-switching shortcuts', () => {
@@ -389,25 +448,54 @@ describe('TrackEditorView keyboard shortcuts', () => {
         });
     });
 
-    it('preserves non-map action shortcuts', () => {
+    it('keeps new changes open when a previous revision finishes saving', async () => {
+        mockEditor.saveTrack.mockResolvedValue('saved-track-id');
+        mockEditor.isDirty.value = true;
+        await wrapper.vm.handleSave();
+        expect(mockRouter.push).not.toHaveBeenCalled();
+    });
+
+    it('saves with Ctrl+S or Cmd+S in fields without creating a segment', () => {
+        const input = document.createElement('input');
+        document.body.append(input);
+        const event = new KeyboardEvent('keydown',{key:'s',metaKey:true,bubbles:true,cancelable:true});
+        input.dispatchEvent(event);
+        input.remove();
+        expect(event.defaultPrevented).toBe(true);
+        expect(mockEditor.addSegment).not.toHaveBeenCalled();
+        expect(mockEditor.saveTrack).toHaveBeenCalledOnce();
+    });
+
+    it('cancels a place without creating an unnamed POI', async () => {
+        const prompt = vi.spyOn(window, 'prompt').mockReturnValue(null);
+        await wrapper.vm.handleAddPoi(11,21);
+        prompt.mockRestore();
+        expect(mockEditor.addPoi).not.toHaveBeenCalled();
+    });
+
+    it('saves with Ctrl+S and deletes with Delete', () => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }));
 
-        expect(mockEditor.addSegment).toHaveBeenCalledTimes(1);
+        expect(mockEditor.addSegment).not.toHaveBeenCalled();
+        expect(mockEditor.saveTrack).toHaveBeenCalledOnce();
         expect(mockEditor.deleteLastPoint).toHaveBeenCalledTimes(1);
     });
 
     it('forwards working pane segment actions to editor logic', async () => {
+        wrapper.vm.handlePanel('route');
+        await wrapper.vm.$nextTick();
         await wrapper.find('[data-testid="track-editor-left-panel-add-segment"]').trigger('click');
 
         expect(mockEditor.addSegment).toHaveBeenCalledTimes(1);
     });
 
-    it('routes chart clicks from the working pane back to the map-facing shell', async () => {
-        await wrapper.find('[data-testid="track-editor-left-panel-chart-click"]').trigger('click');
-
-        expect(mockEditor.setFragmentPoint).toHaveBeenCalledWith(0, 1);
+    it('inspects elevation without accidentally starting a fragment', async () => {
+        wrapper.vm.handleElevationPointClick({index:1,latlng:[11,21],isFixed:true});
+        expect(mockEditor.setFragmentPoint).not.toHaveBeenCalled();
         expect(mapPanTo).toHaveBeenCalledWith([11, 21]);
+        wrapper.vm.handleElevationPointLeave();
+        expect(wrapper.vm.chartHoverMarker).toBeNull();
     });
 
     it('handles Escape key to exit POI mode', () => {

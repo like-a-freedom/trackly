@@ -19,6 +19,10 @@
       >
         Search tracks
       </h2>
+      <div class="flex items-center justify-between gap-3 px-4 pt-3">
+        <span class="text-sm font-semibold text-white">Search tracks</span>
+        <button type="button" class="min-h-11 appearance-none rounded border-0 bg-transparent px-3 text-sm text-white focus-visible:outline-2" @click="closeSearch">Cancel</button>
+      </div>
       <div class="search-input-container">
         <div class="search-icon"
              aria-hidden="true">
@@ -89,6 +93,10 @@
         <span>Searching...</span>
       </div>
 
+      <div v-else-if="searchError" class="p-5 text-sm text-white">
+        <p>{{ searchError }}</p>
+        <button type="button" class="ui-secondary mt-3 min-h-11 px-3" aria-label="Retry search" @click="handleRetrySearch">Retry</button>
+      </div>
       <div
         v-else-if="searchResults.length > 0"
         class="search-results"
@@ -221,6 +229,16 @@ const searchInput = ref<HTMLInputElement | null>(null);
 const searchModal = ref<HTMLElement | null>(null);
 useModalIsolation(toRef(props, 'isVisible'), searchModal);
 const isLoading = ref(false);
+const searchError = ref('');
+let requestVersion = 0;
+let searchController: AbortController | null = null;
+function invalidateSearch() {
+  requestVersion++;
+  searchController?.abort();
+  searchController = null;
+  if (searchTimeout.value) clearTimeout(searchTimeout.value);
+  searchTimeout.value = null;
+}
 const searchTimeout = ref<ReturnType<typeof setTimeout> | null>(null);
 const activeIndex = ref(-1);
 
@@ -229,7 +247,6 @@ const searchStore = useSearchStore();
 const { searchQuery } = storeToRefs(searchStore);
 const searchResults = ref<Track[]>([]);
 const { saveSearchState } = searchStore;
-const hasSearchState = () => searchStore.hasSearchState;
 
 const activeResultId = computed(() => {
   const track = searchResults.value[activeIndex.value];
@@ -238,6 +255,7 @@ const activeResultId = computed(() => {
 
 const statusMessage = computed(() => {
   if (isLoading.value) return "Searching";
+  if (searchError.value) return searchError.value;
   if (!searchQuery.value.trim()) return "";
   const count = searchResults.value.length;
   if (count === 0) return `No tracks match ${searchQuery.value}`;
@@ -261,22 +279,11 @@ function trapFocus(event: KeyboardEvent): void {
 
   if (focusables.length === 0) return;
 
-  const first = focusables[0] as HTMLElement;
-  const last = focusables[focusables.length - 1] as HTMLElement;
-  const active = document.activeElement;
-
-  if (event.shiftKey) {
-    if (active === first || !modal.contains(active)) {
-      event.preventDefault();
-      last.focus();
-    }
-    return;
-  }
-
-  if (active === last) {
-    event.preventDefault();
-    first.focus();
-  }
+  event.preventDefault();
+  const index = focusables.indexOf(document.activeElement as HTMLElement);
+  const next = index < 0 ? (event.shiftKey ? focusables.length - 1 : 0)
+    : (index + (event.shiftKey ? -1 : 1) + focusables.length) % focusables.length;
+  focusables[next]?.focus();
 }
 
 // Move the visual selection without moving DOM focus, so the caret in the
@@ -304,11 +311,13 @@ watch(
       nextTick(() => {
         searchInput.value?.focus();
         // If we have saved search state, perform search to restore results
-        if (hasSearchState() && searchQuery.value.trim()) {
+        if (searchQuery.value.trim()) {
           performSearch();
         }
       });
     } else {
+      invalidateSearch();
+      isLoading.value = false;
       // Return focus to whatever opened the dialog
       nextTick(() => {
         if (previouslyFocused?.isConnected) {
@@ -329,21 +338,12 @@ const formatDistance = (km: number): string => {
 };
 
 const onInputChange = () => {
-  // Clear previous timeout
-  if (searchTimeout.value) {
-    clearTimeout(searchTimeout.value);
-  }
-
-  // Set new timeout for debounced search
-  if (searchQuery.value.trim()) {
-    searchTimeout.value = setTimeout(() => {
-      performSearch();
-    }, 300);
-  } else {
-    searchResults.value = [];
-  }
-  // A new query invalidates the previous selection
+  invalidateSearch();
+  searchError.value = '';
+  searchResults.value = [];
   activeIndex.value = -1;
+  isLoading.value = Boolean(searchQuery.value.trim());
+  if (isLoading.value) searchTimeout.value = setTimeout(performSearch, 300);
 };
 
 // Enter selects the highlighted result if there is one, otherwise it searches.
@@ -357,38 +357,37 @@ const onEnter = (): void => {
 };
 
 const performSearch = async () => {
-  if (!searchQuery.value.trim()) {
-    searchResults.value = [];
-    activeIndex.value = -1;
-    return;
-  }
-
+  invalidateSearch();
+  const query = searchQuery.value.trim();
+  const version = requestVersion;
+  if (!query) { searchResults.value = []; activeIndex.value = -1; isLoading.value = false; return; }
+  searchController = new AbortController();
   isLoading.value = true;
-
+  searchError.value = '';
   try {
-    const response = await http(
-      `/api/tracks/search?query=${encodeURIComponent(searchQuery.value)}`,
-      // Session header lets the backend attribute the search heartbeat.
-      { headers: sessionHeaders(getSessionId()) },
-    );
-    if (response.ok) {
-      const results = await response.json();
-      searchResults.value = results;
-      activeIndex.value = results.length > 0 ? 0 : -1;
-      // Save search state for potential restoration
-      saveSearchState(searchQuery.value, results);
-    } else {
-      console.error("Search failed:", response.status);
-      searchResults.value = [];
-      activeIndex.value = -1;
-    }
+    const response = await http(`/api/tracks/search?query=${encodeURIComponent(query)}`, {
+      headers: sessionHeaders(getSessionId()), signal: searchController.signal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const results: Track[] = await response.json();
+    if (version !== requestVersion) return;
+    searchResults.value = results;
+    activeIndex.value = results.length > 0 ? 0 : -1;
+    saveSearchState(query, results);
   } catch (error) {
-    console.error("Search error:", error);
+    if (version !== requestVersion) return;
+    console.error('Track search failed:', error);
     searchResults.value = [];
     activeIndex.value = -1;
+    searchError.value = 'Could not search tracks. Please retry.';
   } finally {
-    isLoading.value = false;
+    if (version === requestVersion) { isLoading.value = false; searchController = null; }
   }
+};
+
+const handleRetrySearch = async () => {
+  await performSearch();
+  if (props.isVisible) searchInput.value?.focus();
 };
 
 const selectTrack = (track: Track): void => {
@@ -396,26 +395,22 @@ const selectTrack = (track: Track): void => {
 };
 
 const clearSearch = () => {
+  invalidateSearch();
+  searchError.value = '';
+  isLoading.value = false;
+  searchStore.clearSearchState();
   searchQuery.value = "";
   searchResults.value = [];
   activeIndex.value = -1;
-  if (searchTimeout.value) {
-    clearTimeout(searchTimeout.value);
-  }
-  // Keep focus in the field so clearing doesn't strand a keyboard user
+  // Keep focus in the field so clearing doesn't strand a keyboard user.
   searchInput.value?.focus();
-  // Don't clear saved search state here - only clear current search
 };
 
 const closeSearch = () => {
   emit("close");
 };
 
-onBeforeUnmount(() => {
-  if (searchTimeout.value) {
-    clearTimeout(searchTimeout.value);
-  }
-});
+onBeforeUnmount(invalidateSearch);
 </script>
 
 <style scoped>
@@ -438,11 +433,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 18vh;
+  padding-top: min(18vh, 64px);
+  padding-bottom: 24px;
 }
 
 .search-modal {
-  background: oklch(27% 0.0055 286 / 0.72);
+  background: oklch(27% 0.0055 286 / 0.94);
   backdrop-filter: blur(40px) saturate(180%);
   border-radius: 12px;
   box-shadow:
@@ -450,8 +446,10 @@ onBeforeUnmount(() => {
     0 24px 60px oklch(0% 0 none / 0.5);
   width: 90%;
   max-width: 640px;
-  max-height: 70vh;
-  overflow: clip;
+  max-height: calc(100dvh - min(18vh, 64px) - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   /* Prevent touch actions from propagating to map */
   touch-action: none;
 }
@@ -556,6 +554,7 @@ onBeforeUnmount(() => {
 
 .search-results {
   max-height: 400px;
+  min-height: 0;
   overflow-y: auto;
   /* Allow vertical scrolling only within search results */
   touch-action: pan-y;
@@ -635,7 +634,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 12px;
   font-size: var(--text-xs);
-  color: oklch(100% 0 none / 0.45);
+  color: oklch(100% 0 none / 0.8);
 }
 
 .track-length {
@@ -681,7 +680,7 @@ onBeforeUnmount(() => {
   font-size: var(--text-xs) !important;
   font-weight: var(--weight-normal) !important;
   line-height: var(--leading-normal) !important;
-  color: oklch(100% 0 none / 0.45) !important;
+  color: oklch(100% 0 none / 0.8) !important;
   max-width: 40ch;
   text-wrap: pretty;
 }

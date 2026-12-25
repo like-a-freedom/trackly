@@ -107,15 +107,18 @@ pub async fn update_track_name(
 /// Update track categories.
 ///
 /// PATCH /api/tracks/{id}/categories
+///
+/// An empty array removes all categories. Blank entries are rejected.
+/// Ownership and shared category limits apply to both clearing and replacement.
 pub async fn update_track_categories(
     State(pool): State<Arc<PgPool>>,
     Path(track_id): Path<uuid::Uuid>,
     auth_user: OptionalAuthUser,
     Json(request): Json<crate::models::UpdateTrackCategoriesRequest>,
 ) -> Result<Json<serde_json::Value>> {
-    // Reject empty / blank category selections, mirroring the upload path, so the
-    // stored track never ends up with no (or whitespace-only) categories.
-    if request.categories.is_empty() || request.categories.iter().any(|c| c.trim().is_empty()) {
+    // Categories are optional for editor tracks. An empty array clears them;
+    // provided entries must still contain a non-whitespace value.
+    if request.categories.iter().any(|c| c.trim().is_empty()) {
         return Err(AppError::BadRequest("no categories selected".into()));
     }
 

@@ -1,0 +1,587 @@
+{
+  "date": "2026-12-25",
+  "browser": "Playwright Chromium, headless, deviceScaleFactor 1",
+  "method": "Three repetitions per size. One continuous segment and two endpoint anchors. Synthetic tiles and API. Pointer drag at the centre of the first marker, offset +24 and -20 CSS px in 20 steps. Changed points compare remaining same-index positions. Always check afterDragCount before interpreting changedPoints. Timing signals describe this machine, including a brief concurrent test during the master run.",
+  "geometry": {
+    "masterAndRevised": "t=i/(count-1), [56.04028 + .002*sin(2*pi*t), 37.82785 + .008*t], zoom 14",
+    "priorAndAfterDragFix": "t=i/(count-1), [56 + .02*sin(2*pi*t), 37 + .08*t], zoom 12"
+  },
+  "runs": {
+    "master": {
+      "method": "Historical master bc5e997; synthetic coordinates near old default map center, zoom14. Canvas clearRect resets draw counter; arc radii 4/7 count intermediate/waypoint circles and radius10 counts start/finish overlays in latest redraw. Two radius-10 endpoints supply native mouse drag coordinates via canvas transform. Restore timer starts at capture click and ends one rAF after named geometry and circle markers render. Frame deltas sampled during native pointer move/drag. Autosaved draft snapshots after 750ms debounce validate full pre-drag coordinates and post-drag count; unsaved editor export is intentionally blocked.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "measurements": [
+        {
+          "count": 100,
+          "repetition": 1,
+          "restoreMs": 23.1,
+          "interactiveMarkers": 102,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.7,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 100,
+          "repetition": 2,
+          "restoreMs": 23.3,
+          "interactiveMarkers": 102,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.7,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 100,
+          "repetition": 3,
+          "restoreMs": 24,
+          "interactiveMarkers": 102,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.7,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 1,
+          "restoreMs": 24.4,
+          "interactiveMarkers": 203,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 2,
+          "restoreMs": 22.4,
+          "interactiveMarkers": 203,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 3,
+          "restoreMs": 22.7,
+          "interactiveMarkers": 203,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.7,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 1,
+          "restoreMs": 35.9,
+          "interactiveMarkers": 203,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 2,
+          "restoreMs": 35.9,
+          "interactiveMarkers": 203,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.7,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 3,
+          "restoreMs": 35.7,
+          "interactiveMarkers": 203,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 0,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.7
+          }
+        }
+      ]
+    },
+    "revised": {
+      "method": "Canvas clearRect resets draw counter; arc radii 7/8 count Leaflet interactive waypoint circles in latest redraw. Two radius-8 endpoints supply native mouse drag coordinates via canvas transform. Restore timer starts at capture click and ends one rAF after named geometry and circle markers render. Frame deltas sampled during native pointer move/drag. Autosaved draft snapshots after 750ms debounce validate full pre-drag coordinates and post-drag count; unsaved editor export is intentionally blocked.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "measurements": [
+        {
+          "count": 100,
+          "repetition": 1,
+          "restoreMs": 26.6,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 100,
+          "repetition": 2,
+          "restoreMs": 29,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 100,
+          "repetition": 3,
+          "restoreMs": 28.1,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 1,
+          "restoreMs": 29,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.7,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 2,
+          "restoreMs": 25.6,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 3,
+          "restoreMs": 26.4,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 1,
+          "restoreMs": 22,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 2,
+          "restoreMs": 22.7,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.7,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 3,
+          "restoreMs": 23.1,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 33.3
+          }
+        }
+      ]
+    },
+    "priorToDragFix": {
+      "method": "Canvas clearRect resets draw counter; arc radii 7/8 count Leaflet interactive waypoint circles in latest redraw. Two radius-8 endpoints supply native mouse drag coordinates via canvas transform. Restore timer starts at capture click and ends one rAF after named geometry and circle markers render. Frame deltas sampled during native pointer move/drag. Autosaved draft snapshots after 750ms debounce validate full pre-drag coordinates and post-drag count; unsaved editor export is intentionally blocked.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "measurements": [
+        {
+          "count": 100,
+          "repetition": 1,
+          "restoreMs": 29.5,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.7,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 100,
+          "repetition": 2,
+          "restoreMs": 28.8,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.7,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 100,
+          "repetition": 3,
+          "restoreMs": 31.3,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 1,
+          "restoreMs": 27.7,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 2,
+          "restoreMs": 28.4,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.8,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 3,
+          "restoreMs": 30,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 1,
+          "restoreMs": 36.9,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 2,
+          "restoreMs": 30.9,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 3,
+          "restoreMs": 32.6,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 2,
+          "changedPoints": 2,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.7
+          }
+        }
+      ]
+    },
+    "afterDragFix": {
+      "method": "Canvas clearRect resets draw counter; arc radii 7/8 count Leaflet interactive waypoint circles in latest redraw. Two radius-8 endpoints supply native mouse drag coordinates via canvas transform. Restore timer starts at capture click and ends one rAF after named geometry and circle markers render. Frame deltas sampled during native pointer move/drag. Autosaved draft snapshots after 750ms debounce validate full pre-drag coordinates and post-drag count; unsaved editor export is intentionally blocked.",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "measurements": [
+        {
+          "count": 100,
+          "repetition": 1,
+          "restoreMs": 29.2,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 100,
+          "repetition": 2,
+          "restoreMs": 30.5,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.7,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 100,
+          "repetition": 3,
+          "restoreMs": 29.8,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 100,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 1,
+          "restoreMs": 27.2,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 2,
+          "restoreMs": 25.9,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.7,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 1000,
+          "repetition": 3,
+          "restoreMs": 32.1,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 1000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.7,
+            "drag": 16.7
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 1,
+          "restoreMs": 24.9,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 16.8
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 2,
+          "restoreMs": 24.3,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.7,
+            "pan": 16.7,
+            "drag": 33.3
+          }
+        },
+        {
+          "count": 10000,
+          "repetition": 3,
+          "restoreMs": 23.3,
+          "interactiveMarkers": 2,
+          "geometryExact": true,
+          "afterDragCount": 10000,
+          "changedPoints": 1,
+          "panGeometryExact": true,
+          "maxFrameMs": {
+            "move": 16.8,
+            "pan": 16.8,
+            "drag": 33.4
+          }
+        }
+      ]
+    }
+  }
+}

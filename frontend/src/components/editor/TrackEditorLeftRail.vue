@@ -1,105 +1,167 @@
 <template>
-  <nav
-    class="track-editor-left-rail"
-    aria-label="Editor tools"
-  >
-    <select class="mode-select min-h-11 min-w-0 rounded border border-line bg-white text-sm text-ink" :value="mode" aria-label="Drawing tool" @change="$emit('setMode', ($event.target as HTMLSelectElement).value)"><option v-for="item in modeItems" :key="item.id" :value="item.id">{{ item.label }}</option></select>
-    <div class="left-rail-group left-rail-group--modes">
-      <button
-        v-for="item in modeItems"
-        :key="item.id"
-        class="left-rail-btn"
-        :class="{ active: mode === item.id }"
-        :aria-pressed="mode === item.id ? 'true' : 'false'"
-        :data-testid="`left-rail-mode-${item.id}`"
-        v-tooltip="`${item.label} (${item.key})`"
-        @click="$emit('setMode', item.id)"
+  <nav class="toolbelt editor-surface pointer-events-auto flex items-center gap-1 p-1" aria-label="Editor tools">
+    <label class="activity editor-control relative gap-2 px-3" title="Activity (1–6) · 0 follows track category">
+      <component :is="activity.icon" aria-hidden="true" :size="18" />
+      {{ activity.label }} <ChevronDown :size="14" aria-hidden="true" />
+      <select
+        aria-label="Routing activity"
+        class="absolute inset-0 size-full cursor-pointer opacity-0"
+        data-testid="top-bar-routing-profile"
+        :value="followActivity ? 'category' : routingProfile"
+        @change="emit('setRoutingProfile', ($event.target as HTMLSelectElement).value)"
       >
-        <component :is="item.icon" :size="18" aria-hidden="true" />
-        <span class="sr-only">{{ item.label }}</span>
-      </button>
-    </div>
-
-    <div class="left-rail-divider" />
-
-    <div class="left-rail-group">
-      <button
-        class="left-rail-btn"
-        :disabled="!canUndo"
-        data-testid="left-rail-undo"
-        v-tooltip="'Undo'"
-        @click="$emit('undo')"
+        <option value="category">Use track category{{ followActivity ? " · " + activity.label : "" }}</option>
+        <option v-for="item in activities" :key="item.id" :value="item.id">{{ item.label }}</option>
+      </select>
+    </label>
+    <div class="divider mx-1 h-6 w-px bg-line" />
+    <label
+      class="editor-control relative gap-2 px-3"
+      :class="!poiMode && 'current'"
+      title="Auto (A) · Straight (D) · Shift + click for one straight leg"
+    >
+      <component :is="tool.icon" :size="18" aria-hidden="true" />
+      {{ tool.label }} <ChevronDown :size="14" aria-hidden="true" />
+      <select
+        aria-label="Drawing tool"
+        class="absolute inset-0 size-full cursor-pointer opacity-0"
+        :value="poiMode ? 'place' : tool.id"
+        @change="emit('setTool', ($event.target as HTMLSelectElement).value)"
       >
-        <Undo2 :size="18" aria-hidden="true" />
-        <span class="sr-only">Undo</span>
-      </button>
-      <button
-        class="left-rail-btn"
-        :disabled="!canRedo"
-        data-testid="left-rail-redo"
-        v-tooltip="'Redo'"
-        @click="$emit('redo')"
-      >
-        <Redo2 :size="18" aria-hidden="true" />
-        <span class="sr-only">Redo</span>
-      </button>
-    </div>
-
-    <div class="left-rail-divider" />
-
-    <div class="left-rail-group left-rail-group--footer">
-      <button
-        class="left-rail-btn"
-        :class="{ active: poiMode }"
-        :aria-pressed="poiMode ? 'true' : 'false'"
-        data-testid="left-rail-poi-toggle"
-        v-tooltip="'POI mode'"
-        @click="$emit('togglePoiMode')"
-      >
-        <MapPin :size="18" aria-hidden="true" />
-        <span class="sr-only">Toggle POI mode</span>
-      </button>
-    </div>
+        <option v-if="poiMode" disabled value="place">Adding places</option>
+        <option v-for="item in tools" :key="item.id" :value="item.id">{{ item.hint }}</option>
+      </select>
+    </label>
+    <button
+      class="editor-control gap-2 px-3"
+      aria-label="Add place"
+      title="Add place (P)"
+      aria-keyshortcuts="P"
+      data-testid="left-rail-poi-toggle"
+      :aria-pressed="poiMode"
+      @click="emit('togglePoiMode')"
+    >
+      <MapPin :size="18" /><span>Place</span>
+    </button>
+    <button
+      class="editor-control gap-2 px-3"
+      aria-label="Route points"
+      title="Route points (L)"
+      aria-keyshortcuts="L"
+      data-testid="route-points"
+      :aria-expanded="panel === 'route'"
+      @click="emit('openPanel', 'route')"
+    >
+      <ListOrdered :size="19" /><span>Points</span>
+    </button>
+    <button
+      class="editor-control gap-2 px-3"
+      aria-label="Details"
+      title="Details (I)"
+      aria-keyshortcuts="I"
+      :aria-expanded="panel === 'description'"
+      @click="emit('openPanel', 'description')"
+    >
+      <SlidersHorizontal :size="18" /><span>Details</span>
+    </button>
   </nav>
 </template>
-
 <script setup lang="ts">
-import { Eye, Pencil, Scissors, Route, PenTool, Undo2, Redo2, MapPin } from 'lucide-vue-next';
-const props = defineProps({
-  mode: { type: String, default: "edit" },
-  canUndo: { type: Boolean, default: false },
-  canRedo: { type: Boolean, default: false },
-  poiMode: { type: Boolean, default: false },
-});
-
-defineEmits(["setMode", "undo", "redo", "togglePoiMode"]);
-
-const modeItems = [
-  { id: "view", label: "View", key: "F1", icon: Eye },
-  { id: "edit", label: "Draw", key: "F2", icon: Pencil },
-  { id: "fragment", label: "Fragments", key: "F3", icon: Scissors },
-  { id: "routing", label: "Routing", key: "F4", icon: Route },
-  { id: "trace", label: "Trace", key: "T", icon: PenTool },
+import { computed } from "vue";
+import {
+  Bike,
+  Car,
+  ChevronDown,
+  Eye,
+  Footprints,
+  ListOrdered,
+  MapPin,
+  Mountain,
+  MoveUpRight,
+  PenTool,
+  Route,
+  Scissors,
+  SlidersHorizontal,
+} from "lucide-vue-next";
+const props = defineProps<{
+  mode: string;
+  routingMode: string;
+  routingProfile: string;
+  followActivity?: boolean;
+  poiMode?: boolean;
+  panel?: string;
+}>();
+const emit = defineEmits<{
+  setTool: [id: string];
+  setRoutingProfile: [id: string];
+  togglePoiMode: [];
+  openPanel: [id: string];
+}>();
+const activities = [
+  { id: "hiking", label: "Hiking", icon: Footprints },
+  { id: "walking", label: "Walking", icon: Footprints },
+  { id: "running", label: "Running", icon: Footprints },
+  { id: "cycling", label: "Cycling", icon: Bike },
+  { id: "mtb", label: "MTB", icon: Mountain },
+  { id: "driving", label: "Driving", icon: Car },
 ];
+const tools = [
+  { id: "routing", label: "Auto", hint: "Auto · follow roads and trails", icon: Route },
+  { id: "straight", label: "Straight", hint: "Straight lines", icon: MoveUpRight },
+  { id: "view", label: "View", hint: "View without drawing", icon: Eye },
+  { id: "trace", label: "Trace", hint: "Trace freehand", icon: PenTool },
+  { id: "fragment", label: "Section", hint: "Select a section", icon: Scissors },
+];
+const activity = computed(() => activities.find((item) => item.id === props.routingProfile) ?? activities[0]);
+const tool = computed(() => {
+  const id = ["edit", "routing"].includes(props.mode)
+    ? props.routingMode === "auto"
+      ? "routing"
+      : "straight"
+    : props.mode;
+  return tools.find((item) => item.id === id) ?? tools[0];
+});
 </script>
-
 <style scoped>
-.track-editor-left-rail { display:flex; flex-direction:row; gap:8px; padding:6px; border:1px solid var(--color-line); background:var(--color-surface); border-radius:8px; overflow-x:auto; }
-.left-rail-group { display:flex; gap:4px; flex-shrink:0; }
-.left-rail-divider { width:1px; background:var(--color-line); }
-.left-rail-btn { display:flex; align-items:center; justify-content:center; width:44px; height:44px; border:0; background:transparent; color:var(--color-ink); border-radius:4px; cursor:pointer; flex-shrink:0; }
-.left-rail-btn.active { background:var(--color-action); color:var(--color-surface); }
-.left-rail-btn:disabled { color:oklch(61.1% 0.0371 255.3); cursor:not-allowed; }
-.left-rail-btn:active:not(:disabled) { transform:scale(0.95); }
-@media (hover: hover) and (pointer: fine) {
- .left-rail-btn:hover:not(:disabled):not(.active) { background:oklch(97% 0.0142 254.6); }
+.toolbelt {
+  white-space: nowrap;
 }
-.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
-
-.mode-select { display:none; }
-@media(max-width:900px) {
- .mode-select { display:block; flex:1; width:76px; }
- .left-rail-group--modes,.left-rail-divider { display:none; }
- .track-editor-left-rail { gap:4px; padding:4px; }
+.toolbelt label:focus-within {
+  outline: 2px solid var(--color-action);
+}
+.toolbelt .current,
+.toolbelt button[aria-pressed="true"],
+.toolbelt button[aria-expanded="true"] {
+  color: var(--color-active);
+  background: var(--color-soft);
+}
+@container editor-canvas (max-width: 625px) {
+  .toolbelt button.editor-control {
+    flex-direction: column;
+    gap: 2px;
+    min-width: 46px;
+    padding-inline: 4px;
+    font-size: 12px;
+    line-height: 1.15;
+  }
+  .toolbelt .editor-control {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+}
+@container editor-canvas (max-width: 480px) {
+  .activity {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    background: white;
+    box-shadow: 0 2px 8px #17365320;
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    min-height: 50px;
+  }
+  .divider {
+    display: none;
+  }
 }
 </style>

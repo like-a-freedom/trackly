@@ -5,7 +5,7 @@
       @submit.prevent="handleUpload"
       @dragover.prevent="setDragActive(true)"
       @dragleave.prevent="setDragActive(false)"
-      @drop.prevent="onDrop"
+      @drop.prevent.stop="onDrop"
       @mousedown.stop
       @mouseup.stop
       @click.stop
@@ -86,6 +86,7 @@
       <transition name="fade-slide">
         <div
           v-if="uploadSuccess"
+          role="status"
           class="upload-success upload-success-harmonized"
         >
           <span class="success-text">Track uploaded successfully!</span>
@@ -235,6 +236,7 @@ function onFileChange(event) {
     trackName.value = "";
   }
 }
+defineExpose({ handleDrop: onDrop });
 function onDrop(event) {
   if (uploading.value) return;
   setDragActive(false);

@@ -1,6 +1,7 @@
 <script setup>
 import { hasMetric } from "../../domain/metricAvailability";
-import { computed } from 'vue';
+import { computed,ref } from 'vue';
+import {sensorValues,paceValues,profileAxis,cumulativeAscent} from '@/utils/profileAxis';
 import TrackActionButton from "../TrackActionButton.vue";
 import ElevationChart from '../ElevationChart.vue';
 
@@ -11,6 +12,8 @@ const props = defineProps({
     parsedTimeData: { type: Array, default: () => [] },
     chartMode: { type: String, default: 'elevation' },
     chartUpdateKey: { type: Number, default: 0 },
+    formattedDistance: { type: String, default: '' },
+    formattedDuration: { type: String, default: '' },
     distanceUnit: { type: String, default: 'km' },
     isPollingForElevation: { type: Boolean, default: false },
     enrichingElevation: { type: Boolean, default: false },
@@ -25,46 +28,53 @@ const emit = defineEmits([
     'chart-point-click',
 ]);
 
-const hasElevationData = computed(() =>
-    props.track.elevation_profile?.length > 0 ||
-    props.track.elevation_gain > 0
-);
+const expanded = ref(true);
+const segmentStarts = computed(() => {
+    let count = 0;
+    return (props.track.segments ?? []).map(segment => {
+        const start = count;
+        count += segment.length;
+        return start;
+    });
+});
+const heights = computed(() => sensorValues(props.track.elevation_profile, ['ele','elevation']));
+const hasHeights = computed(() => heights.value.length > 0);
+const hasElevationData = computed(() => hasHeights.value || props.track.elevation_gain > 0 || Math.abs(props.track.elevation_loss) > 0 || hasMetric(props.track.elevation_max));
+const seriesTotals = computed(() => {
+    if (!hasHeights.value) return null;
+    const axis = profileAxis({coordinates: props.coordinateData,starts:segmentStarts.value,count:heights.value.length,
+        lengthKm:props.track.length_km,samples:props.track.elevation_profile});
+    return {
+        gain: cumulativeAscent(axis, heights.value).at(-1),
+        loss: cumulativeAscent(axis, heights.value.map(value => value == null ? null : -value)).at(-1)
+    };
+});
+const gainMeters = computed(() => seriesTotals.value?.gain ?? props.track.elevation_gain);
+const lossMeters = computed(() => seriesTotals.value?.loss ?? props.track.elevation_loss);
 
-const hasHeartRateData = computed(() =>
-    props.track.hr_data?.length > 0
-);
-
-const hasTemperatureData = computed(() =>
-    props.track.temp_data?.length > 0
-);
-
-const hasPaceData = computed(() =>
-    props.track.pace_data?.length > 0
-);
+const hasHeartRateData = computed(() => sensorValues(props.track.hr_data,['hr','pulse'],true).length > 0);
+const hasTemperatureData = computed(() => sensorValues(props.track.temp_data,['temp','temperature']).length > 0);
+const hasPaceData = computed(() => paceValues(props.track.pace_data,props.track.speed_data).length > 0);
 
 const hasSlopeData = computed(() =>
     props.track.slope_segments?.length > 0
 );
 
 const hasAnyChartData = computed(() =>
-    hasElevationData.value ||
-    hasHeartRateData.value ||
-    hasTemperatureData.value ||
-    hasPaceData.value ||
-    hasSlopeData.value
+    hasHeights.value || hasHeartRateData.value || hasTemperatureData.value || hasPaceData.value
 );
 
-const hasElevationOrHeartRateData = computed(() =>
-    hasElevationData.value ||
-    hasHeartRateData.value ||
-    hasTemperatureData.value ||
-    hasPaceData.value ||
-    hasSlopeData.value
-);
+const showModeControls = computed(() => hasHeartRateData.value || hasTemperatureData.value || hasPaceData.value || (hasSlopeData.value && hasHeights.value));
+const hasElevationOrHeartRateData = computed(() => hasAnyChartData.value || hasElevationData.value);
+const activeMode = computed(() => {
+    if (hasHeights.value || !props.chartMode.startsWith('elevation')) return props.chartMode;
+    if (hasHeartRateData.value) return 'pulse';
+    return hasTemperatureData.value ? 'temperature' : 'pace';
+});
 
 const netElevation = computed(() => {
-    const gain = props.track.elevation_gain || 0;
-    const loss = Math.abs(props.track.elevation_loss || 0);
+    const gain = gainMeters.value || 0;
+    const loss = Math.abs(lossMeters.value || 0);
     const net = gain - loss;
     return net > 0 ? `+${net.toFixed(0)}` : net.toFixed(0);
 });
@@ -82,7 +92,9 @@ function handleChartModeChange(mode) {
     <!-- Elevation Stats with Chart -->
     <div v-if="hasElevationOrHeartRateData" class="stats-section">
         <div class="section-header">
-            <h3>Elevation</h3>
+            <h3>{{ hasElevationData ? 'Elevation' : 'Recorded data' }}</h3>
+            <button v-if="hasAnyChartData" type="button" class="min-h-11 border-0 bg-transparent text-sm font-medium text-action"
+                :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? 'Hide profile' : 'Show profile' }}</button>
             <div class="header-actions">
                 <!-- Force Update Elevation Button -->
                 <TrackActionButton
@@ -107,11 +119,11 @@ function handleChartModeChange(mode) {
                     </svg>
                 </button>
 
-                <div v-if="hasAnyChartData" class="chart-toggles">
+                <div v-if="showModeControls && expanded" class="chart-toggles">
                     <button
-                        v-if="hasElevationData"
+                        v-if="hasHeights"
                         class="chart-toggle"
-                        :class="{ active: chartMode === 'elevation' }"
+                        :class="{ active: activeMode === 'elevation' }"
                         @click="handleChartModeChange('elevation')"
                     >
                         Elevation
@@ -119,7 +131,7 @@ function handleChartModeChange(mode) {
                     <button
                         v-if="hasHeartRateData"
                         class="chart-toggle"
-                        :class="{ active: chartMode === 'pulse' }"
+                        :class="{ active: activeMode === 'pulse' }"
                         @click="handleChartModeChange('pulse')"
                     >
                         Heart rate
@@ -127,7 +139,7 @@ function handleChartModeChange(mode) {
                     <button
                         v-if="hasTemperatureData"
                         class="chart-toggle"
-                        :class="{ active: chartMode === 'temperature' }"
+                        :class="{ active: activeMode === 'temperature' }"
                         @click="handleChartModeChange('temperature')"
                     >
                         Temperature
@@ -135,15 +147,15 @@ function handleChartModeChange(mode) {
                     <button
                         v-if="hasPaceData"
                         class="chart-toggle"
-                        :class="{ active: chartMode === 'pace' }"
+                        :class="{ active: activeMode === 'pace' }"
                         @click="handleChartModeChange('pace')"
                     >
                         Pace
                     </button>
                     <button
-                        v-if="hasSlopeData && hasElevationData"
+                        v-if="hasSlopeData && hasHeights"
                         class="chart-toggle"
-                        :class="{ active: chartMode === 'elevation-with-slope' }"
+                        :class="{ active: activeMode === 'elevation-with-slope' }"
                         v-tooltip="'Elevation profile with slope gradient overlay'" :aria-label="'Elevation profile with slope gradient overlay'"
                         data-testid="elevation-slope-toggle"
                         @click="handleChartModeChange('elevation-with-slope')"
@@ -151,9 +163,9 @@ function handleChartModeChange(mode) {
                         Elevation + Slope
                     </button>
                     <button
-                        v-if="(hasHeartRateData || hasTemperatureData || hasPaceData) && hasElevationData"
+                        v-if="(hasHeartRateData || hasTemperatureData || hasPaceData) && hasHeights"
                         class="chart-toggle"
-                        :class="{ active: chartMode === 'both' }"
+                        :class="{ active: activeMode === 'both' }"
                         @click="handleChartModeChange('both')"
                     >
                         Both
@@ -163,7 +175,12 @@ function handleChartModeChange(mode) {
         </div>
 
         <!-- Elevation Chart -->
-        <div v-if="hasAnyChartData" class="chart-section">
+        <div v-if="hasAnyChartData" v-show="expanded" class="chart-section">
+            <div class="mb-1 flex flex-wrap gap-x-3 text-sm font-medium tabular-nums text-ink" data-testid="profile-totals" aria-label="Track totals">
+                <span v-if="formattedDistance">{{ formattedDistance }}</span>
+                <span v-if="hasMetric(gainMeters)">+{{ Math.round(gainMeters) }} m</span>
+                <span v-if="formattedDuration && formattedDuration !== 'N/A'">{{ formattedDuration }}</span>
+            </div>
             <ElevationChart
                 :key="`chart-${track.id}-${track.elevation_enriched_at || track.updated_at || 'default'}-${chartMode}-${chartUpdateKey}`"
                 :elevation-data="track.elevation_profile"
@@ -173,12 +190,13 @@ function handleChartModeChange(mode) {
                 :speed-data="track.speed_data"
                 :pace-data="track.pace_data"
                 :coordinate-data="coordinateData"
+                :segment-starts="segmentStarts"
                 :time-data="parsedTimeData"
                 :avg-speed="track.avg_speed"
                 :moving-avg-speed="track.moving_avg_speed"
                 :track-name="chartTitle"
                 :total-distance="track.length_km"
-                :chart-mode="chartMode"
+                :chart-mode="activeMode"
                 :distance-unit="distanceUnit"
                 :elevation-stats="{
                     gain: track.elevation_gain,
@@ -197,21 +215,21 @@ function handleChartModeChange(mode) {
         <!-- Elevation Statistics -->
         <div v-if="hasElevationData" class="elevation-stats">
             <div
-                v-if="hasMetric(track.elevation_gain)"
+                v-if="hasMetric(gainMeters)"
                 class="stat-item"
             >
                 <span class="stat-label">Total ascent</span>
-                <span class="stat-value">{{ track.elevation_gain.toFixed(0) }} m</span>
+                <span class="stat-value">{{ gainMeters.toFixed(0) }} m</span>
             </div>
             <div
-                v-if="hasMetric(track.elevation_loss)"
+                v-if="hasMetric(lossMeters)"
                 class="stat-item"
             >
                 <span class="stat-label">Total descent</span>
-                <span class="stat-value">{{ Math.abs(track.elevation_loss).toFixed(0) }} m</span>
+                <span class="stat-value">{{ Math.abs(lossMeters).toFixed(0) }} m</span>
             </div>
             <div
-                v-if="hasMetric(track.elevation_gain) && hasMetric(track.elevation_loss)"
+                v-if="hasMetric(gainMeters) && hasMetric(lossMeters)"
                 class="stat-item"
             >
                 <span class="stat-label">Net elevation</span>
@@ -238,6 +256,7 @@ function handleChartModeChange(mode) {
 <style scoped>
 .section-header { flex-wrap: wrap; gap: 12px; }
 .section-header h3 { margin: 0; }
-.header-actions { display: flex; align-items: center; gap: 12px; min-inline-size: 0; max-inline-size: 100%; }
+.header-actions:empty { display: none; }
+.header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-inline-size: 0; max-inline-size: 100%; }
 .chart-toggles { flex-wrap: wrap; min-inline-size: 0; }
 </style>

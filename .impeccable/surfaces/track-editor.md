@@ -1,13 +1,17 @@
 # Track editor
-Mode: Operate. Authority: user-approved first-principles plan in docs/audit/2026-10-04-design-mitigation-plan.md.
+
+Mode: Operate. The user chose A + B + C from the [December review](../../docs/audit/2026-12-25-frontend-ux.md#concepts) and asked for automatic routing and keyboard control. The editor extends the existing Trackly design system.
 
 ## Direction contract
-THESIS: The route is the working object. One map and one task pane replace duplicated competing editor panels.
-OWN-WORLD: White working surfaces, cool neutral canvas, dark ink, blue actions, restrained borders and system typography. Icons identify actions; geography supplies the visual content.
-STORY: Draw or import, describe, review, save and share. Optional advanced operations stay available in context. Recorded measurements remain attached to their original geometry.
-FIRST VIEWPORT: Desktop reserves a 360px right task pane beside the map; mobile keeps map tools above a pane with collapsed, medium and full states. Save and Back remain in the top bar.
-FORM: Code-led map workspace, user-pinned direction; concept seed a83044af, assigned position 4. No approved image comp or authored raster illustration.
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+THESIS: The map is the editor. A first click starts a route and all details remain editable throughout.
+OWN-WORLD: White controls with fine borders, dark type, blue actions and a white casing around the track keep geographic detail legible. Use real Leaflet tiles and system type.
+STORY: Draw, switch routing by activity, place stops, edit points or metadata, explore the elevation profile and save in any order allowed by the geometry. A manual leg can interrupt automatic routing without changing the next leg. Rebuilding the active segment requires confirmation and supports Undo.
+FIRST VIEWPORT: Keep Back, title, save state, Undo, Redo and Save reachable. Expose activity and drawing tool directly on the map. Show Points, Details and Tools in one optional left pane and elevation below the map. On a phone, use one open panel at a time.
+FORM: User-selected combination of [A, B and C](../../docs/audit/2026-12-25-ux/editor.html), implemented in Vue and Leaflet. The user identified nakarte.me as the reference for drawing quickly. No raster design comp or generated illustration.
+QUALITY BAR: One click starts the route. Switching activity leaves previous geometry intact. The elevation cursor identifies the matching position on the map. At 320 px a person can still reach Save, change activity and add the next point. All three metrics stay on one row for the five-anchor desktop example.
+FINISH: Compare the [working map](../../docs/audit/2026-12-25-ux/implemented-map.png), [combined panels](../../docs/audit/2026-12-25-ux/implemented-profile.png) and [phone](../../docs/audit/2026-12-25-ux/implemented-mobile.png) against the interaction checks in the audit.
 
 ## Evidence limits
-Browser evidence uses the built frontend through Playwright interception because port81 is unavailable; API fixtures are synthetic where named. WASM builds successfully; road graph data is absent, so real auto routing cannot be certified. Device keyboard, VoiceOver and physical touch remain external checks.
+
+The built Vue client, local Rust API, isolated PostGIS and real regional WASM road packs were exercised in Chromium and mobile WebKit emulation. Layout checks also use fixtures. The route in the screenshots is a test route on © OpenStreetMap contributors tiles. The included road packs cover Dmitrov–Pravdinsky only. Physical devices, VoiceOver and user timings remain unverified.

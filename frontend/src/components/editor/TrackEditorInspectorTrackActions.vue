@@ -11,6 +11,7 @@
     <div class="track-actions">
       <button
         class="btn-secondary btn-sm ui-secondary"
+        v-if="canDuplicate"
         data-testid="duplicate-track-btn"
         @click="$emit('duplicateTrack')"
       >
@@ -27,7 +28,8 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
+withDefaults(defineProps<{ canDuplicate?: boolean }>(), { canDuplicate: true });
 defineEmits(["duplicateTrack", "reverseTrack"]);
 </script>
 

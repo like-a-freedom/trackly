@@ -3,7 +3,7 @@
  * Composes specialized sub-modules and exposes a unified API.
  * Each sub-module owns a single concern; this facade wires cross-module dependencies.
  */
-import { ref, computed, watch, getCurrentScope, onScopeDispose, type Ref } from 'vue';
+import { ref, computed, toRaw, watch, getCurrentScope, onScopeDispose, type Ref } from 'vue';
 import { generateSessionId } from '../utils/session';
 import { validateCategories } from '@/domain/trackCategories';
 import { haversineDistance } from '../utils/haversine';
@@ -49,7 +49,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         viewport.value = value;
         autosave(false);
     }
-    const recordedSeries = ref<{speed: (number | null)[]; pace: (number | null)[]; heartRate: (number | null)[]; temperature: (number | null)[]; time: (number | null)[]; coordinates: number[][]; distance: number} | null>(null);
+    const recordedSeries = ref<{speed: (number | null)[]; pace: (number | null)[]; heartRate: (number | null)[]; temperature: (number | null)[]; time: (number | null)[]; coordinates: LatLngTuple[]; distance: number} | null>(null);
 
     // ── Sub-modules ──────────────────────────────────────────
     const geometry = useTrackGeometry();
@@ -68,6 +68,18 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
     const trackName = ref<string>('');
     const trackDescription = ref<string>('');
     const trackCategories = ref<string[]>([]);
+    const followActivity = ref(true);
+    const categoryProfile = computed(() => trackCategories.value.find(
+        category => ['hiking', 'walking', 'running', 'cycling', 'mtb', 'driving'].includes(category),
+    ) ?? 'hiking');
+    function setRoutingProfile(profile: string) {
+        followActivity.value = profile === 'category';
+        routing.setProfile(followActivity.value ? categoryProfile.value : profile);
+    }
+    watch(categoryProfile, profile => {
+        if (followActivity.value && !restoring) routing.setProfile(profile);
+    }, { flush: 'sync' });
+
     const editorMode = ref<EditorMode>('edit');
     const snapToRoadMode = ref<SnapMode>('auto');
 
@@ -172,11 +184,12 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         optimizer.clearOptimizationPreview(optimizerStore, { keepRatio: true, silent: true });
     }
 
+    // History and the draft store each copy their input synchronously.
     function getGeometrySnapshot(): { segments: Segment[]; activeSegmentIndex: number; pois: typeof pois.pois.value } {
         return {
-            segments: JSON.parse(JSON.stringify(geometry.segments.value)),
+            segments: toRaw(geometry.segments.value),
             activeSegmentIndex: geometry.activeSegmentIndex.value,
-            pois: JSON.parse(JSON.stringify(pois.pois.value)),
+            pois: toRaw(pois.pois.value),
         };
     }
 
@@ -194,20 +207,22 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
     let revision = 0;
     let restoring = false;
     function autosave(dirty = true) {
-        if (restoring) return;
+        if (restoring || (!dirty && !draftSave.isDirty.value && !draftSave.hasDraft.value)) return;
         const draftState: DraftState = {
             track: {
                 name: trackName.value,
                 description: trackDescription.value,
                 categories: trackCategories.value,
-                segments: JSON.parse(JSON.stringify(geometry.segments.value)),
-                pois: JSON.parse(JSON.stringify(pois.pois.value)),
+                // debouncedSave snapshots the complete draft before returning.
+                segments: toRaw(geometry.segments.value),
+                pois: toRaw(pois.pois.value),
             },
             editingState: {
                 mode: editorMode.value,
                 activeSegmentIndex: geometry.activeSegmentIndex.value,
                 routingMode: routing.mode.value,
                 routingProfile: routing.profile.value,
+                followActivity: followActivity.value,
                 snapToRoadMode: snapToRoadMode.value,
                 createRequestId: createRequestId.value,
                 contentDirty: dirty || draftSave.isDirty.value,
@@ -219,11 +234,11 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
     }
 
     watch([trackName, trackDescription, trackCategories, () => geometry.segments.value.map(s => [s.name, s.color])], () => autosave(), { deep: true, flush: 'sync' });
-    watch([editorMode, geometry.activeSegmentIndex, routing.mode, routing.profile, snapToRoadMode], () => autosave(false), {flush:'sync'});
+    watch([editorMode, geometry.activeSegmentIndex, routing.mode, routing.profile, followActivity, snapToRoadMode], () => autosave(false), {flush:'sync'});
 
     // ── Waypoint operations (delegated to useTrackWaypoints) ──
 
-    function addWaypoint(lat: number, lng: number, options?: { onRoutingNotAvailable?: (msg: string) => void }): boolean {
+    function addWaypoint(lat: number, lng: number, options?: { straight?: boolean; onRoutingNotAvailable?: (msg: string) => void }): boolean {
         return waypointOps.addWaypoint(lat, lng, options);
     }
 
@@ -621,6 +636,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         trackName.value = store.trackName;
         trackDescription.value = store.trackDescription;
         trackCategories.value = store.trackCategories;
+        setRoutingProfile('category');
         // Don't overwrite segments - they were already set by fromGeoJSON in the callback
         // geometry.segments.value = store.segments;
         pois.pois.value = store.pois;
@@ -629,7 +645,8 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
     }
 
     async function saveTrack(): Promise<string | null> {
-        if (!canSave.value) return null;
+        if (!canSave.value || persistence.saving.value) return null;
+        if (!trackName.value.trim()) trackName.value = suggestedTrackName.value;
         const savedRevision = revision;
         return persistence.saveTrack(
             {
@@ -643,7 +660,13 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
                 error: persistence.error.value,
             },
             toGeoJSON,
-            { ...draftSave, isCurrentRevision: () => revision === savedRevision && !draftSave.conflict.value },
+            {
+                ...draftSave,
+                deleteDraft: () => {
+                    if (!draftSave.recoveryPending.value) draftSave.deleteDraft();
+                },
+                isCurrentRevision: () => revision === savedRevision && !draftSave.conflict.value,
+            },
         );
     }
 
@@ -723,30 +746,42 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
 
     // ── Draft operations ─────────────────────────────────────
 
+    function deleteDraft(): boolean {
+        const preserveCurrentChanges = draftSave.recoveryPending.value && draftSave.isDirty.value;
+        if (!draftSave.deleteDraft()) return false;
+        if (preserveCurrentChanges) autosave();
+        return true;
+    }
+
     function restoreDraft(): boolean {
+        if (persistence.saving.value || persistence.loading.value) return false;
         const draft = draftSave.loadDraft();
         if (!draft?.track) return false;
 
         draftSave.acceptIncoming();
         restoring = true;
+        if (!trackId && draft.editingState?.createRequestId !== createRequestId.value) {
+            persistence.resetNewTrack();
+        }
         trackName.value = draft.track.name ?? '';
         trackDescription.value = draft.track.description ?? '';
         trackCategories.value = draft.track.categories ?? [];
         geometry.segments.value = draft.track.segments?.length
             ? draft.track.segments.map((s, idx) => ({ points: s.points, waypoints: s.waypoints ?? [], surfaceTypes: s.surfaceTypes ?? [], name: s.name ?? null, color: s.color ?? getDefaultSegmentColor(idx) }))
             : [{ points: [], waypoints: [], surfaceTypes: [], name: null, color: getDefaultSegmentColor(0) }];
-        if (draft.track.pois) {
-            pois.pois.value = draft.track.pois as typeof pois.pois.value;
-        }
+        pois.pois.value = (draft.track.pois ?? []) as typeof pois.pois.value;
         // Support both old draft format (activeSegment) and new format (activeSegmentIndex)
-        geometry.activeSegmentIndex.value = draft.editingState?.activeSegmentIndex ?? draft.editingState?.activeSegment ?? 0;
-        if (draft.editingState?.createRequestId) createRequestId.value = draft.editingState.createRequestId;
+        const segmentIndex = draft.editingState?.activeSegmentIndex ?? draft.editingState?.activeSegment ?? 0;
+        geometry.activeSegmentIndex.value = geometry.segments.value[segmentIndex] ? segmentIndex : 0;
+        createRequestId.value = draft.editingState?.createRequestId ?? generateSessionId();
         if (draft.editingState?.viewport) setViewport(draft.editingState.viewport);
         if (draft.editingState?.mode) setMode(draft.editingState.mode as EditorMode);
 
         // Restore routing state from draft (stored as extra properties)
         if (draft.editingState?.routingMode) routing.setMode(draft.editingState.routingMode);
-        if (draft.editingState?.routingProfile) routing.setProfile(draft.editingState.routingProfile);
+        const savedProfile = draft.editingState?.routingProfile;
+        const follow = draft.editingState?.followActivity ?? (!savedProfile || savedProfile === categoryProfile.value);
+        setRoutingProfile(follow ? 'category' : savedProfile ?? categoryProfile.value);
         if (draft.editingState?.snapToRoadMode) setSnapToRoadMode(draft.editingState.snapToRoadMode as SnapMode);
 
         undoRedo.clear();
@@ -775,8 +810,14 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
 
     // ── Computed ─────────────────────────────────────────────
 
+    const suggestedTrackName = computed(() => {
+        if (trackId || persistence.savedTrackId.value || geometry.totalPoints.value < 2) return '';
+        const distance = canonicalDistanceKm.value;
+        return 'Route · ' + (distance < 1 ? Math.round(distance * 1000) + ' m' : distance.toFixed(1) + ' km');
+    });
+
     const canSave = computed(
-        () => !validateCategories(trackCategories.value) && !draftSave.conflict.value && !persistence.loading.value && !persistence.loadFailed.value && trackName.value.trim().length > 0 && geometry.totalPoints.value >= 2 && geometry.segments.value.every(s => s.points.length === 0 || s.points.length >= 2),
+        () => !validateCategories(trackCategories.value) && !draftSave.conflict.value && !persistence.loading.value && !persistence.loadFailed.value && !!(trackName.value.trim() || suggestedTrackName.value) && geometry.totalPoints.value >= 2 && geometry.segments.value.every(s => s.points.length === 0 || s.points.length >= 2),
     );
 
     const isNewTrack = computed(() => !persistence.savedTrackId.value);
@@ -850,6 +891,8 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         rerouteFragment,
 
         // Waypoint ops
+        reorderWaypoint: waypointOps.reorderWaypoint,
+        rerouteSegment: waypointOps.rerouteSegment,
         addWaypoint,
         appendTrace,
         moveWaypoint,
@@ -894,17 +937,24 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         draftStorageError: draftSave.storageError,
         draftConflict: draftSave.conflict,
         keepLocalDraft: draftSave.resumeWrites,
+        flushDraft: draftSave.flush,
+        pendingSaveFields: persistence.pendingFields,
         saving: persistence.saving,
         loading: persistence.loading,
+        loadFailed: persistence.loadFailed,
         error: persistence.error,
         canSave,
+        suggestedTrackName,
+        followActivity,
+        setRoutingProfile,
         isNewTrack,
         isOwner,
 
         // Draft
         restoreDraft,
         hasDraft: draftSave.hasDraft,
-        deleteDraft: draftSave.deleteDraft,
+        draftRecoveryPending: draftSave.recoveryPending,
+        deleteDraft,
         isDirty: draftSave.isDirty,
 
         // Routing

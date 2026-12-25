@@ -1,0 +1,690 @@
+{
+  "revision": "bc5e997",
+  "draftAndPoi": [
+    {
+      "poiDialog": {
+        "type": "prompt",
+        "message": "POI name (optional):",
+        "action": "dismiss"
+      },
+      "poiCountBefore": 0,
+      "steps": [
+        {
+          "step": "created_named_two_point_draft",
+          "name": "Independent draft restore audit",
+          "points": 2,
+          "pois": 0,
+          "writes": [
+            {
+              "at": 1156.0999999046326,
+              "name": "Independent draft restore audit",
+              "points": 2
+            }
+          ],
+          "restoreVisible": false
+        },
+        {
+          "step": "reload_domcontentloaded",
+          "name": "Independent draft restore audit",
+          "points": 2,
+          "pois": 0,
+          "writes": [],
+          "restoreVisible": false
+        },
+        {
+          "step": "reload_after_1s_without_restore",
+          "name": "",
+          "points": 0,
+          "pois": 0,
+          "writes": [
+            {
+              "at": 607.5999999046326,
+              "name": "",
+              "points": 0
+            }
+          ],
+          "restoreVisible": true
+        },
+        {
+          "step": "reload_after_3s_without_restore",
+          "name": "",
+          "points": 0,
+          "pois": 0,
+          "writes": [
+            {
+              "at": 607.5999999046326,
+              "name": "",
+              "points": 0
+            }
+          ],
+          "restoreVisible": true
+        },
+        {
+          "step": "after_restore",
+          "name": "",
+          "points": 0,
+          "pois": 0,
+          "writes": [
+            {
+              "at": 607.5999999046326,
+              "name": "",
+              "points": 0
+            },
+            {
+              "at": 3655.2999999523163,
+              "name": "",
+              "points": 0
+            }
+          ],
+          "restoreVisible": false
+        },
+        {
+          "step": "after_cancel_poi_prompt",
+          "name": "",
+          "points": 0,
+          "pois": 1,
+          "writes": [
+            {
+              "at": 607.5999999046326,
+              "name": "",
+              "points": 0
+            },
+            {
+              "at": 3655.2999999523163,
+              "name": "",
+              "points": 0
+            },
+            {
+              "at": 5176.199999809265,
+              "name": "",
+              "points": 0
+            }
+          ],
+          "restoreVisible": false
+        }
+      ]
+    },
+    {
+      "poiDialog": {
+        "type": "prompt",
+        "message": "POI name (optional):",
+        "action": "dismiss"
+      },
+      "poiCountBefore": 0,
+      "steps": [
+        {
+          "step": "created_named_two_point_draft",
+          "name": "Independent draft restore audit",
+          "points": 2,
+          "pois": 0,
+          "writes": [
+            {
+              "at": 1114.7000000476837,
+              "name": "Independent draft restore audit",
+              "points": 2
+            }
+          ],
+          "restoreVisible": false
+        },
+        {
+          "step": "reload_domcontentloaded",
+          "name": "Independent draft restore audit",
+          "points": 2,
+          "pois": 0,
+          "writes": [],
+          "restoreVisible": false
+        },
+        {
+          "step": "reload_after_1s_without_restore",
+          "name": "",
+          "points": 0,
+          "pois": 0,
+          "writes": [
+            {
+              "at": 606.1999998092651,
+              "name": "",
+              "points": 0
+            }
+          ],
+          "restoreVisible": true
+        },
+        {
+          "step": "reload_after_3s_without_restore",
+          "name": "",
+          "points": 0,
+          "pois": 0,
+          "writes": [
+            {
+              "at": 606.1999998092651,
+              "name": "",
+              "points": 0
+            }
+          ],
+          "restoreVisible": true
+        },
+        {
+          "step": "after_restore",
+          "name": "",
+          "points": 0,
+          "pois": 0,
+          "writes": [
+            {
+              "at": 606.1999998092651,
+              "name": "",
+              "points": 0
+            },
+            {
+              "at": 3645.5999999046326,
+              "name": "",
+              "points": 0
+            }
+          ],
+          "restoreVisible": false
+        },
+        {
+          "step": "after_cancel_poi_prompt",
+          "name": "",
+          "points": 0,
+          "pois": 1,
+          "writes": [
+            {
+              "at": 606.1999998092651,
+              "name": "",
+              "points": 0
+            },
+            {
+              "at": 3645.5999999046326,
+              "name": "",
+              "points": 0
+            },
+            {
+              "at": 5166.299999952316,
+              "name": "",
+              "points": 0
+            }
+          ],
+          "restoreVisible": false
+        }
+      ]
+    }
+  ],
+  "saveTriesSameId": [
+    "POST /api/tracks/create 201",
+    "PUT /api/tracks/{id}/geometry 200",
+    "PATCH /api/tracks/{id}/categories 400",
+    "PATCH /api/tracks/{id}/name 200",
+    "PATCH /api/tracks/{id}/description 200",
+    "screens/partial-390-844 390",
+    "PUT /api/tracks/{id}/geometry 200",
+    "PATCH /api/tracks/{id}/categories 400",
+    "PATCH /api/tracks/{id}/name 200",
+    "PATCH /api/tracks/{id}/description 200",
+    "screens/retry-390-844 390",
+    "PUT /api/tracks/{id}/geometry 200",
+    "PATCH /api/tracks/{id}/name 200",
+    "PATCH /api/tracks/{id}/categories 200",
+    "PATCH /api/tracks/{id}/description 200",
+    "screens/success-390-844 390",
+    "visitor Маршрут вдоль реки"
+  ],
+  "boxOrder": [
+    "x",
+    "y",
+    "width",
+    "height"
+  ],
+  "scrollOrder": [
+    "scrollHeight",
+    "clientHeight",
+    "scrollWidth",
+    "clientWidth"
+  ],
+  "rects": {
+    "description-320-568": [
+      {
+        "id": "track-editor-top-bar",
+        "r": [
+          0,
+          0,
+          320,
+          183
+        ],
+        "hit": true,
+        "scroll": [
+          181,
+          181,
+          318,
+          318
+        ]
+      },
+      {
+        "id": "top-bar-save",
+        "r": [
+          232,
+          13,
+          75,
+          36
+        ],
+        "hit": true,
+        "scroll": [
+          40,
+          36,
+          75,
+          75
+        ]
+      },
+      {
+        "id": "top-alert-tips",
+        "r": [
+          0,
+          183,
+          320,
+          49
+        ],
+        "hit": true,
+        "scroll": [
+          47,
+          47,
+          318,
+          318
+        ]
+      },
+      {
+        "id": "panel-content",
+        "r": [
+          1,
+          536,
+          319,
+          32
+        ],
+        "hit": true,
+        "scroll": [
+          32,
+          32,
+          319,
+          319
+        ]
+      },
+      {
+        "id": "track-name-input",
+        "r": [
+          29,
+          607,
+          263,
+          44
+        ],
+        "hit": false,
+        "scroll": [
+          42,
+          42,
+          237,
+          237
+        ]
+      }
+    ],
+    "description-844-390": [
+      {
+        "id": "track-editor-top-bar",
+        "r": [
+          0,
+          0,
+          844,
+          118
+        ],
+        "hit": true,
+        "scroll": [
+          116,
+          116,
+          842,
+          842
+        ]
+      },
+      {
+        "id": "top-bar-save",
+        "r": [
+          756,
+          13,
+          75,
+          36
+        ],
+        "hit": true,
+        "scroll": [
+          40,
+          36,
+          75,
+          75
+        ]
+      },
+      {
+        "id": "top-alert-tips",
+        "r": [
+          0,
+          118,
+          844,
+          32
+        ],
+        "hit": true,
+        "scroll": [
+          30,
+          30,
+          842,
+          842
+        ]
+      },
+      {
+        "id": "panel-content",
+        "r": [
+          1,
+          393,
+          843,
+          0
+        ],
+        "hit": false,
+        "scroll": [
+          32,
+          0,
+          843,
+          843
+        ]
+      },
+      {
+        "id": "track-name-input",
+        "r": [
+          29,
+          464,
+          787,
+          44
+        ],
+        "hit": false,
+        "scroll": [
+          42,
+          42,
+          761,
+          761
+        ]
+      }
+    ],
+    "detail-320-568": [
+      {
+        "id": "flyout-content",
+        "r": [
+          0,
+          302,
+          320,
+          266
+        ],
+        "hit": true,
+        "scroll": [
+          2134,
+          266,
+          381,
+          320
+        ]
+      },
+      {
+        "id": "Collapse panel",
+        "r": [
+          285,
+          375,
+          44,
+          44
+        ],
+        "hit": true,
+        "scroll": [
+          44,
+          44,
+          44,
+          44
+        ]
+      },
+      {
+        "id": "Close panel",
+        "r": [
+          337,
+          375,
+          44,
+          44
+        ],
+        "hit": false,
+        "scroll": [
+          44,
+          44,
+          44,
+          44
+        ]
+      }
+    ],
+    "collision-1280-800": [
+      {
+        "id": "upload-form-expanded map-disclosure-panel ui-reveal",
+        "r": [
+          904,
+          200,
+          360,
+          584
+        ],
+        "hit": "Track filters",
+        "scroll": [
+          584,
+          584,
+          360,
+          360
+        ]
+      },
+      {
+        "id": "upload-form-header",
+        "r": [
+          920,
+          216,
+          328,
+          53
+        ],
+        "hit": "track-tag-option",
+        "scroll": [
+          52,
+          52,
+          328,
+          328
+        ]
+      },
+      {
+        "id": "Collapse upload form",
+        "r": [
+          1204,
+          216,
+          44,
+          44
+        ],
+        "hit": "track-tag-option",
+        "scroll": [
+          44,
+          44,
+          44,
+          44
+        ]
+      },
+      {
+        "id": "upload-form",
+        "r": [
+          920,
+          281,
+          328,
+          487
+        ],
+        "hit": "filter-section",
+        "scroll": [
+          487,
+          487,
+          328,
+          328
+        ]
+      }
+    ],
+    "collision-390-844": [
+      {
+        "id": "upload-form-expanded map-disclosure-panel ui-reveal",
+        "r": [
+          20,
+          224,
+          358,
+          608
+        ],
+        "hit": "filter-section",
+        "scroll": [
+          608,
+          608,
+          358,
+          358
+        ]
+      },
+      {
+        "id": "upload-form-header",
+        "r": [
+          36,
+          240,
+          326,
+          53
+        ],
+        "hit": "track-tag-option",
+        "scroll": [
+          52,
+          52,
+          326,
+          326
+        ]
+      },
+      {
+        "id": "Collapse upload form",
+        "r": [
+          318,
+          240,
+          44,
+          44
+        ],
+        "hit": "track-tag-option",
+        "scroll": [
+          44,
+          44,
+          44,
+          44
+        ]
+      },
+      {
+        "id": "upload-form",
+        "r": [
+          36,
+          305,
+          326,
+          511
+        ],
+        "hit": "Track filters",
+        "scroll": [
+          511,
+          511,
+          326,
+          326
+        ]
+      }
+    ]
+  },
+  "accountKeyboard": {
+    "viewport": [
+      320,
+      568
+    ],
+    "target": ".track-info",
+    "tag": "DIV",
+    "role": null,
+    "tabIndex": -1,
+    "links": 0,
+    "tabFrom": ".track-checkbox input",
+    "tabTo": "BUTTON Make private",
+    "auth": "fixture"
+  },
+  "elevationCursor": {
+    "source": "frontend/src/components/ElevationChart.vue",
+    "method": "__debugBuildPayloadForIndex",
+    "environment": "Vitest + jsdom, isolated copy, mocked Chart.js",
+    "fixture": "101 points, i = 0..100, coords [0, i/1112], elevation 100+i, totalDistance=10 km",
+    "expected": "coordinateIndex === index for each row",
+    "actual": [
+      {
+        "index": 0,
+        "coordinateIndex": 0,
+        "distanceKm": 0,
+        "elevation": 100,
+        "latlng": [
+          0,
+          0
+        ],
+        "isFixed": false
+      },
+      {
+        "index": 50,
+        "coordinateIndex": 50,
+        "distanceKm": 5,
+        "elevation": 150,
+        "latlng": [
+          0,
+          0.044964028776978415
+        ],
+        "isFixed": false
+      },
+      {
+        "index": 96,
+        "coordinateIndex": 96,
+        "distanceKm": 9.6,
+        "elevation": 196,
+        "latlng": [
+          0,
+          0.08633093525179857
+        ],
+        "isFixed": false
+      },
+      {
+        "index": 97,
+        "coordinateIndex": 100,
+        "distanceKm": 9.7,
+        "elevation": 197,
+        "latlng": [
+          0,
+          0.08992805755395683
+        ],
+        "isFixed": false
+      },
+      {
+        "index": 98,
+        "coordinateIndex": 100,
+        "distanceKm": 9.8,
+        "elevation": 198,
+        "latlng": [
+          0,
+          0.08992805755395683
+        ],
+        "isFixed": false
+      },
+      {
+        "index": 99,
+        "coordinateIndex": 100,
+        "distanceKm": 9.9,
+        "elevation": 199,
+        "latlng": [
+          0,
+          0.08992805755395683
+        ],
+        "isFixed": false
+      },
+      {
+        "index": 100,
+        "coordinateIndex": 100,
+        "distanceKm": 10,
+        "elevation": 200,
+        "latlng": [
+          0,
+          0.08992805755395683
+        ],
+        "isFixed": false
+      }
+    ]
+  }
+}

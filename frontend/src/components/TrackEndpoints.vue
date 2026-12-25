@@ -3,6 +3,7 @@
     <!-- Combined Start/Finish marker for loop tracks -->
     <LMarker
       v-if="isLoop"
+      :options="{ alt: 'Route start and finish', title: 'Route start and finish' }"
       :lat-lng="(startPosition as unknown) as L.LatLngExpression"
       @click="handleLoopClick"
       @touchstart.stop
@@ -33,6 +34,7 @@
     <LMarker
       v-if="!isLoop"
       :lat-lng="(startPosition as unknown) as L.LatLngExpression"
+      :options="{ alt: 'Route start', title: 'Route start' }"
       @click="handleStartClick"
       @touchstart.stop
       @touchmove.stop
@@ -62,6 +64,7 @@
     <LMarker
       v-if="!isLoop"
       :lat-lng="(endPosition as unknown) as L.LatLngExpression"
+      :options="{ alt: 'Route finish', title: 'Route finish' }"
       @click="handleFinishClick"
       @touchstart.stop
       @touchmove.stop

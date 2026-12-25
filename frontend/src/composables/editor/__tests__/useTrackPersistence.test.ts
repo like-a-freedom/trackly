@@ -543,6 +543,45 @@ describe('useTrackPersistence', () => {
             expect(draftSave.markClean).toHaveBeenCalled();
         });
 
+        it.each([false, true])('retries unconfirmed and changed writes on the same track (changed name: %s)', async (changeName) => {
+            let categoryUnavailable = true;
+            const readback = {
+                id: 'created-once', name: 'Retry route', description: '', categories: [],
+                waypoints: [{ lat: 50, lon: 30, index: 0 }, { lat: 51, lon: 31, index: 1 }],
+                segment_meta: [{ name: null, color: '#2196F3' }],
+                geom_geojson: { type: 'MultiLineString', coordinates: [[[30, 50], [31, 51]]] },
+            };
+            mockFetch.mockImplementation((url: string) => Promise.resolve({
+                ok: !(url.endsWith('/categories') && categoryUnavailable),
+                status: url.endsWith('/categories') && categoryUnavailable ? 503 : 200,
+                json: async () => url.endsWith('/pois') ? [] : readback,
+            }));
+            const store = createTestStore({ trackName: 'Retry route', segments: [{
+                points: [[50, 30], [51, 31]], waypoints: [0, 1], surfaceTypes: ['unknown', 'unknown'], name: null, color: '#2196F3',
+            }] });
+            const draft = { markClean: vi.fn(), deleteDraft: vi.fn() };
+            const geometry = () => readback.geom_geojson as GeoJSON.MultiLineString;
+            expect(await persistence.saveTrack(store, geometry, draft)).toBeNull();
+            expect(persistence.savedTrackId.value).toBe('created-once');
+            expect(persistence.pendingFields.value).toEqual(['categories']);
+            expect(draft.deleteDraft).not.toHaveBeenCalled();
+            categoryUnavailable = false;
+            if (changeName) {
+                store.trackName = 'Revised route';
+                readback.name = store.trackName;
+            }
+            store.savedTrackId = persistence.savedTrackId.value;
+            expect(await persistence.saveTrack(store, geometry, draft)).toBe('created-once');
+            expect(mockFetch.mock.calls.filter(([url]) => url.endsWith('/create'))).toHaveLength(1);
+            expect(mockFetch.mock.calls.filter(([url]) => url.endsWith('/geometry'))).toHaveLength(1);
+            expect(mockFetch.mock.calls.filter(([url]) => url.endsWith('/name'))).toHaveLength(changeName ? 2 : 1);
+            expect(mockFetch.mock.calls.filter(([url]) => url.endsWith('/description'))).toHaveLength(1);
+            expect(mockFetch.mock.calls.filter(([url]) => url.endsWith('/categories'))).toHaveLength(2);
+            expect(draft.deleteDraft).toHaveBeenCalledOnce();
+            expect(draft.markClean).toHaveBeenCalledOnce();
+            expect(persistence.pendingFields.value).toEqual([]);
+        });
+
         it('updates existing track', async () => {
             mockFetch.mockResolvedValue({
                 ok: true,

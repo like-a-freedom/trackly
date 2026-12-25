@@ -2117,4 +2117,16 @@ describe('TrackFilterControl', () => {
         const latest = emitted![emitted.length - 1][0];
         expect(latest.showHeatmap).toBe(true);
     });
+    it('retains the selected categories while the parent switches panels', async () => {
+        wrapper = mount(TrackFilterControl, { props: createDefaultProps({ open: true }) });
+        await nextTick();
+        const hiking = wrapper.get('input[value="hiking"]');
+        await hiking.setValue(false);
+        await wrapper.setProps({ open: false });
+        expect(wrapper.find('[aria-label="Track filters"]').exists()).toBe(false);
+        await wrapper.setProps({ open: true });
+        expect(wrapper.get('input[value="hiking"]').element.checked).toBe(false);
+        expect(wrapper.get('input[value="running"]').element.checked).toBe(true);
+    });
+
 });

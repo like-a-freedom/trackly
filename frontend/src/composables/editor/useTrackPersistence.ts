@@ -26,6 +26,24 @@ export function useTrackPersistence() {
     const loading = ref<boolean>(false);
     const loadFailed = ref(false);
     const error = ref<string | null>(null);
+    const pendingFields = ref<string[]>([]);
+    const confirmedWrites = new Map<string, string>();
+
+    async function writeField(
+        field: string,
+        url: string,
+        options: { method: string; headers: Record<string, string>; body: string },
+    ): Promise<Pick<Response, 'ok' | 'status'>> {
+        const signature = `${options.method}:${options.body}`;
+        const response = confirmedWrites.get(url) === signature
+            ? { ok: true, status: 204 }
+            : await http(url, options);
+        if (response.ok) {
+            confirmedWrites.set(url, signature);
+            pendingFields.value = pendingFields.value.filter(value => value !== field);
+        }
+        return response;
+    }
     let loadedGeometry: string | null = null;
     const recordedTrack = ref(false);
     const geometryIdentity = (geometry: GeoJSON.Geometry | null): string => {
@@ -40,6 +58,15 @@ export function useTrackPersistence() {
     }
     const savedTrackId = ref<string | null>(null);
     const isOwner = ref(false);
+
+    function resetNewTrack(): void {
+        savedTrackId.value = null;
+        loadedGeometry = null;
+        recordedTrack.value = false;
+        error.value = null;
+        confirmedWrites.clear();
+        pendingFields.value = [];
+    }
 
     /** Build a minimal GPX XML string from an array of [lat, lng] points. */
     function buildFragmentGpx(points: LatLngTuple[], name: string = 'Fragment'): string {
@@ -316,6 +343,8 @@ ${trkpts}
             return null;
         }
 
+        pendingFields.value = ['geometry', 'name', 'description', 'categories'];
+
         if (recordedTrack.value && loadedGeometry !== geometryIdentity(geojson)) {
             store.savedTrackId = null;
         }
@@ -340,8 +369,8 @@ ${trkpts}
 
             if (store.savedTrackId) {
                 // Update existing track geometry
-                const resp = await http(
-                    `${API_BASE}/api/tracks/${store.savedTrackId}/geometry`,
+                const resp = await writeField(
+                    'geometry', `${API_BASE}/api/tracks/${store.savedTrackId}/geometry`,
                     {
                         method: 'PUT',
                         headers,
@@ -367,6 +396,7 @@ ${trkpts}
                     draftSave.deleteDraft();
                     draftSave.markClean();
                 }
+                confirmedWrites.clear();
                 saving.value = false;
                 return store.savedTrackId;
             } else {
@@ -404,7 +434,7 @@ ${trkpts}
                 loadedGeometry = geometryIdentity(geojson);
                 store.savedTrackId = result.id;
                 // A replayed create can refer to an earlier, unacknowledged revision.
-                const confirmation = await http(`${API_BASE}/api/tracks/${result.id}/geometry`, {
+                const confirmation = await writeField('geometry', `${API_BASE}/api/tracks/${result.id}/geometry`, {
                     method:'PUT', headers, body:JSON.stringify({geometry:geojson,waypoints:waypointsPayload,segment_meta:buildSegmentMetaPayload(store),pois:store.pois.map(p => ({lat:p.lat,lon:p.lng,name:p.name,description:p.description,category:p.category})),session_id:sessionId}),
                 });
                 if (!confirmation.ok) throw new Error(`Track created, but current route confirmation failed: HTTP ${confirmation.status}`);
@@ -414,6 +444,7 @@ ${trkpts}
                     draftSave.deleteDraft();
                     draftSave.markClean();
                 }
+                confirmedWrites.clear();
                 saving.value = false;
                 return result.id;
             }
@@ -452,7 +483,11 @@ ${trkpts}
             || geometryIdentity(typeof serverGeometry === 'string' ? JSON.parse(serverGeometry) : serverGeometry) !== geometryIdentity(geometry)
             || !Array.isArray(places) || places.length !== store.pois.length
             || store.pois.some(p => !places.some(saved => textIdentity(saved.name ?? '') === textIdentity(p.name) && textIdentity(saved.description ?? '') === textIdentity(p.description ?? '') && (saved.category ?? '') === (p.category ?? '') && Math.abs((saved.lat ?? saved.geom?.coordinates?.[1]) - p.lat) < 1e-8 && Math.abs((saved.lon ?? saved.geom?.coordinates?.[0]) - p.lng) < 1e-8));
-        if (mismatch) throw new Error('Save requests completed, but final readback differs from this revision. Your draft is retained; retry Save.');
+        if (mismatch) {
+            confirmedWrites.clear();
+            pendingFields.value = ['geometry', 'name', 'description', 'categories'];
+            throw new Error('Save requests completed, but final readback differs from this revision. Your draft is retained; retry Save.');
+        }
     }
 
     async function updateMetadata(
@@ -464,7 +499,7 @@ ${trkpts}
         const sessionId = getSessionId();
 
         const requests = [
-            http(`${API_BASE}/api/tracks/${id}/name`, {
+            writeField('name', `${API_BASE}/api/tracks/${id}/name`, {
                 method: 'PATCH',
                 headers,
                 body: JSON.stringify({
@@ -472,7 +507,7 @@ ${trkpts}
                     session_id: sessionId,
                 }),
             }),
-            http(`${API_BASE}/api/tracks/${id}/description`, {
+            writeField('description', `${API_BASE}/api/tracks/${id}/description`, {
                 method: 'PATCH',
                 headers,
                 body: JSON.stringify({
@@ -480,7 +515,7 @@ ${trkpts}
                     session_id: sessionId,
                 }),
             }),
-            http(`${API_BASE}/api/tracks/${id}/categories`, {
+            writeField('categories', `${API_BASE}/api/tracks/${id}/categories`, {
                 method: 'PATCH',
                 headers,
                 body: JSON.stringify({
@@ -505,6 +540,8 @@ ${trkpts}
         loading,
         loadFailed,
         error,
+        pendingFields,
+        resetNewTrack,
         savedTrackId,
         isOwner,
         buildFragmentGpx,

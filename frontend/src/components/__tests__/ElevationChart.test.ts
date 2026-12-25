@@ -27,20 +27,6 @@ vi.mock('chart.js', () => ({
     Filler: vi.fn(),
 }));
 
-// Mock useMemoizedComputed
-vi.mock('../composables/useMemoization', () => ({
-    useMemoizedComputed: (fn, deps, options) => {
-        // Return a computed that just calls the function with current dependency values
-        return {
-            get value() {
-                const depValues = deps.map(dep => dep());
-                return fn(...depValues);
-            }
-        };
-    },
-    clearCacheByPattern: vi.fn()
-}));
-
 describe('ElevationChart', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -329,10 +315,10 @@ describe('ElevationChart', () => {
             });
 
             const chart = wrapper.vm.chartData;
-            expect(chart.labels).toEqual(['0.00 km', '0.28 km']);
-            expect(chart.datasets[0].data.map(point => point.y)).toEqual([100, 120]);
-            expect(chart.datasets[0].data.map(point => point.slope)).toEqual([6, 6]);
-            const payload = wrapper.vm.__debugBuildPayloadForIndex(1, false);
+            expect(chart.labels).toEqual(['0.00 km', '0.14 km', '0.28 km']);
+            expect(chart.datasets[0].data.map(point => point.y)).toEqual([100, 110, 120]);
+            expect(chart.datasets[0].data.map(point => point.slope)).toEqual([6, 6, 6]);
+            const payload = wrapper.vm.__debugBuildPayloadForIndex(2, false);
             expect(payload.coordinateIndex).toBe(2);
             expect(payload.latlng).toEqual(coordinates[2]);
         });
@@ -367,7 +353,8 @@ describe('ElevationChart', () => {
             });
 
             const helper = wrapper.vm.__debugBuildPayloadForIndex || wrapper.vm.buildPayloadForIndex;
-            const payload = helper(4, false);
+            expect(helper(4, false).coordinateIndex).toBeLessThan(49);
+            const payload = helper(5, false);
 
             expect(payload.coordinateIndex).toBe(49);
             expect(payload.latlng).toEqual([49, 49]);
@@ -862,7 +849,7 @@ describe('ElevationChart', () => {
             expect(wrapper.text()).toContain('Unknown_dataset');
         });
 
-        it('should generate synthetic elevation data from stats when no profile', () => {
+        it('keeps measured heart rate visible without inventing elevation', () => {
             const elevationStats = createMockElevationStats();
             const heartRateData = createMockHeartRateData();
             const wrapper = mount(ElevationChart, {
@@ -875,7 +862,7 @@ describe('ElevationChart', () => {
                 }
             });
 
-            // Should render chart instead of stats display when other data is present
+            expect(wrapper.vm.chartData.datasets?.some(dataset => dataset.yAxisID === 'y-elevation')).toBeFalsy();
             expect(wrapper.find('.chart-mock').exists()).toBe(true);
         });
     });
@@ -1623,7 +1610,7 @@ describe('ElevationChart', () => {
     });
 
     describe('Synthetic elevation generation', () => {
-        it('should generate synthetic elevation data with correct point count', () => {
+        it('shows the real pulse series with no synthetic climb', () => {
             const heartRateData = Array.from({ length: 100 }, (_, i) => 150 + i);
             const elevationStats = {
                 min: 50,
@@ -1644,11 +1631,11 @@ describe('ElevationChart', () => {
             });
 
             const chartData = wrapper.vm.chartData;
-            expect(chartData.datasets.length).toBe(2); // synthetic elevation + heart rate
+            expect(chartData.datasets.map(dataset => dataset.yAxisID)).toEqual(['y-pulse']);
             expect(chartData.datasets[0].data.length).toBe(100); // matches heart rate length
         });
 
-        it('should use minimum 50 points for synthetic elevation', () => {
+        it('does not expand a single measurement into a 50-point climb', () => {
             const heartRateData = [150]; // only 1 point
             const elevationStats = {
                 min: 100,
@@ -1668,7 +1655,7 @@ describe('ElevationChart', () => {
             });
 
             const chartData = wrapper.vm.chartData;
-            expect(chartData.datasets[0].data.length).toBe(50); // minimum points
+            expect(chartData.datasets.some(dataset => dataset.yAxisID === 'y-elevation')).toBe(false);
         });
     });
 
@@ -1746,8 +1733,9 @@ describe('ElevationChart', () => {
 
             const chartData = wrapper.vm.chartData;
             expect(chartData.datasets).toBeDefined();
-            // Should downsample to MAX_SLOPE_POINTS (300)
-            expect(chartData.labels.length).toBeLessThanOrEqual(300);
+            // Slope bands cannot discard the elevation series or move its end.
+            expect(chartData.labels).toHaveLength(elevationData.length);
+            expect(chartData.datasets[0].data.at(-1).y).toBe(elevationData.at(-1));
         });
 
         it('should not process slope data in non-slope modes', () => {
@@ -1862,259 +1850,87 @@ describe('ElevationChart', () => {
         });
     });
 
-    describe('Tooltip structure and styling', () => {
-        it('should verify tooltip CSS classes exist in component styles', () => {
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2
-                }
-            });
+    describe('Accessible profile readout', () => {
+        const profile = () => mount(ElevationChart, {props:{
+            trackName:'Two passes', totalDistance:2, elevationData:[[0,100],[0.2,160],[2,155]],
+            heartRateData:[110,125,124,145,143], coordinateData:[[40,0],[40,0.2],[40,2]]
+        }});
 
-            // Component should be mounted
-            expect(wrapper.exists()).toBe(true);
-
-            // Verify the component has the expected structure
-            expect(wrapper.find('.elevation-chart-container').exists()).toBe(true);
+        it('shows pace as minutes and seconds in the same units as the distance axis', async () => {
+            const wrapper = mount(ElevationChart, {props:{trackName:'Pace', chartMode:'pace',paceData:[5.5,5.999],totalDistance:2}});
+            await wrapper.get('.elevation-chart-container').trigger('keydown',{key:'End'});
+            expect(wrapper.get('output').text()).toContain('6:00 min/km');
+            await wrapper.setProps({distanceUnit:'mi'});
+            await wrapper.get('.elevation-chart-container').trigger('keydown',{key:'Home'});
+            expect(wrapper.get('output').text()).toContain('8:51 min/mi');
+            expect(wrapper.vm.chartOptions.scales['y-pace'].title.text).toContain('min/mi');
+            expect(wrapper.vm.chartData.datasets[0].data[0]).toBeCloseTo(8.851,2);
         });
 
-        it('should have consistent vertical spacing for all tooltip elements', () => {
-            // This test verifies that the CSS structure is correct
-            // All tooltip-row elements should have padding: 4px 0
-            // The slope category should have margin-top: 4px and margin-bottom: 4px
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    slopeData: [5.0, 8.0, -3.0],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            expect(wrapper.exists()).toBe(true);
-            // The CSS is applied globally, so we verify the component renders correctly
-            expect(wrapper.vm.chartMode).toBe('elevation-with-slope');
+        it('does not render a missing minimum or maximum as a measured value', () => {
+            const wrapper = mount(ElevationChart, {props:{trackName:'No range', elevationStats:{gain:42, loss:10, min:null, max:null}}});
+            expect(wrapper.text()).toContain('42 m');
+            expect(wrapper.text()).not.toContain('Min Elevation');
+            expect(wrapper.text()).not.toContain('Max Elevation');
         });
 
-        it('should have full-width slope category matching tooltip rows', () => {
-            // This test verifies that the slope category has the same width as other rows
-            // CSS: margin-left: -2px, width: calc(100% + 2px)
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    slopeData: [
-                        { distance_m: 0, slope_percent: 5.0 },
-                        { distance_m: 100, slope_percent: 8.0 }
-                    ],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            const chartData = wrapper.vm.chartData;
-            expect(chartData.datasets).toBeDefined();
-            expect(chartData.datasets.length).toBeGreaterThan(0);
+        it('uses the available speed series if the pace array is all gaps', () => {
+            const wrapper = mount(ElevationChart, {props:{trackName:'Measured', chartMode:'pace',speedData:[10,12],paceData:[null,null]}});
+            expect(wrapper.vm.chartData.datasets[0].data).toEqual([6,5]);
         });
 
-        it('should apply correct border styling to all tooltip rows', () => {
-            // Verify that different data types have their specific border colors
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    heartRateData: [150, 160, 155],
-                    temperatureData: [22, 23, 24],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'both'
-                }
-            });
-
-            expect(wrapper.vm.hasPulse).toBe(true);
-            expect(wrapper.vm.hasTemperature).toBe(true);
-
-            const chartData = wrapper.vm.chartData;
-            expect(chartData.datasets.length).toBeGreaterThan(1);
+        it('keeps the original peak and exact position when more pulse samples are present', async () => {
+            const wrapper = profile();
+            const surface = wrapper.get('.elevation-chart-container');
+            await surface.trigger('keydown',{key:'Home'});
+            await surface.trigger('keydown',{key:'ArrowRight'});
+            const output = wrapper.get('[data-testid="profile-position"]');
+            expect(output.attributes('aria-live')).toBe('polite');
+            expect(output.text()).toContain('0.20 km');
+            expect(output.text()).toContain('160 m');
+            expect(output.text()).toContain('+60 m');
+            expect(wrapper.vm.plotData.datasets[0].data.map(p=>p.x)).toEqual([0,0.2,2]);
         });
 
-        it('should maintain consistent padding for all tooltip rows', () => {
-            // Verify tooltip rows have consistent padding
-            // All .tooltip-row should have: padding: 4px 0
-            // All .tooltip-row with borders should have: padding-left: 8px, margin-left: -2px
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation'
-                }
-            });
-
-            expect(wrapper.exists()).toBe(true);
-            expect(wrapper.vm.chartData.datasets).toBeDefined();
+        it('moves a pin with the keyboard, then clears both the readout and map on Unpin', async () => {
+            const wrapper = profile();
+            const surface = wrapper.get('.elevation-chart-container');
+            await surface.trigger('keydown',{key:'Enter'});
+            await surface.trigger('keydown',{key:'End'});
+            const output = wrapper.get('output');
+            expect(output.text()).toContain('Pinned');
+            expect(output.text()).toContain('2.00 km');
+            expect(wrapper.emitted('chart-point-click')?.at(-1)?.[0]).toMatchObject({latlng:[40,2], isFixed:true});
+            await wrapper.get('button').trigger('click');
+            expect(wrapper.emitted('chart-point-leave')?.at(-1)?.[0]).toEqual({clearFixed:true});
+            expect(output.text()).not.toContain('Pinned');
+            expect(wrapper.find('button').exists()).toBe(false);
         });
 
-        it('should apply gradient background to slope category', () => {
-            // The slope category should have a gradient background
-            // Style: background: linear-gradient(90deg, ${color}15 0%, ${color}08 100%)
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    slopeData: [5.0, 8.0, -3.0],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            const chartData = wrapper.vm.chartData;
-            expect(chartData.datasets).toBeDefined();
-            // In elevation-with-slope mode, the chart should process slope data
-            expect(wrapper.vm.chartMode).toBe('elevation-with-slope');
+        it('preserves both sides of a gap even when supplied distances are equal', () => {
+            const wrapper = mount(ElevationChart,{props:{trackName:'Gap', totalDistance:2,
+                coordinateData:[[40,0],[40,1],[42,1],[42,2]],segmentStarts:[0,2],
+                elevationData:[[0,30],[1,40],[1,200],[2,210]]}});
+            expect(wrapper.vm.chartData.axis.map(p=>p.coordinateIndex)).toEqual([0,1,2,3]);
+            expect(wrapper.vm.chartData.ascent).toEqual([0,10,10,20]);
+            expect(wrapper.vm.plotData.datasets[0].data.map(p=>p.y)).toEqual([30,40,null,200,210]);
         });
+    });
 
-        it('should have colored text for slope category matching slope color', () => {
-            // The slope category should have colored text matching the slope color
-            // Style: color: ${slopeColor}
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    slopeData: [
-                        { distance_m: 0, slope_percent: 10.0 }, // steep
-                        { distance_m: 100, slope_percent: -5.0 } // descent
-                    ],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            expect(wrapper.vm.chartMode).toBe('elevation-with-slope');
-            expect(wrapper.vm.chartData.datasets).toBeDefined();
-        });
-
-        it('should have proper box-shadow on slope category for visual depth', () => {
-            // The slope category should have a subtle shadow for visual hierarchy
-            // CSS: box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05)
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    slopeData: [3.0, 6.0, -2.0],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            expect(wrapper.exists()).toBe(true);
-            const chartData = wrapper.vm.chartData;
-            expect(chartData.datasets).toBeDefined();
-        });
-
-        it('should maintain consistent border-radius across tooltip elements', () => {
-            // All tooltip rows and slope category should have: border-radius: 4px
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    slopeData: [5.0, 8.0],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            expect(wrapper.vm.chartMode).toBe('elevation-with-slope');
-            expect(wrapper.vm.chartData.labels).toBeDefined();
-        });
-
-        it('should have proper vertical spacing between tooltip rows', () => {
-            // Tooltip rows should have margin-bottom: 6px for consistent spacing
-            // Last tooltip-row should not have margin-bottom via :last-of-type
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    heartRateData: [150, 160, 155],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'both'
-                }
-            });
-
-            expect(wrapper.vm.chartMode).toBe('both');
-            expect(wrapper.vm.chartData.datasets.length).toBeGreaterThan(1);
-        });
-
-        it('should have correct spacing between slope row and slope category', () => {
-            // The slope category should have margin-top: 2px
-            // This creates proper visual separation from the slope value row
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    slopeData: [5.0, 8.0, 10.0],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            const chartData = wrapper.vm.chartData;
-            expect(chartData.datasets).toBeDefined();
-            expect(chartData.datasets.length).toBeGreaterThan(0);
-        });
-
-        it('should display all tooltip elements in correct order', () => {
-            // Verify rendering order: elevation -> slope -> slope category
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120, 130],
-                    slopeData: [
-                        { distance_m: 0, slope_percent: 5.0 },
-                        { distance_m: 100, slope_percent: 8.0 },
-                        { distance_m: 200, slope_percent: -3.0 },
-                        { distance_m: 300, slope_percent: 0.5 }
-                    ],
-                    trackName: 'Test Track',
-                    totalDistance: 0.3,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            expect(wrapper.vm.chartMode).toBe('elevation-with-slope');
-            const chartData = wrapper.vm.chartData;
-            expect(chartData.labels).toBeDefined();
-            expect(chartData.labels.length).toEqual(4);
-        });
-
-        it('should have negative margin-left on slope category for alignment', () => {
-            // Slope category has margin-left: -2px to align with border-left of tooltip-row
-
-            const wrapper = mount(ElevationChart, {
-                props: {
-                    elevationData: [100, 110, 120],
-                    slopeData: [
-                        { distance_m: 0, slope_percent: 15.0 }, // very steep
-                        { distance_m: 100, slope_percent: -10.0 } // steep descent
-                    ],
-                    trackName: 'Test Track',
-                    totalDistance: 0.2,
-                    chartMode: 'elevation-with-slope'
-                }
-            });
-
-            expect(wrapper.vm.chartMode).toBe('elevation-with-slope');
-            expect(wrapper.vm.chartData.datasets).toBeDefined();
+    describe('hover finish boundary', () => {
+        it('keeps the final three percent on the route and reaches the finish only at the endpoint', () => {
+            const coordinateData = Array.from({ length: 101 }, (_, index) => [55 + index / 10000, 37]);
+            const wrapper = mount(ElevationChart, { props: {
+                elevationData: Array.from({ length: 101 }, (_, index) => 100 + index),
+                coordinateData, totalDistance: 10, chartMode: 'elevation',
+            } });
+            const payload = index => wrapper.vm.__debugBuildPayloadForIndex(index, false);
+            expect(payload(97).coordinateIndex).toBe(97);
+            expect(payload(98).coordinateIndex).toBe(98);
+            expect(payload(99).latlng).toEqual(coordinateData[99]);
+            expect(payload(100).coordinateIndex).toBe(100);
+            expect(payload(100).latlng).toEqual(coordinateData[100]);
+            wrapper.unmount();
         });
     });
 

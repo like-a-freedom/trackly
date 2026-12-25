@@ -13,6 +13,11 @@
       :heatmap-points="heatmapPoints"
       :show-heatmap="showHeatmap"
       :selected-track-detail="null"
+      :filters-open="mapPanel === 'filters'"
+      :create-enabled="featureFlags.isEditorEnabled"
+      @update:filters-open="handleFilterPanel"
+      @open-upload="openUpload"
+      @create-route="router.push({ name: 'TrackCreate' })"
       @map-ready="onMapReady"
       @update:center="handleCenterUpdate"
       @update:zoom="handleZoomUpdate"
@@ -45,9 +50,10 @@
       <button
         v-if="featureFlags.isEditorEnabled"
         class="create-track-btn"
+        data-testid="map-create-route"
         type="button"
-        v-tooltip="'Create new track'"
-        aria-label="Create new track"
+        v-tooltip="'Create route'"
+        aria-label="Create route"
         @click="router.push({ name: 'TrackCreate' })"
       >
         <!-- A route between two endpoints, not a plus: a plus would read as
@@ -103,10 +109,11 @@
               />
               <path d="M12,11L16,15H13V19H11V15H8L12,11Z" />
             </svg>
+            <span>Upload file</span>
           </button>
 
           <!-- Expanded state: full upload form -->
-          <div v-if="uploadFormExpanded" class="upload-form-expanded map-disclosure-panel ui-reveal">
+          <div v-if="uploadHasOpened" v-show="uploadFormExpanded" class="upload-form-expanded map-disclosure-panel ui-reveal">
             <div class="upload-form-header">
               <span class="upload-form-title">Upload track</span>
               <button
@@ -123,6 +130,7 @@
               </button>
             </div>
             <UploadForm
+              ref="uploadForm"
               :drag-active="dragActive"
               @upload="handleUpload"
               @uploaded="handleUploadCompleted"
@@ -231,7 +239,21 @@ function toBounds(latLngBounds: { getSouthWest: () => { lng: number; lat: number
   return { sw: [sw.lat, sw.lng], ne: [ne.lat, ne.lng] };
 }
 const dragActive = ref(false);
-const uploadFormExpanded = ref(false); // Collapsed by default
+type MapPanel = 'filters' | 'upload' | 'search' | null;
+function initialMapPanel(): MapPanel {
+  try {
+    const saved = localStorage.getItem('trackFiltersVueOpen');
+    if (saved !== null) return saved === 'true' ? 'filters' : null;
+  } catch { /* Storage is optional. */ }
+  return window.matchMedia?.('(max-width: 640px)').matches ? null : 'filters';
+}
+const mapPanel = ref<MapPanel>(initialMapPanel());
+const uploadHasOpened = ref(false);
+const uploadForm = ref(null);
+const uploadFormExpanded = computed({
+  get: () => mapPanel.value === 'upload',
+  set: (open: boolean) => { if (open) openUpload(); else if (mapPanel.value === 'upload') mapPanel.value = null; },
+});
 const {
   polylines,
   fetchTracksInBounds,
@@ -265,7 +287,7 @@ const featureFlags = useFeatureFlagsStore();
 const activeTrackId = ref(null);
 
 // Search state
-const searchVisible = ref(false);
+const searchVisible = computed(() => mapPanel.value === 'search');
 
 // Map position persistence
 const MAP_POSITION_STORAGE_KEY = "trackly_map_position";
@@ -603,8 +625,20 @@ function handleUploadCompleted() {
   // Do not collapse automatically - user decides
 }
 
-function toggleUploadForm() {
-  uploadFormExpanded.value = !uploadFormExpanded.value;
+function openUpload() {
+  uploadHasOpened.value = true;
+  mapPanel.value = 'upload';
+}
+
+function handleFilterPanel(open: boolean) {
+  mapPanel.value = open ? 'filters' : null;
+}
+
+async function toggleUploadForm() {
+  if (!uploadFormExpanded.value) { openUpload(); return; }
+  mapPanel.value = null;
+  await nextTick();
+  document.querySelector<HTMLElement>('.upload-button-compact')?.focus();
 }
 
 function handleDragOver(event) {
@@ -618,12 +652,13 @@ function handleDragLeave(event) {
   dragActive.value = false;
 }
 
-function handleDrop(event) {
+async function handleDrop(event) {
   event.preventDefault();
   dragActive.value = false;
-  // The form is already expanded by default
-  // Forward the drop event to the UploadForm component if expanded
-  // The UploadForm will handle the file processing
+  if (!event.dataTransfer?.files?.length) return;
+  openUpload();
+  await nextTick();
+  uploadForm.value?.handleDrop(event);
 }
 
 // Debounced state update to prevent excessive URL updates and map flicker
@@ -727,11 +762,11 @@ function onLocationFound({ latitude, longitude, error }) {
 
 // Search functions
 function openSearch() {
-  searchVisible.value = true;
+  mapPanel.value = 'search';
 }
 
 function closeSearch() {
-  searchVisible.value = false;
+  if (mapPanel.value === 'search') mapPanel.value = null;
   // Don't clear search state when manually closing search
 }
 
@@ -1162,6 +1197,10 @@ body,
 .create-track-btn svg { width:20px; height:20px; flex-shrink:0; }
 .upload-form-container { max-width:calc(100% - 32px); }
 
+.upload-button-compact.map-disclosure-button { inline-size:auto !important; width:auto; padding-inline:12px !important; gap:8px; font-size:var(--text-sm); }
+.upload-form-header { position:sticky; top:-16px; z-index:1; background:var(--color-surface); }
+.upload-form-expanded.map-disclosure-panel { max-block-size:calc(100dvh - 152px); }
+.collapsible-upload.expanded { padding-bottom:56px; }
 .upload-button-compact .upload-icon { width:20px; height:20px; }
 .collapsible-upload.expanded .upload-form-expanded { width:100%; min-width:0; max-width:100%; }
 .collapsible-upload.expanded { width:min(360px,calc(100dvw - 32px)); max-height:calc(100dvh - 32px); overflow-y:auto; }

@@ -37,9 +37,16 @@ describe('mapConstants', () => {
 
         it('calculates padding based on viewport', () => {
             const options = getDetailPanelFitBoundsOptions();
-            const expectedBottomPadding = Math.round(800 - 800 * 0.45 - 40);
-            expect(options.paddingBottomRight[1]).toBe(expectedBottomPadding);
+            expect(options.paddingBottomRight[1]).toBeGreaterThanOrEqual(400 + 16);
             expect(options.paddingTopLeft[1]).toBe(40);
+        });
+
+        it.each([390, 568, 844])('reserves the entire sheet and marker radius at height %i', height => {
+            window.innerHeight = height;
+            const options = getDetailPanelFitBoundsOptions();
+            const sheet = Math.max(height / 2, 200);
+            expect(options.paddingBottomRight[1]).toBeGreaterThanOrEqual(sheet + 16);
+            expect(height - options.paddingBottomRight[1] - options.paddingTopLeft[1]).toBeGreaterThan(90);
         });
 
         it('uses smaller side padding for narrow viewports', () => {

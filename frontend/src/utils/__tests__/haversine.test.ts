@@ -3,6 +3,9 @@ import { describe, it, expect } from 'vitest';
 import { haversineDistance, haversineMeters } from '../haversine';
 
 describe('haversine', () => {
+    it('keeps antipodal distances finite despite floating-point roundoff', () => {
+        expect(haversineMeters(2.5, 0, -2.5, 180)).toBeCloseTo(Math.PI * 6371000, 3);
+    });
     it('returns 0 for identical points', () => {
         expect(haversineDistance({ lat: 0, lng: 0 }, { lat: 0, lng: 0 })).toBe(0);
     });

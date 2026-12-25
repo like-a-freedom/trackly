@@ -14,27 +14,11 @@ export function getDetailPanelFitBoundsOptions(): {
     const viewportHeight = window.innerHeight;
     const viewportWidth = window.innerWidth;
 
-    // Panel takes up to 50vh, so visible map area is 50vh
-    // We want track to fit comfortably in the top half with some margin
-
-    // Target track space - use ~45% of viewport (leaving 5% margin from panel)
-    const targetTrackSpace = viewportHeight * 0.45;
-
-    // Bottom padding = viewport height - space for track - top padding
+    // Reserve room for the full endpoint icon above the sheet, including landscape.
     const topPadding = 40;
-    const bottomPadding = Math.round(viewportHeight - targetTrackSpace - topPadding);
-
-    // Side padding
+    const sheetHeight = Math.max(200, Math.ceil(viewportHeight / 2));
+    const bottomPadding = sheetHeight + 20;
     const sidePadding = viewportWidth < 640 ? 15 : 30;
-
-    console.log('[getDetailPanelFitBoundsOptions] Calculated:', {
-        viewportHeight,
-        targetTrackSpace,
-        bottomPadding,
-        topPadding,
-        sidePadding,
-        availableForTrack: viewportHeight - bottomPadding - topPadding
-    });
 
     return {
         paddingTopLeft: [sidePadding, topPadding],       // [left, top]

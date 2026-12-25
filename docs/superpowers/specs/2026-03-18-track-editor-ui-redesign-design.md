@@ -1,5 +1,7 @@
 # Track Editor UI Redesign Design
 
+> Superseded on 2026-12-25 by the [map-first editor decision](2026-12-25-map-first-editor.md). This document records the March design.
+
 ## Summary
 
 This document defines the approved redesign direction for the track creation/editing screen in `Trackly`.

@@ -3,7 +3,7 @@
     v-for="marker in visibleMarkers"
     :key="marker.id"
     :lat-lng="marker.position"
-    :options="{ interactive: false }"
+    :options="{ interactive: false, keyboard: false, alt: '' }"
   >
     <LIcon
       :icon-url="dotIconUrl"
@@ -16,6 +16,7 @@
   <LMarker
     v-for="marker in visibleMarkers"
     :key="`label-${marker.id}`"
+    :options="{ keyboard: false, alt: '' }"
     :lat-lng="marker.position"
     @click="handleMarkerClick(marker)"
   >

@@ -1,54 +1,130 @@
 <template>
-  <div class="track-editor-view flex h-dvh min-h-0 flex-col bg-canvas">
-    <!-- Top bar: track context + save/export + routing controls -->
+  <div class="track-editor-view relative flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas text-ink">
     <TrackEditorTopBar
+      :inert="editor.loading?.value"
       :track-name="editor.trackName.value"
       :total-points="editor.totalPoints.value"
-      :total-distance-km="editor.totalDistanceKm.value"
-      :estimated-time-minutes="editor.estimatedTimeMinutes.value"
-      :manual-routing-percent="editor.manualRoutingPercent.value"
-      :can-save="editor.canSave.value"
+      :suggested-track-name="editor.suggestedTrackName?.value"
+      :save-reason="saveReason"
+      :can-save="editor.canSave.value && !pendingPoints.length"
+      :can-undo="editor.canUndo.value || !!pendingPoints.length"
+      :can-redo="editor.canRedo.value"
+      @undo="handleUndo"
+      @redo="editor.handleRedo"
+      @edit-details="handleEditDetails"
+      @shortcuts="shortcuts?.open()"
+      @open-tools="handleOpenTools"
       :saving="editor.saving.value"
       :is-dirty="editor.isDirty.value"
       :saved-track-id="editor.savedTrackId.value"
       :routing-mode="editor.routing.mode.value"
       :snap-to-road-mode="editor.snapToRoadMode.value"
-      :routing-profile="editor.routing.profile.value"
       :show-distance-markers="showDistanceMarkers"
-      :graph-loading="editor.routing.graphLoading.value"
       :graph-error="editor.routing.graphError.value"
-      :graph-progress="editor.routing.graphProgress.value"
       :graph-coverage="editor.routing.graphCoverage?.value?.name ?? ''"
       @save="handleSave"
       @export="handleExport"
-      @toggle-routing="editor.routing.toggleMode"
       @set-snap-to-road-mode="editor.setSnapToRoadMode"
-      @set-routing-profile="editor.routing.setProfile"
       @toggle-distance-markers="showDistanceMarkers = !showDistanceMarkers"
       @reload-graph="handleReloadGraph"
       @switch-to-manual="handleSwitchToManual"
     />
 
-    <button v-if="trackId && editor.error.value" class="min-h-11 border-0 bg-surface px-4 text-action" @click="editor.loadTrack(trackId)">Retry loading track</button>
-
-    <!-- Alert strip: draft banner, errors, quick-start tips -->
-    <TrackEditorTopAlertStrip
-      :show-draft-banner="showDraftBanner"
-      :error="editor.error.value"
-      :total-points="editor.totalPoints.value"
-      @restore-draft="handleRestoreDraft"
-      @delete-draft="handleDeleteDraft"
-    />
-
-    <p v-if="editor.recordedTrack?.value" class="m-0 bg-blue-50 px-4 py-2 text-sm text-ink" role="note">This is a GPS recording. Description changes keep its measurements; changing the route creates a separate copy when you save.</p>
-    <p v-if="editor.draftStorageError?.value" class="m-0 bg-amber-50 px-4 py-2 text-sm text-ink" role="alert">{{ editor.draftStorageError.value }}</p>
-    <div v-if="editor.draftConflict?.value" class="bg-amber-50 px-4 py-2 text-sm" role="alert">
-      This draft changed in another tab. Automatic backup is paused.
-      <button class="min-h-11 border-0 bg-transparent px-3 text-action" @click="handleRestoreDraft">Use other tab's draft</button>
-      <button class="min-h-11 border-0 bg-transparent px-3 text-action" @click="editor.keepLocalDraft">Keep this tab's work</button>
-    </div>
-    <section class="editor-map-stage" data-testid="editor-map-stage">
-        <section class="editor-map-region" data-testid="editor-map-region">
+    <section
+      :inert="editor.loading?.value"
+      :aria-busy="editor.loading?.value"
+      class="editor-map-stage relative flex min-h-0 flex-1"
+      data-testid="editor-map-stage"
+    >
+      <div v-if="panel" ref="panelElement" class="editor-panel" data-testid="editor-left-panel">
+        <TrackEditorLeftPanel
+          :active-tab="panel"
+          :can-duplicate="!!editor.savedTrackId.value && !editor.isDirty.value && !editor.draftConflict?.value"
+          :name-placeholder="
+            trackId || editor.savedTrackId.value ? '' : editor.suggestedTrackName?.value || 'Based on distance'
+          "
+          @change-tab="handlePanel"
+          @close="handlePanel('')"
+          :track-name="editor.trackName.value"
+          :track-description="editor.trackDescription.value"
+          :track-categories="editor.trackCategories.value"
+          :total-points="editor.totalPoints.value"
+          :total-distance-km="editor.totalDistanceKm.value"
+          :estimated-time-minutes="editor.estimatedTimeMinutes.value"
+          :segment-stats="editor.segmentStats.value"
+          :active-segment-index="editor.activeSegmentIndex.value"
+          :highlighted-segment-index="highlightedSegmentIndex"
+          :pois="editor.pois.value"
+          :fragment-info="fragmentInfo ?? undefined"
+          :optimizer-target-ratio="editor.optimizerTargetRatio.value"
+          :optimizer-preview="editor.optimizerPreview.value ?? undefined"
+          :optimizer-stats="editor.optimizerStats.value ?? undefined"
+          :optimizer-loading="editor.optimizerLoading.value"
+          :optimizer-error="editor.optimizerError.value ?? undefined"
+          @update:track-name="editor.trackName.value = $event"
+          @update:track-description="editor.trackDescription.value = $event"
+          @update:track-categories="editor.trackCategories.value = $event"
+          @update-segment-name="editor.setSegmentName"
+          @update-segment-color="editor.setSegmentColor"
+          @update:optimizer-target-ratio="editor.setOptimizerTargetRatio"
+          @add-segment="editor.addSegment"
+          @delete-segment="editor.deleteSegment"
+          @reverse-segment="editor.reverseSegment"
+          @set-active-segment="editor.setActiveSegment"
+          @join-segments="handleJoinSegments"
+          @new-track-from-segment="handleNewTrackFromSegment"
+          @clear-fragment="editor.clearFragmentSelection"
+          @delete-fragment-connect="handleDeleteFragmentConnect"
+          @delete-fragment-split="handleDeleteFragmentSplit"
+          @reverse-fragment="handleReverseFragment"
+          @reroute-fragment="handleRerouteFragment"
+          @close-loop="handleCloseLoop"
+          @close-loop-same-way="handleCloseLoopSameWay"
+          @close-loop-different-route="handleCloseLoopDifferentRoute"
+          @export-fragment="handleExportFragment"
+          @reverse-track="handleReverseTrack"
+          @duplicate-track="handleDuplicateTrack"
+          @preview-optimization="editor.previewOptimization"
+          @apply-optimization="handleApplyOptimization"
+          @clear-optimization="editor.clearOptimizationPreview"
+          @download-optimization="editor.downloadOptimizationPreview"
+          @hover-segment="(i) => (highlightedSegmentIndex = i)"
+          @leave-segment="() => (highlightedSegmentIndex = undefined)"
+        >
+          <template #context>
+            <p v-if="editor.segmentStats.value.length > 1" class="mt-0 text-sm font-semibold">
+              Segment {{ editor.activeSegmentIndex.value + 1 }} of {{ editor.segmentStats.value.length }}
+            </p>
+            <TrackEditorPointControls
+              :key="editor.activeSegmentIndex.value"
+              :selected-point-index="selectedPoint?.segIndex === editor.activeSegmentIndex.value ? selectedPoint.pointIndex : undefined"
+              :can-reroute="editor.routing.mode.value === 'auto' && editor.routing.graphReady?.value"
+              :routing-profile="editor.routing.profile.value"
+              @reorder="handleReorder"
+              @reroute="handleReroute"
+              :points="editor.segments.value[editor.activeSegmentIndex.value]?.points || []"
+              :anchors="editor.segments.value[editor.activeSegmentIndex.value]?.waypoints || []"
+              @add="handleAddWaypoint"
+              @focus="handlePointFocus"
+              @promote="editor.promoteToWaypoint(editor.activeSegmentIndex.value, $event)"
+              @move="(index, lat, lon) => handleMoveWaypoint(editor.activeSegmentIndex.value, index, lat, lon)"
+              @delete="handleDeleteWaypoint(editor.activeSegmentIndex.value, $event)"
+              @fragment="handleSelectFragmentPoint(editor.activeSegmentIndex.value, $event)"
+            />
+            <TrackEditorInspectorPois
+              :pois="editor.pois.value"
+              @delete-poi="handleDeletePoi"
+              @update-poi="handleUpdatePoi"
+            />
+          </template>
+        </TrackEditorLeftPanel>
+      </div>
+      <div class="editor-canvas relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <section
+          class="editor-map-region relative isolate min-h-0 flex-1"
+          data-testid="editor-map-region"
+          aria-label="Route map"
+        >
           <TrackEditorMap
             ref="editorMap"
             :segments="editor.segments.value"
@@ -61,17 +137,15 @@
             :snap-to-road-mode="editor.snapToRoadMode.value"
             :snap-to-point="editor.routing.snapToPoint"
             :fragment-selection="editor.fragmentSelection.value"
-            :optimizer-preview-segments="
-              editor.optimizerPreview.value?.segments || []
-            "
-            :hover-marker="chartHoverMarker"
-            :focus-marker="keyboardFocusMarker"
+            :optimizer-preview-segments="editor.optimizerPreview.value?.segments || []"
+            :hover-marker="chartHoverMarker ?? undefined"
+            :focus-marker="keyboardFocusMarker ?? undefined"
             :highlighted-segment-index="highlightedSegmentIndex"
             :show-distance-markers="showDistanceMarkers"
             :estimated-time-minutes="editor.estimatedTimeMinutes.value"
             @add-waypoint="handleAddWaypoint"
             @trace-stroke="editor.appendTrace"
-            :viewport="editor.viewport?.value"
+            :viewport="editor.viewport?.value ?? undefined"
             @viewport-change="editor.setViewport"
             @move-waypoint="handleMoveWaypoint"
             @delete-waypoint="handleDeleteWaypoint"
@@ -86,133 +160,140 @@
             @new-track-from-segment="handleNewTrackFromSegment"
             @focus-waypoint="handleFocusWaypoint"
             @hover-segment="(i) => (highlightedSegmentIndex = i)"
-            @leave-segment="() => (highlightedSegmentIndex = null)"
+            @leave-segment="() => (highlightedSegmentIndex = undefined)"
             @reverse-segment="handleReverseSegmentMap"
             @join-segments-visual="handleJoinSegmentsVisual"
             @shortcut-between-points="handleShortcutBetweenPoints"
           />
-        </section>
 
-        <div class="editor-overlay-layer" data-testid="editor-overlay-layer">
-          <!-- Left rail: mode switching + undo/redo + POI -->
-          <nav class="editor-left-rail" data-testid="editor-left-rail">
+          <div
+            class="editor-overlay-layer pointer-events-none absolute inset-0 flex items-end justify-center"
+            data-testid="editor-overlay-layer"
+          >
             <TrackEditorLeftRail
+              data-testid="editor-left-rail"
               :mode="editor.editorMode.value"
-              :can-undo="editor.canUndo.value"
-              :can-redo="editor.canRedo.value"
+              :panel="panel"
               :poi-mode="poiMode"
-              @set-mode="editor.setMode"
-              @undo="editor.handleUndo"
-              @redo="editor.handleRedo"
-              @toggle-poi-mode="poiMode = !poiMode"
+              :routing-mode="editor.routing.mode.value"
+              :routing-profile="editor.routing.profile.value"
+              :follow-activity="editor.followActivity?.value"
+              @set-tool="handleTool"
+              @set-routing-profile="editor.setRoutingProfile"
+              @toggle-poi-mode="handlePoiMode"
+              @open-panel="handleToolPanel"
             />
-          </nav>
-
-          <!-- Left panel: tabbed content (no header/alerts) -->
-          <aside class="editor-left-panel" :data-sheet="sheetState" data-testid="editor-left-panel">
-            <button class="sheet-toggle min-h-11 w-full border-0 bg-surface px-4 text-left text-ink" :aria-expanded="sheetState !== 'collapsed'" @click="sheetState = sheetState === 'collapsed' ? 'medium' : sheetState === 'medium' ? 'full' : 'collapsed'">{{ sheetState === 'collapsed' ? 'Open route panel' : sheetState === 'medium' ? 'Expand route panel' : 'Collapse route panel' }}</button>
-            <TrackEditorLeftPanel
-              :track-name="editor.trackName.value"
-              :track-description="editor.trackDescription.value"
-              :track-categories="editor.trackCategories.value"
-              :total-points="editor.totalPoints.value"
-              :total-distance-km="editor.totalDistanceKm.value"
-              :estimated-time-minutes="editor.estimatedTimeMinutes.value"
-              :manual-routing-percent="editor.manualRoutingPercent.value"
-              :segment-stats="editor.segmentStats.value"
-              :active-segment-index="editor.activeSegmentIndex.value"
-              :highlighted-segment-index="highlightedSegmentIndex"
-              :pois="editor.pois.value"
-              :elevation-profile="editor.elevationProfile.value"
-              :recorded-series="editor.recordedSeries?.value"
-              :elevation-stats="editor.elevationStats.value"
-              :elevation-loading="editor.elevationLoading.value"
-              :elevation-error="editor.elevationError.value"
-              :coordinate-data="editor.coordinateData.value"
-              :fragment-info="fragmentInfo"
-              :optimizer-target-ratio="editor.optimizerTargetRatio.value"
-              :optimizer-preview="editor.optimizerPreview.value"
-              :optimizer-stats="editor.optimizerStats.value"
-              :optimizer-loading="editor.optimizerLoading.value"
-              :optimizer-error="editor.optimizerError.value"
-              @update:track-name="editor.trackName.value = $event"
-              @update:track-description="editor.trackDescription.value = $event"
-              @update:track-categories="editor.trackCategories.value = $event"
-              @update-segment-name="editor.setSegmentName"
-              @update-segment-color="editor.setSegmentColor"
-              @update:optimizer-target-ratio="editor.setOptimizerTargetRatio"
-              @add-segment="editor.addSegment"
-              @delete-segment="editor.deleteSegment"
-              @reverse-segment="editor.reverseSegment"
-              @set-active-segment="editor.setActiveSegment"
-              @join-segments="handleJoinSegments"
-              @new-track-from-segment="handleNewTrackFromSegment"
-              @clear-fragment="editor.clearFragmentSelection"
-              @delete-fragment-connect="handleDeleteFragmentConnect"
-              @delete-fragment-split="handleDeleteFragmentSplit"
-              @reverse-fragment="handleReverseFragment"
-              @reroute-fragment="handleRerouteFragment"
-              @close-loop="handleCloseLoop"
-              @close-loop-same-way="handleCloseLoopSameWay"
-              @close-loop-different-route="handleCloseLoopDifferentRoute"
-              @export-fragment="handleExportFragment"
-              @reverse-track="handleReverseTrack"
-              @duplicate-track="handleDuplicateTrack"
-              @preview-optimization="editor.previewOptimization"
-              @apply-optimization="handleApplyOptimization"
-              @clear-optimization="editor.clearOptimizationPreview"
-              @download-optimization="editor.downloadOptimizationPreview"
-              @chart-point-hover="handleElevationPointHover"
-              @chart-point-leave="handleElevationPointLeave"
-              @chart-point-click="handleElevationPointClick"
-              @hover-segment="(i) => (highlightedSegmentIndex = i)"
-              @leave-segment="() => (highlightedSegmentIndex = null)"
-            >
-              <template #context>
-                <TrackEditorPointControls :points="editor.segments.value[editor.activeSegmentIndex.value]?.points || []" :anchors="editor.segments.value[editor.activeSegmentIndex.value]?.waypoints || []"
-                  @add="handleAddWaypoint" @focus="handleFocusWaypoint(editor.activeSegmentIndex.value, $event)"
-                  @promote="editor.promoteToWaypoint(editor.activeSegmentIndex.value, $event)"
-                  @move="(index, lat, lon) => handleMoveWaypoint(editor.activeSegmentIndex.value, index, lat, lon)"
-                  @delete="handleDeleteWaypoint(editor.activeSegmentIndex.value, $event)"
-                  @fragment="handleSelectFragmentPoint(editor.activeSegmentIndex.value, $event)" />
-            <TrackEditorInspector
-              :editor-mode="editor.editorMode.value"
-              :total-points="editor.totalPoints.value"
-              :poi-mode="poiMode"
-              :segment-stats="editor.segmentStats.value"
-              :active-segment-index="editor.activeSegmentIndex.value"
-              :pois="editor.pois.value"
-              :fragment-info="fragmentInfo"
-              @delete-poi="handleDeletePoi"
-              @update-poi="handleUpdatePoi"
-            />
-              </template>
-            </TrackEditorLeftPanel>
-          </aside>
-
-
+            <div class="map-navigation editor-surface pointer-events-auto absolute right-3 grid overflow-hidden">
+              <button class="editor-control" title="Zoom in" aria-label="Zoom in" @click="editorMap?.zoomIn()">
+                <Plus :size="19" />
+              </button>
+              <button class="editor-control" title="Zoom out" aria-label="Zoom out" @click="editorMap?.zoomOut()">
+                <Minus :size="19" />
+              </button>
+              <button
+                class="editor-control"
+                title="Fit route"
+                aria-label="Fit route"
+                :disabled="!editor.totalPoints.value"
+                @click="editorMap?.fitBounds()"
+              >
+                <Scan :size="18" />
+              </button>
+            </div>
+            <div class="map-notices absolute flex flex-col items-center gap-1 text-center">
+              <div v-if="editor.loading?.value" class="editor-surface px-3 py-2 text-sm" role="status">
+                Loading track…
+              </div>
+              <button
+                v-if="trackId && editor.loadFailed?.value"
+                class="editor-surface pointer-events-auto min-h-11 px-4 text-action"
+                @click="handleLoadTrack(trackId)"
+              >
+                Retry loading track
+              </button>
+              <div
+                v-if="routeError"
+                class="editor-surface pointer-events-auto flex flex-wrap items-center justify-center px-3 text-sm"
+                role="alert"
+                data-testid="route-unavailable"
+              >
+                {{ routeError }}
+                <button class="editor-control px-2 text-action" @click="handleSwitchToManual">
+                  Draw straight
+                </button>
+                <button class="editor-control" aria-label="Dismiss routing message" @click="routeError = ''">
+                  <X :size="16" />
+                </button>
+              </div>
+              <TrackEditorTopAlertStrip
+                :dirty="editor.isDirty.value"
+                :hint="drawingHint"
+                :show-draft-banner="showDraftBanner && !editor.draftConflict?.value && editor.hasDraft.value"
+                :error="editor.error.value"
+                :total-points="editor.totalPoints.value"
+                @restore-draft="handleRestoreDraft"
+                @delete-draft="handleDeleteDraft"
+              />
+            </div>
+          </div>
+        </section>
+        <div class="editor-profile shrink-0" :class="{ 'is-expanded': profileExpanded, 'panel-open': panel }">
+          <TrackEditorProfile
+            :expanded="profileExpanded"
+            @update:expanded="handleProfileExpanded"
+            :elevation-profile="editor.elevationProfile.value"
+            :elevation-stats="editor.elevationStats.value"
+            :coordinate-data="editor.coordinateData.value"
+            :segment-starts="segmentStarts"
+            :total-distance-km="editor.totalDistanceKm.value"
+            :estimated-time-minutes="editor.estimatedTimeMinutes.value"
+            :elevation-loading="editor.elevationLoading.value"
+            :elevation-error="editor.elevationError.value"
+            :recorded-series="editor.recordedSeries?.value"
+            @chart-point-hover="handleElevationPointHover"
+            @chart-point-click="handleElevationPointClick"
+            @chart-point-leave="handleElevationPointLeave"
+          />
         </div>
-      </section>
+      </div>
+    </section>
+    <p v-if="editor.recordedTrack?.value" class="m-0 bg-blue-50 px-4 py-2 text-sm text-ink" role="note">
+      This is a GPS recording. Route edits save a copy. Editing details keeps the original measurements.
+    </p>
+    <p v-if="editor.draftStorageError?.value" class="m-0 bg-amber-50 px-4 py-2 text-sm text-ink" role="alert">
+      {{ editor.draftStorageError.value }}
+    </p>
+    <div v-if="editor.draftConflict?.value" class="bg-amber-50 px-4 py-2 text-sm" role="alert">
+      {{ editor.hasDraft.value ? "This draft changed in another tab." : "The other tab removed this draft." }}
+      Automatic backup is paused.
+      <button v-if="editor.hasDraft.value" class="min-h-11 border-0 bg-transparent px-3 text-action" @click="handleRestoreDraft">
+        Use other tab's draft
+      </button>
+      <button class="min-h-11 border-0 bg-transparent px-3 text-action" @click="showDraftBanner = false; editor.keepLocalDraft()">
+        Keep this tab's work
+      </button>
+    </div>
 
+    <TrackEditorShortcuts ref="shortcuts" />
     <!-- Toast notifications -->
-    <Toast
-      :message="toast.message"
-      :type="toast.type"
-      :duration="toast.duration"
-    />
+    <Toast :message="toast.message" :type="toast.type" :duration="toast.duration" />
   </div>
 </template>
 
-<script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+<script setup lang="ts">
+import type { LatLngTuple, Poi } from "@/types";
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { useConfirm } from "../composables/useConfirm";
 import { useTrackEditor } from "../composables/useTrackEditor";
 import { useToastStore } from "../stores/toast.js";
+import TrackEditorShortcuts from "../components/editor/TrackEditorShortcuts.vue";
 import TrackEditorMap from "../components/TrackEditorMap.vue";
 import TrackEditorPointControls from "../components/editor/TrackEditorPointControls.vue";
 import TrackEditorLeftPanel from "../components/editor/TrackEditorLeftPanel.vue";
-import TrackEditorInspector from "../components/editor/TrackEditorInspector.vue";
+import TrackEditorInspectorPois from "../components/editor/TrackEditorInspectorPois.vue";
+import TrackEditorProfile from "../components/editor/TrackEditorProfile.vue";
+import { Minus, Plus, Scan, X } from "lucide-vue-next";
 import TrackEditorTopBar from "../components/editor/TrackEditorTopBar.vue";
 import TrackEditorTopAlertStrip from "../components/editor/TrackEditorTopAlertStrip.vue";
 import TrackEditorLeftRail from "../components/editor/TrackEditorLeftRail.vue";
@@ -223,31 +304,52 @@ const router = useRouter();
 const toastStore = useToastStore();
 const { showToast } = toastStore;
 const toast = computed(() => ({
-    message: toastStore.message,
-    type: toastStore.type,
-    duration: toastStore.duration
+  message: toastStore.message,
+  type: toastStore.type,
+  duration: toastStore.duration,
 }));
 
 // Determine if editing existing track
-const trackId = computed(() => route.params.id ?? null);
-const sheetState = ref("medium");
+const trackId = computed(() => typeof route.params.id === "string" ? route.params.id : null);
+const shortcuts = ref<InstanceType<typeof TrackEditorShortcuts>>();
+const panel = ref("");
+const profileExpanded = ref(false);
 const editor = useTrackEditor({ trackId: trackId.value });
 const { showConfirm } = useConfirm();
 async function confirmEditorLeave() {
   if (!editor.isDirty.value) return true;
-  return showConfirm({title:'Leave editor?',message:editor.draftStorageError?.value ? 'Your changes are not backed up on this device. Leaving may lose them.' : 'Your changes are not saved to the track. A local draft is kept on this device.',confirmText:'Leave editor',cancelText:'Keep editing'});
+  editor.flushDraft?.();
+  return showConfirm({
+    title: "Leave editor?",
+    message:
+      editor.draftStorageError?.value || editor.draftRecoveryPending?.value || editor.draftConflict?.value
+        ? "Your changes are not backed up on this device. Leaving may lose them."
+        : "Your changes are not saved to the track. A local draft is kept on this device.",
+    confirmText: "Leave editor",
+    cancelText: "Keep editing",
+  });
 }
 onBeforeRouteLeave(confirmEditorLeave);
 onBeforeRouteUpdate(confirmEditorLeave);
 
-const editorMap = ref(null);
+const editorMap = ref<InstanceType<typeof TrackEditorMap>>();
 const showDraftBanner = ref(false);
 const poiMode = ref(false);
-const chartHoverMarker = ref(null);
+interface ProfileSelection {
+  coordinateIndex?: number | null;
+  index?: number;
+  isFixed?: boolean;
+  latlng?: LatLngTuple | null;
+  distanceKm?: number;
+  elevation?: number;
+}
+const chartHoverMarker = ref<ProfileSelection | null>(null);
 const isChartPointFixed = ref(false);
-const selectedPointIndex = ref(null);
-const keyboardFocusMarker = ref(null);
-const highlightedSegmentIndex = ref(null);
+const selectedPoint = ref<{segIndex:number; pointIndex:number} | null>(null);
+const selectedPointIndex = computed(() => selectedPoint.value &&
+  findGlobalIndexBySegment(selectedPoint.value.segIndex, selectedPoint.value.pointIndex));
+const keyboardFocusMarker = ref<{latlng: LatLngTuple} | null>(null);
+const highlightedSegmentIndex = ref<number>();
 const showDistanceMarkers = ref(false);
 
 const fragmentInfo = computed(() => {
@@ -262,12 +364,8 @@ const fragmentInfo = computed(() => {
   }
 
   const hasEnd = selection.endIdx !== null && selection.endIdx !== undefined;
-  const low = hasEnd
-    ? Math.min(selection.startIdx, selection.endIdx)
-    : selection.startIdx;
-  const high = hasEnd
-    ? Math.max(selection.startIdx, selection.endIdx)
-    : selection.startIdx;
+  const low = hasEnd ? Math.min(selection.startIdx, selection.endIdx ?? selection.startIdx) : selection.startIdx;
+  const high = hasEnd ? Math.max(selection.startIdx, selection.endIdx ?? selection.startIdx) : selection.startIdx;
 
   return {
     segIndex: selection.segIndex,
@@ -279,51 +377,222 @@ const fragmentInfo = computed(() => {
 });
 
 // ── Handlers ──────────────────────────────────────────
-function handleAddWaypoint(lat, lng) {
-  const added = editor.addWaypoint(lat, lng, {
-    onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
+const activeSegment = computed(() => editor.segments.value[editor.activeSegmentIndex.value]);
+const segmentStarts = computed(() => {
+  const starts = [];
+  let index = 0;
+  for (const segment of editor.segments.value) {
+    if (segment.points.length) starts.push(index);
+    index += segment.points.length;
+  }
+  return starts;
+});
+const pendingPoints = ref<[number,number,boolean][]>([]);
+const routeError = ref("");
+const saveReason = computed(() => {
+  if (pendingPoints.value.length) return "Waiting for road routing";
+  if (editor.loading?.value) return "Loading track…";
+  if (editor.loadFailed?.value) return "Reload the track before saving";
+  if (editor.canSave.value) return "";
+  if (editor.totalPoints.value < 2) return "Add two points to save";
+  if (editor.segments.value.some((s) => s.points.length === 1)) return "Each segment needs two points";
+  if (!editor.trackName.value.trim() && (trackId.value || editor.savedTrackId.value))
+    return "Add a track name in Details";
+  if (editor.draftConflict?.value) return "Resolve the draft conflict";
+  return "Check track details";
+});
+const drawingHint = computed(() => {
+  if (routeError.value || editor.loading?.value || editor.error.value) return "";
+  if (poiMode.value) return "Tap the map to add a place";
+  if (editor.editorMode.value === "view") return "View only · select Auto or Straight to draw";
+  if (editor.editorMode.value === "trace") return "Drag on the map to trace a line";
+  if (editor.editorMode.value === "fragment")
+    return fragmentInfo.value?.complete ? "Open Tools to edit this section" : "Choose two points on the route";
+  if (editor.routing.mode.value === "auto") {
+    if (editor.routing.graphError.value) return "";
+    if (editor.routing.graphLoading.value)
+      return pendingPoints.value.length ? "Calculating route…" : "Loading roads…";
+  }
+  return editor.totalPoints.value >= 2 ? saveReason.value : "";
+});
+const panelElement = ref<HTMLElement>();
+let panelTrigger: HTMLElement | null = null;
+function handlePanel(next: string, trigger?: HTMLElement | null) {
+  if (next && (trigger || !panel.value)) {
+    const source = trigger ?? document.activeElement;
+    if (source instanceof HTMLElement && !panelElement.value?.contains(source)) panelTrigger = source;
+  }
+  panel.value = next;
+  if (next && window.innerWidth < 760) handleProfileExpanded(false);
+  if (!next) {
+    const source = panelTrigger;
+    panelTrigger = null;
+    nextTick(() => source?.isConnected && source.focus({preventScroll:true}));
+    return;
+  }
+  nextTick(() => {
+    const section = panelElement.value;
+    if (!section || panel.value !== next) return;
+    const target = next === "description" ? "#track-name" : "button[aria-pressed=true]";
+    section.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   });
-  if (!added && editor.totalPoints.value >= 100_000) {
-    showToast("Point limit reached (100,000)", "error");
+}
+function handleOpenTools() {
+  handlePanel("review", document.querySelector('[data-testid="top-bar-overflow-toggle"]'));
+}
+function handleEditDetails() {
+  handlePanel("description", document.querySelector('[data-testid="edit-track-details"]'));
+}
+function handleToolPanel(next: string) {
+  handlePanel(panel.value === next ? "" : next,
+    document.querySelector(next === "route" ? '[data-testid="route-points"]' : '.toolbelt [aria-label="Details"]'));
+}
+function handleProfileExpanded(value: boolean) {
+  profileExpanded.value = value;
+  if (!value) handleElevationPointLeave();
+  if (value && window.innerWidth < 760 && panel.value) {
+    panelTrigger = null;
+    handlePanel("");
   }
 }
+function handleResize() {
+  if (window.innerWidth < 760 && panel.value && profileExpanded.value) handleProfileExpanded(false);
+}
+function handleTool(tool: string) {
+  poiMode.value = false;
+  if (tool === "straight") {
+    editor.routing.setMode("manual");
+    editor.setMode("edit");
+  } else if (tool === "edit" || tool === "fragment" || tool === "routing" || tool === "view" || tool === "trace") editor.setMode(tool);
+}
+function handlePoiMode() {
+  poiMode.value = !poiMode.value;
+  if (poiMode.value) editor.setMode("edit");
+}
+function handlePointFocus(index: number) {
+  const global = findGlobalIndexBySegment(editor.activeSegmentIndex.value, index);
+  if (global !== null) setKeyboardFocusByIndex(global);
+}
+function handleReorder(index: number, direction: -1 | 1) {
+  const position = activeSegment.value.waypoints.indexOf(index);
+  if (editor.reorderWaypoint(editor.activeSegmentIndex.value, index, direction)) {
+    const next = activeSegment.value.waypoints[position + direction];
+    if (next !== undefined) handlePointFocus(next);
+  } else {
+    showToast("Cannot connect these points. Try Straight or move them closer to a road.", "warning");
+  }
+}
+async function handleReroute() {
+  if ((activeSegment.value?.waypoints.length ?? 0) < 2) return showToast("Add two route points first.", "info");
+  if (editor.routing.mode.value !== "auto" || !editor.routing.graphReady.value)
+    return showToast("Select Auto and wait for roads to load.", "info");
+  const index = editor.activeSegmentIndex.value;
+  const profile = editor.routing.profile.value;
+  if (
+    !(await showConfirm({
+      title: "Recalculate this segment?",
+      message:
+        "Follow " +
+        profile +
+        " routes between the current points. This replaces the existing line and can be undone.",
+      confirmText: "Recalculate",
+      cancelText: "Keep line",
+    }))
+  )
+    return;
+  if (editor.routing.profile.value !== profile || index !== editor.activeSegmentIndex.value) return;
+  if (!editor.rerouteSegment(index))
+    showToast("Could not connect all points. The existing line is unchanged.", "warning");
+}
+function handleUndo() {
+  if (pendingPoints.value.length) pendingPoints.value.pop();
+  else editor.handleUndo();
+}
+// Keep fast clicks while a road pack is downloading. They belong to this exact
+// mode, profile and endpoint, never to a later segment or a restored draft.
+watch(
+  [
+    editor.routing.profile,
+    editor.routing.mode,
+    editor.editorMode,
+    editor.activeSegmentIndex,
+    () => activeSegment.value?.points.at(-1),
+    poiMode,
+  ],
+  () => {
+    pendingPoints.value = [];
+    routeError.value = "";
+  },
+  { flush: "sync" },
+);
+watch(
+  [editor.routing.graphReady, editor.routing.graphLoading, editor.routing.graphError],
+  ([ready, loading, error]) => {
+    if (!pendingPoints.value.length || loading) return;
+    const queue = pendingPoints.value;
+    pendingPoints.value = [];
+    if (!ready || error) return;
+    for (const [lat, lng, straight] of queue) {
+      if (!handleAddWaypoint(lat, lng, straight)) break;
+    }
+  },
+);
+function handleAddWaypoint(lat: number, lng: number, straight = false) {
+  if (editor.loading?.value || editor.loadFailed?.value) return false;
+  if (
+    activeSegment.value?.points.length &&
+    (!straight || pendingPoints.value.length) &&
+    editor.routing.mode.value === "auto" &&
+    editor.routing.graphLoading.value
+  ) {
+    pendingPoints.value.push([lat, lng, straight]);
+    return true;
+  }
+  routeError.value = "";
+  const added = editor.addWaypoint(lat, lng, {
+    straight,
+    onRoutingNotAvailable: (message) => {
+      routeError.value = message;
+    },
+  });
+  if (!added && editor.totalPoints.value >= 100_000) showToast("Point limit reached (100,000)", "error");
+  return added;
+}
 
-function handleMoveWaypoint(segIndex, pointIndex, lat, lng) {
+function handleMoveWaypoint(segIndex: number, pointIndex: number, lat: number, lng: number) {
+  const position = editor.segments.value[segIndex]?.waypoints.indexOf(pointIndex);
   const ok = editor.moveWaypoint(segIndex, pointIndex, lat, lng, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
   });
-  if (!ok) {
-    showToast(
-      "Route not found. Add intermediate points or switch to manual mode.",
-      "warning",
-      5000
-    );
+  if (ok) {
+    handleFocusWaypoint(segIndex, editor.segments.value[segIndex]?.waypoints[position] ?? pointIndex);
+  } else {
+    showToast("Route not found. Add intermediate points or switch to manual mode.", "warning", 5000);
   }
 }
 
-function handleDeleteWaypoint(segIndex, pointIndex) {
+function handleDeleteWaypoint(segIndex: number, pointIndex: number) {
   const ok = editor.deleteWaypoint(segIndex, pointIndex, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
   });
-  if (!ok) {
+  if (ok) {
+    selectedPoint.value = null;
+    keyboardFocusMarker.value = null;
+  } else {
     showToast("Unable to delete this point in the segment.", "warning", 4000);
   }
 }
 
-function handleInsertWaypoint(segIndex, afterIndex, lat, lng) {
+function handleInsertWaypoint(segIndex: number, afterIndex: number, lat: number, lng: number) {
   const ok = editor.insertWaypoint(segIndex, afterIndex, lat, lng, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
   });
   if (!ok) {
-    showToast(
-      "Route not found. Add intermediate points or switch to manual mode.",
-      "warning",
-      5000
-    );
+    showToast("Route not found. Add intermediate points or switch to manual mode.", "warning", 5000);
   }
 }
 
-function handleCutSegment(segIndex, afterIndex, lat, lng) {
+function handleCutSegment(segIndex: number, afterIndex: number, lat: number, lng: number) {
   const ok = editor.cutSegmentAt(segIndex, afterIndex, lat, lng, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
   });
@@ -339,20 +608,34 @@ function handleReloadGraph() {
 }
 
 function handleSwitchToManual() {
-  editor.routing.setMode("manual");
+  handleTool("straight");
 }
 
 async function handleSave() {
+  if (editor.saving.value) return;
+  if (saveReason.value) return showToast(saveReason.value, "info");
   const id = await editor.saveTrack();
-  if (id) {
-    showToast("Track saved", "success");
-    router.push({ name: "Track", params: { id } });
-  } else if (editor.error.value) {
-    showToast(editor.error.value, "error", 5000);
+  if (!id) return;
+  if (editor.isDirty.value || editor.draftConflict?.value) {
+    showToast("Earlier version saved. Save again to include your latest changes.", "info");
+    return;
   }
+  showToast("Track saved", "success");
+  router.push({ name: "Track", params: { id } });
 }
 
-function handleRestoreDraft() {
+async function handleRestoreDraft() {
+  if (editor.saving.value) return showToast("Wait for the current save to finish.", "info");
+  if (
+    editor.isDirty.value &&
+    !(await showConfirm({
+      title: "Replace current changes?",
+      message: "Restoring the draft will replace your work in this tab.",
+      confirmText: "Restore draft",
+      cancelText: "Keep working",
+    }))
+  )
+    return;
   const ok = editor.restoreDraft();
   if (ok) {
     showDraftBanner.value = false;
@@ -362,14 +645,24 @@ function handleRestoreDraft() {
   }
 }
 
-function handleDeleteDraft() {
-  editor.deleteDraft();
+async function handleDeleteDraft() {
+  if (
+    !(await showConfirm({
+      title: "Discard saved draft?",
+      message: "The previous local draft will be removed. Your open route will stay here.",
+      confirmText: "Discard draft",
+      cancelText: "Keep draft",
+    }))
+  )
+    return;
+  if (!editor.deleteDraft()) return;
   showDraftBanner.value = false;
   showToast("Draft deleted", "info");
 }
 
-async function handleAddPoi(lat, lng) {
+async function handleAddPoi(lat: number, lng: number) {
   const name = window.prompt("POI name (optional):");
+  if (name === null) return;
   const result = await editor.addPoi(lat, lng, name || "");
   if (!result?.ok) return;
   showToast("POI added", "success");
@@ -378,7 +671,7 @@ async function handleAddPoi(lat, lng) {
   }
 }
 
-async function handleUpdatePoi(poiIndex, updates) {
+async function handleUpdatePoi(poiIndex: number, updates: Partial<Poi>) {
   const result = await editor.updatePoi(poiIndex, updates);
   if (result?.ok) {
     showToast("POI updated", "success");
@@ -387,7 +680,7 @@ async function handleUpdatePoi(poiIndex, updates) {
   }
 }
 
-async function handleDeletePoi(poiIndex) {
+async function handleDeletePoi(poiIndex: number) {
   const result = await editor.deletePoi(poiIndex);
   if (result?.ok) {
     showToast("POI deleted", "success");
@@ -409,12 +702,12 @@ function handleJoinSegments() {
   showToast("Segments merged", "success");
 }
 
-function handleReverseSegmentMap(segIndex) {
+function handleReverseSegmentMap(segIndex: number) {
   editor.reverseSegment(segIndex);
   showToast("Segment reversed", "success");
 }
 
-function handleJoinSegmentsVisual(originSegIdx, targetSegIdx) {
+function handleJoinSegmentsVisual(originSegIdx: number, targetSegIdx: number) {
   const segCount = editor.segments.value.length;
   if (segCount < 2) {
     showToast("You need at least 2 segments to merge", "warning");
@@ -434,7 +727,7 @@ function handleJoinSegmentsVisual(originSegIdx, targetSegIdx) {
   }
 }
 
-function handleShortcutBetweenPoints(segIdx, fromIdx, toIdx) {
+function handleShortcutBetweenPoints(segIdx: number, fromIdx: number, toIdx: number) {
   const ok = editor.shortcutBetweenPoints(segIdx, fromIdx, toIdx);
   if (ok) {
     showToast("Shortcut applied", "success");
@@ -443,7 +736,7 @@ function handleShortcutBetweenPoints(segIdx, fromIdx, toIdx) {
   }
 }
 
-function handleSelectFragmentPoint(segIdx, pointIdx) {
+function handleSelectFragmentPoint(segIdx: number, pointIdx: number) {
   if (editor.editorMode.value !== "fragment") return;
   editor.setFragmentPoint(segIdx, pointIdx);
 }
@@ -451,11 +744,7 @@ function handleSelectFragmentPoint(segIdx, pointIdx) {
 function handleDeleteFragmentConnect() {
   const range = editor.getFragmentRange();
   if (!range) return;
-  const ok = editor.deleteFragmentConnect(
-    range.segIndex,
-    range.startIdx,
-    range.endIdx
-  );
+  const ok = editor.deleteFragmentConnect(range.segIndex, range.startIdx, range.endIdx);
   if (!ok) {
     showToast("Select a fragment with at least 3 points.", "warning");
   } else {
@@ -466,11 +755,7 @@ function handleDeleteFragmentConnect() {
 function handleDeleteFragmentSplit() {
   const range = editor.getFragmentRange();
   if (!range) return;
-  const ok = editor.deleteFragmentSplit(
-    range.segIndex,
-    range.startIdx,
-    range.endIdx
-  );
+  const ok = editor.deleteFragmentSplit(range.segIndex, range.startIdx, range.endIdx);
   if (!ok) {
     showToast("Fragment split requires at least two valid parts.", "warning");
   } else {
@@ -481,11 +766,7 @@ function handleDeleteFragmentSplit() {
 function handleReverseFragment() {
   const range = editor.getFragmentRange();
   if (!range) return;
-  const ok = editor.reverseFragment(
-    range.segIndex,
-    range.startIdx,
-    range.endIdx
-  );
+  const ok = editor.reverseFragment(range.segIndex, range.startIdx, range.endIdx);
   if (!ok) {
     showToast("Select a fragment with at least 2 points.", "warning");
   } else {
@@ -497,14 +778,9 @@ function handleReverseFragment() {
 function handleRerouteFragment() {
   const range = editor.getFragmentRange();
   if (!range) return;
-  const ok = editor.rerouteFragment(
-    range.segIndex,
-    range.startIdx,
-    range.endIdx,
-    {
-      onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
-    }
-  );
+  const ok = editor.rerouteFragment(range.segIndex, range.startIdx, range.endIdx, {
+    onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
+  });
   if (!ok) {
     showToast("Unable to reroute fragment.", "warning");
   } else {
@@ -515,10 +791,7 @@ function handleRerouteFragment() {
 function handleCloseLoop() {
   const ok = editor.closeLoop();
   if (!ok) {
-    showToast(
-      "Loop requires at least 3 points and a gap from the start.",
-      "warning"
-    );
+    showToast("Loop requires at least 3 points and a gap from the start.", "warning");
   } else {
     showToast("Loop closed.", "success");
   }
@@ -527,10 +800,7 @@ function handleCloseLoop() {
 function handleCloseLoopSameWay() {
   const ok = editor.closeLoopSameWay();
   if (!ok) {
-    showToast(
-      "Requires at least 2 points and a gap from the start.",
-      "warning"
-    );
+    showToast("Requires at least 2 points and a gap from the start.", "warning");
   } else {
     showToast("Return path added (same way).", "success");
   }
@@ -538,14 +808,10 @@ function handleCloseLoopSameWay() {
 
 function handleCloseLoopDifferentRoute() {
   const ok = editor.closeLoopDifferentRoute({
-    onRoutingNotAvailable: () =>
-      showToast("Routing data not loaded yet — try again.", "warning"),
+    onRoutingNotAvailable: () => showToast("Routing data not loaded yet — try again.", "warning"),
   });
   if (!ok) {
-    showToast(
-      "Could not find a return route. Try manually or use 'Same way back'.",
-      "warning"
-    );
+    showToast("Could not find a return route. Try manually or use 'Same way back'.", "warning");
   } else {
     showToast("Return path added via different route.", "success");
   }
@@ -570,7 +836,10 @@ function handleReverseTrack() {
 }
 
 async function handleDuplicateTrack() {
-  if (editor.isDirty.value) { showToast('Save your changes before making a copy.', 'warning'); return; }
+  if (editor.isDirty.value) {
+    showToast("Save your changes before making a copy.", "warning");
+    return;
+  }
   const result = await editor.duplicateTrack();
   if (!result?.ok) {
     showToast(result?.error || "Unable to duplicate track", "error", 5000);
@@ -580,7 +849,7 @@ async function handleDuplicateTrack() {
   router.push({ name: "Track", params: { id: result.id } });
 }
 
-async function handleNewTrackFromSegment(segIndex) {
+async function handleNewTrackFromSegment(segIndex: number) {
   const result = await editor.createTrackFromSegment(segIndex);
   if (!result?.ok) {
     showToast(result?.error || "Unable to create track", "error", 5000);
@@ -599,26 +868,30 @@ function handleApplyOptimization() {
   }
 }
 
-async function handleExport(format) {
+async function handleExport(format: string) {
   if (editor.isDirty.value) {
-    showToast('Save your changes before exporting this track.', 'warning');
+    showToast("Save your changes before exporting this track.", "warning");
     return;
   }
+  if (format !== "gpx" && format !== "kml" && format !== "geojson") return;
   try {
     const exported = await editor.exportTrack(format);
-    showToast(exported ? `Export ${format.toUpperCase()} started` : 'Export failed. Please retry.', exported ? 'success' : 'error');
+    showToast(
+      exported ? `Export ${format.toUpperCase()} started` : "Export failed. Please retry.",
+      exported ? "success" : "error",
+    );
   } catch {
     showToast("Export error", "error");
   }
 }
 
 // ── Elevation chart interactions ─────────────────────────
-function getChartIndex(payload) {
+function getChartIndex(payload: ProfileSelection) {
   if (!payload) return null;
   return payload.coordinateIndex ?? payload.index ?? null;
 }
 
-function findSegmentPointByIndex(globalIndex) {
+function findSegmentPointByIndex(globalIndex: number | null) {
   if (globalIndex === null || globalIndex === undefined) return null;
   let offset = 0;
   for (let segIndex = 0; segIndex < editor.segments.value.length; segIndex++) {
@@ -631,7 +904,7 @@ function findSegmentPointByIndex(globalIndex) {
   return null;
 }
 
-function findGlobalIndexBySegment(segIndex, pointIndex) {
+function findGlobalIndexBySegment(segIndex: number, pointIndex: number) {
   if (segIndex < 0 || pointIndex < 0) return null;
   let offset = 0;
   for (let i = 0; i < editor.segments.value.length; i++) {
@@ -645,15 +918,18 @@ function findGlobalIndexBySegment(segIndex, pointIndex) {
   return null;
 }
 
-function resolveLatLngForIndex(globalIndex) {
+function resolveLatLngForIndex(globalIndex: number | null) {
   if (globalIndex === null || globalIndex === undefined) return null;
   return editor.coordinateData.value?.[globalIndex] || null;
 }
 
-function setKeyboardFocusByIndex(globalIndex, { pan = true } = {}) {
+function setKeyboardFocusByIndex(globalIndex: number | null, { pan = true } = {}) {
   const latlng = resolveLatLngForIndex(globalIndex);
   if (!latlng) return false;
-  selectedPointIndex.value = globalIndex;
+  const point = findSegmentPointByIndex(globalIndex);
+  if (!point) return false;
+  selectedPoint.value = point;
+  if (point.segIndex !== editor.activeSegmentIndex.value) editor.setActiveSegment(point.segIndex);
   keyboardFocusMarker.value = { latlng };
   if (pan) {
     editorMap.value?.panTo(latlng);
@@ -661,13 +937,13 @@ function setKeyboardFocusByIndex(globalIndex, { pan = true } = {}) {
   return true;
 }
 
-function handleFocusWaypoint(segIndex, pointIndex) {
+function handleFocusWaypoint(segIndex: number, pointIndex: number) {
   const globalIndex = findGlobalIndexBySegment(segIndex, pointIndex);
   if (globalIndex === null) return;
   setKeyboardFocusByIndex(globalIndex, { pan: false });
 }
 
-function handleElevationPointHover(payload) {
+function handleElevationPointHover(payload: ProfileSelection) {
   if (isChartPointFixed.value && !payload?.isFixed) return;
   const idx = getChartIndex(payload);
   const latlng = payload?.latlng || resolveLatLngForIndex(idx);
@@ -679,19 +955,13 @@ function handleElevationPointHover(payload) {
   };
 }
 
-function handleElevationPointLeave(event) {
-  if (event?.clearFixed) {
-    isChartPointFixed.value = false;
-    chartHoverMarker.value = null;
-    return;
-  }
-  if (!isChartPointFixed.value) {
-    chartHoverMarker.value = null;
-  }
+function handleElevationPointLeave() {
+  isChartPointFixed.value = false;
+  chartHoverMarker.value = null;
 }
 
-function handleElevationPointClick(payload) {
-  isChartPointFixed.value = payload?.isFixed;
+function handleElevationPointClick(payload: ProfileSelection) {
+  isChartPointFixed.value = !!payload?.isFixed;
   if (!payload?.isFixed) {
     chartHoverMarker.value = null;
     return;
@@ -700,10 +970,12 @@ function handleElevationPointClick(payload) {
   handleElevationPointHover({ ...payload, isFixed: true });
 
   const idx = getChartIndex(payload);
-  if (idx !== null && idx !== undefined) {
-    setKeyboardFocusByIndex(idx, { pan: false });
+  selectedPoint.value = findSegmentPointByIndex(idx);
+  if (selectedPoint.value && selectedPoint.value.segIndex !== editor.activeSegmentIndex.value) {
+    editor.setActiveSegment(selectedPoint.value.segIndex);
   }
-  const segmentPoint = findSegmentPointByIndex(idx);
+  keyboardFocusMarker.value = null;
+  const segmentPoint = editor.editorMode.value === "fragment" ? findSegmentPointByIndex(idx) : null;
   if (segmentPoint) {
     editor.setFragmentPoint(segmentPoint.segIndex, segmentPoint.pointIndex);
   }
@@ -715,135 +987,95 @@ function handleElevationPointClick(payload) {
 }
 
 // ── Keyboard shortcuts ──────────────────────────────────
-function onKeyDown(e) {
-  // Ignore if user is typing in an input
-  const tag = e.target?.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
-  // Mode shortcuts
-  if (e.key === "F1") {
-    e.preventDefault();
-    editor.setMode("view");
-  }
-  if (e.key === "F2") {
-    e.preventDefault();
-    editor.setMode("edit");
-  }
-  if (e.key === "F3") {
-    e.preventDefault();
-    editor.setMode("fragment");
-  }
-  if (e.key === "F4") {
-    e.preventDefault();
-    editor.setMode("routing");
-  }
-  if (e.key === "t" || e.key === "T") {
-    e.preventDefault();
-    editor.setMode("trace");
-  }
-
-  // Undo/Redo
-  if ((e.ctrlKey || e.metaKey) && e.key === "z" && !e.shiftKey) {
-    e.preventDefault();
-    editor.handleUndo();
-  }
-  if (
-    (e.ctrlKey || e.metaKey) &&
-    (e.key === "y" || (e.key === "z" && e.shiftKey))
-  ) {
-    e.preventDefault();
-    editor.handleRedo();
-  }
-
-  // Save
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "S") {
-    e.preventDefault();
-    handleSave();
-  }
-
-  // New segment
-  if ((e.ctrlKey || e.metaKey) && e.key === "s" && !e.shiftKey) {
-    e.preventDefault();
+const profileKeys = ["category", "hiking", "walking", "running", "cycling", "mtb", "driving"];
+const shortcutsByKey: Record<string, () => void> = {
+  a: () => handleTool("routing"),
+  d: () => handleTool("straight"),
+  f: () => handleTool("fragment"),
+  t: () => handleTool("trace"),
+  v: () => handleTool("view"),
+  p: handlePoiMode,
+  r: handleReroute,
+  n: () => {
     editor.addSegment();
-    showToast("New segment created", "info");
-  }
-
-  // Delete last point
-  if (e.key === "Delete" || e.key === "Backspace") {
+    handleTool("edit");
+    showToast("New segment", "info");
+  },
+  l: () => handlePanel(panel.value === "route" ? "" : "route"),
+  i: () => (panel.value === "description" ? handlePanel("") : handlePanel("description")),
+  e: () => handleProfileExpanded(!profileExpanded.value),
+  f1: () => handleTool("view"),
+  f2: () => handleTool("edit"),
+  f3: () => handleTool("fragment"),
+  f4: () => handleTool("routing"),
+  delete: deleteEnd,
+  backspace: deleteEnd,
+  home: () => editorMap.value?.fitBounds(),
+  "+": () => editorMap.value?.zoomIn(),
+  "=": () => editorMap.value?.zoomIn(),
+  "-": () => editorMap.value?.zoomOut(),
+  arrowright: () => navigatePoint(1),
+  arrowleft: () => navigatePoint(-1),
+};
+function deleteEnd() {
+  if (pendingPoints.value.length) pendingPoints.value.pop();
+  else editor.deleteLastPoint();
+}
+function navigatePoint(direction: -1 | 1) {
+  const count = editor.coordinateData.value?.length || 0;
+  if (!count) return;
+  const from = selectedPointIndex.value ?? (direction > 0 ? -1 : count);
+  setKeyboardFocusByIndex(Math.min(count - 1, Math.max(0, from + direction)));
+}
+function handleEscape() {
+  if (routeError.value) routeError.value = "";
+  else if (panel.value) handlePanel("");
+  else if (profileExpanded.value) handleProfileExpanded(false);
+  else if (poiMode.value) poiMode.value = false;
+  else if (editor.editorMode.value !== "edit") editor.setMode("edit");
+  else keyboardFocusMarker.value = null;
+}
+function onKeyDown(e: KeyboardEvent) {
+  const target = e.target instanceof HTMLElement ? e.target : null;
+  if (
+    editor.loading?.value ||
+    e.defaultPrevented ||
+    e.isComposing ||
+    e.altKey ||
+    document.querySelector("dialog[open], [role=dialog][aria-modal=true]")
+  )
+    return;
+  const key = /^(Key[A-Z]|Digit[0-9])$/.test(e.code) ? e.code.slice(-1).toLowerCase() : e.key.toLowerCase();
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && key === "s") {
     e.preventDefault();
-    editor.deleteLastPoint();
+    if (!e.repeat) handleSave();
+    return;
   }
-
-  // Join segments (Ctrl+J)
-  if ((e.ctrlKey || e.metaKey) && e.key === "j") {
-    e.preventDefault();
-    handleJoinSegments();
-  }
-
-  // Export (Ctrl+E)
-  if ((e.ctrlKey || e.metaKey) && e.key === "e") {
-    e.preventDefault();
-    handleExport("gpx");
-  }
-
-  // Zoom in/out
-  if (e.key === "+" || e.key === "=") {
-    e.preventDefault();
-    editorMap.value?.zoomIn?.();
-  }
-  if (e.key === "-") {
-    e.preventDefault();
-    editorMap.value?.zoomOut?.();
-  }
-
-  // Navigate points with arrows
-  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-    e.preventDefault();
-    const total = editor.coordinateData.value?.length || 0;
-    if (total === 0) return;
-    const lastIndex = total - 1;
-    if (e.key === "ArrowRight") {
-      const next =
-        selectedPointIndex.value === null
-          ? 0
-          : Math.min(selectedPointIndex.value + 1, lastIndex);
-      setKeyboardFocusByIndex(next);
-    } else {
-      const prev =
-        selectedPointIndex.value === null
-          ? lastIndex
-          : Math.max(selectedPointIndex.value - 1, 0);
-      setKeyboardFocusByIndex(prev);
-    }
-  }
-
-  // Confirm action (Enter) in fragment mode
-  if (e.key === "Enter") {
-    if (
-      editor.editorMode.value === "fragment" &&
-      selectedPointIndex.value !== null
-    ) {
-      e.preventDefault();
-      const segmentPoint = findSegmentPointByIndex(selectedPointIndex.value);
-      if (segmentPoint) {
-        editor.setFragmentPoint(segmentPoint.segIndex, segmentPoint.pointIndex);
-      }
-    }
-  }
-
-  // Escape — exit POI mode or reset mode to view
-  if (e.key === "Escape") {
-    if (poiMode.value) {
-      poiMode.value = false;
-      showToast("POI mode disabled", "info");
-    }
-  }
-
-  // Fit bounds
-  if (e.key === "Home") {
-    e.preventDefault();
-    editorMap.value?.fitBounds();
-  }
+  if (key === "escape") return handleEscape();
+  if (
+    target?.isContentEditable ||
+    target?.closest?.('input,textarea,select,[role="slider"],[role="textbox"],[role="dialog"]')
+  )
+    return;
+  if (e.repeat && !["arrowright", "arrowleft", "=", "+", "-"].includes(key)) return;
+  let action;
+  if (mod) {
+    if (key === "z" && !e.shiftKey) action = handleUndo;
+    else if (key === "y" || (key === "z" && e.shiftKey)) action = editor.handleRedo;
+    else if (key === "e") action = () => handleExport("gpx");
+    else if (key === "j") action = handleJoinSegments;
+  } else if (key === "?" || (e.shiftKey && e.code === "Slash")) {
+    action = () => shortcuts.value?.open();
+  } else if (e.shiftKey && key !== "+") return;
+  else if (/^[0-6]$/.test(key)) action = () => editor.setRoutingProfile(profileKeys[Number(key)]);
+  else if (key === "enter" && editor.editorMode.value === "fragment" && !target?.closest?.("button,a,summary")) {
+    const point = findSegmentPointByIndex(selectedPointIndex.value);
+    if (point) action = () => editor.setFragmentPoint(point.segIndex, point.pointIndex);
+  } else action = shortcutsByKey[key];
+  if (!action) return;
+  e.preventDefault();
+  action();
 }
 
 function checkBrowserSupport() {
@@ -856,7 +1088,7 @@ function checkBrowserSupport() {
     showToast(
       "Your browser is not supported. Please use a recent version of Chrome, Firefox, Safari, or Edge.",
       "error",
-      8000
+      8000,
     );
   }
 }
@@ -864,50 +1096,212 @@ function checkBrowserSupport() {
 // ── Lifecycle ───────────────────────────────────────────
 onMounted(async () => {
   document.addEventListener("keydown", onKeyDown);
+  window.addEventListener("resize", handleResize);
 
   checkBrowserSupport();
 
   editor.routing.initialize();
 
   if (trackId.value) {
-    // Editing existing track
-    await editor.loadTrack(trackId.value);
-    if (editor.error.value) return;
-    if (!editor.isOwner.value) {
-      showToast("You do not have permission to edit this track.", "error");
-      router.replace({ name: "Track", params: { id: trackId.value } });
-      return;
-    }
-    showDraftBanner.value = editor.hasDraft.value;
-    // Fit map after load
-    setTimeout(() => editorMap.value?.fitBounds(), 300);
+    await handleLoadTrack(trackId.value);
   } else {
-    // New track — check for draft
-    if (editor.hasDraft.value) {
-      showDraftBanner.value = true;
-    }
+    showDraftBanner.value = editor.hasDraft.value;
   }
 });
 
+async function handleLoadTrack(id: string) {
+  await editor.loadTrack(id);
+  if (editor.error.value) return;
+  if (!editor.isOwner.value) {
+    showToast("You do not have permission to edit this track.", "error");
+    router.replace({ name: "Track", params: { id: trackId.value } });
+    return;
+  }
+  showDraftBanner.value = editor.hasDraft.value;
+  // Fit map after load
+  await nextTick();
+  if (!editor.isDirty.value) editorMap.value?.fitBounds();
+}
+
 onBeforeUnmount(() => {
   document.removeEventListener("keydown", onKeyDown);
+  window.removeEventListener("resize", handleResize);
 });
 </script>
 
 <style scoped>
-.track-editor-view { height:100vh; height:100dvh; overflow:clip; }
-.editor-map-stage { position:relative; flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 360px; }
-.editor-map-region { min-width:0; min-height:0; position:relative; }
-.editor-overlay-layer { display:contents; }
-.editor-left-panel { min-height:0; min-width:0; background:var(--color-surface); border-inline-start:1px solid var(--color-line); overflow:clip; }
-.editor-left-rail { position:absolute; z-index:500; inset-block-start:12px; inset-inline-start:60px; max-width:calc(100% - 440px); }
-.sheet-toggle { display:none; }
-@media(max-width:900px) {
- .editor-map-stage { grid-template-columns:minmax(0,1fr); }
- .editor-left-rail { inset-inline-start:60px; inset-inline-end:12px; max-width:none; }
- .editor-left-panel { position:absolute; z-index:600; inset-block-end:0; inset-inline-start:0; inset-inline-end:0; height:min(36%,280px); display:flex; flex-direction:column; border-block-start:1px solid var(--color-line); padding-bottom:env(safe-area-inset-bottom); }
- .editor-left-panel[data-sheet="collapsed"] { height:44px; }
- .editor-left-panel[data-sheet="full"] { height:calc(100% - 80px); }
- .sheet-toggle { display:block; flex-shrink:0; }
+.editor-canvas {
+  container: editor-canvas / inline-size;
+}
+.editor-map-region {
+  container: map-region / size;
+}
+.editor-panel {
+  width: clamp(318px, 26vw, 374px);
+  padding-top: 76px;
+  background: white;
+  border-right: 1px solid var(--color-line);
+  z-index: 1;
+}
+.editor-overlay-layer {
+  z-index: 650;
+  padding-bottom: 22px;
+}
+.map-navigation {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.map-navigation button + button {
+  border-top: 1px solid var(--color-line);
+  border-radius: 0;
+}
+.map-notices {
+  top: 78px;
+  inset-inline: 12px;
+  max-height: 50%;
+  overflow-y: auto;
+}
+.editor-profile {
+  max-height: 47dvh;
+  overflow-y: auto;
+  background: white;
+}
+.track-editor-view:has(.routing-alert) .editor-panel {
+  padding-top: 0;
+}
+@media (min-width: 760px) {
+  .track-editor-view:has(.routing-alert) .map-notices {
+    top: 10px;
+  }
+}
+@container editor-canvas (min-width:1060px) {
+  .editor-profile:not(.is-expanded) {
+    position: absolute;
+    left: 12px;
+    bottom: 22px;
+    width: min(516px, calc(100% - 600px));
+    border-radius: 12px;
+    box-shadow:
+      0 1px 3px #162b4814,
+      0 4px 14px #162b4814;
+  }
+  .editor-profile:not(.is-expanded) :deep(.summary-row),
+  .editor-profile:not(.is-expanded) :deep(dl) {
+    column-gap: 16px;
+  }
+  .editor-map-region:has(+ .editor-profile:not(.is-expanded)) .editor-overlay-layer {
+    justify-content: flex-end;
+    padding-right: 12px;
+  }
+}
+@container editor-canvas (max-width:1059px) {
+  .editor-profile:not(.is-expanded) :deep(dl) {
+    justify-content: space-around;
+  }
+}
+@media (max-width: 759px) {
+  .editor-map-stage {
+    flex-direction: column-reverse;
+  }
+  .editor-panel {
+    width: 100%;
+    height: min(50dvh, 460px);
+    padding-top: 0;
+    border-top: 1px solid var(--color-line);
+    border-right: none;
+  }
+  .editor-profile.panel-open {
+    display: none;
+  }
+  .map-notices {
+    top: 70px;
+    inset-inline: 6px;
+  }
+  .map-navigation {
+    top: 48%;
+  }
+  .editor-overlay-layer {
+    padding-bottom: 20px;
+  }
+  .editor-profile {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+@container editor-canvas (max-width:380px) {
+  .editor-profile :deep(section > div:first-child) {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .editor-profile :deep(dl) {
+    column-gap: 8px;
+  }
+  .editor-profile :deep(dd) {
+    font-size: 14px;
+  }
+  .editor-profile :deep(button) {
+    padding-inline: 3px;
+    gap: 3px;
+  }
+}
+@media (max-height: 520px) {
+  .editor-profile {
+    max-height: 43dvh;
+  }
+  .map-notices {
+    top: 64px;
+  }
+  .map-navigation {
+    right: 6px;
+    top: 48%;
+  }
+  .editor-panel {
+    padding-top: 70px;
+  }
+}
+@media (max-width: 559px) and (max-height: 520px) {
+  .editor-panel {
+    padding-top: 0;
+    flex: 1;
+    min-height: 0;
+  }
+  .editor-panel + .editor-canvas {
+    display: none;
+  }
+}
+@media (min-width: 560px) and (max-width: 759px) and (max-height: 520px) {
+  .editor-map-stage {
+    flex-direction: row;
+  }
+  .editor-panel {
+    height: 100%;
+    width: clamp(264px, 46%, 310px);
+    padding-top: 0;
+  }
+  .editor-profile:not(.is-expanded) :deep(section > div:first-child) {
+    min-height: 44px;
+    padding-block: 0;
+  }
+}
+@container map-region (height < 295px) {
+  .map-navigation {
+    top: 50%;
+    right: 10px;
+  }
+  .map-navigation button:not(:last-child) {
+    display: none;
+  }
+  .map-notices {
+    top: 67px;
+    max-height: 38%;
+  }
+}
+@container map-region (height < 195px) {
+  .map-navigation {
+    top: 52%;
+    right: 5px;
+  }
+  .editor-overlay-layer {
+    padding-bottom: 18px;
+  }
 }
 </style>

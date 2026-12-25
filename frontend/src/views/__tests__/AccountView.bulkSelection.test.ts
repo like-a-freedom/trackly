@@ -110,3 +110,19 @@ describe('AccountView bulk selection scope', () => {
         expect(wrapper.findAll('.track-card')).toHaveLength(3);
     });
 });
+
+describe('AccountView navigation and search scope', () => {
+    it('uses a real route link separately from selection and visibility', async () => {
+        tracks.value = [track('a', 'Alpha')];
+        const wrapper = mountView();
+        await nextTick();
+        const link = wrapper.find('a.track-info');
+        expect(link.exists()).toBe(true);
+        expect(link.attributes('href')).toBe('/track/a');
+        expect(link.find('input, button').exists()).toBe(false);
+        await wrapper.find('.track-checkbox input').setValue(true);
+        expect(wrapper.find('.track-card').classes()).toContain('selected');
+        expect(wrapper.find('.visibility-toggle').attributes('aria-label')).toContain('Alpha');
+        wrapper.unmount();
+    });
+});

@@ -95,7 +95,7 @@ describe('AccountView', () => {
         // Default mock for http - returns tracks on first call
         vi.mocked(mockHttp).mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ tracks: mockTracks }),
+            json: () => Promise.resolve({ tracks: mockTracks, total: mockTracks.length }),
         });
         mockConfirmFn = vi.fn();
 
@@ -212,13 +212,16 @@ describe('AccountView', () => {
             const wrapper = mount(AccountView);
             await flushPromises();
 
-            expect(wrapper.find('.track-count').text()).toBe('3 loaded tracks');
+            expect(wrapper.find('.track-count').text()).toBe('3 shown · 3 loaded');
+            expect(wrapper.findAll('.track-card')).toHaveLength(3);
 
             const searchInput = wrapper.find('.search-input');
             await searchInput.setValue('Run');
             await nextTick();
 
-            expect(wrapper.find('.track-count').text()).toBe('1 loaded tracks');
+            expect(wrapper.find('.track-count').text()).toBe('1 shown · 3 loaded');
+            expect(wrapper.findAll('.track-card')).toHaveLength(1);
+            expect(wrapper.find('.track-name').text()).toBe('Morning Run');
         });
     });
 
@@ -681,14 +684,19 @@ describe('AccountView', () => {
     });
 
     describe('Track Navigation', () => {
-        it('navigates to track detail when clicking track info', async () => {
+        it('provides native track detail links separate from selection and visibility controls', async () => {
             const wrapper = mount(AccountView);
             await flushPromises();
 
-            const trackInfo = wrapper.find('.track-info');
-            await trackInfo.trigger('click');
-
-            expect(mockPush).toHaveBeenCalledWith('/track/track-1');
+            const links = wrapper.findAll('a.track-info');
+            expect(links).toHaveLength(mockTracks.length);
+            for (const [index, link] of links.entries()) {
+                expect(link.attributes('href')).toBe(`/track/${mockTracks[index].id}`);
+                expect(link.find('.track-name').text()).toBe(mockTracks[index].name);
+                expect(link.find('input, button').exists()).toBe(false);
+            }
+            expect(wrapper.findAll('.track-checkbox input')).toHaveLength(mockTracks.length);
+            expect(wrapper.findAll('button[aria-label^="Make"]')).toHaveLength(mockTracks.length);
         });
     });
 
@@ -969,8 +977,8 @@ describe('AccountView', () => {
 
             const trackCount = wrapper.find('.track-count');
             expect(trackCount.exists()).toBe(true);
-            // Header now shows "<n> loaded tracks"
-            expect(trackCount.text()).toContain('3 loaded tracks');
+            expect(trackCount.text()).toBe('3 shown · 3 loaded');
+            expect(wrapper.findAll('.track-card')).toHaveLength(3);
         });
 
         it('updates track count when tracks are filtered', async () => {
@@ -982,7 +990,9 @@ describe('AccountView', () => {
             await nextTick();
 
             const trackCount = wrapper.find('.track-count');
-            expect(trackCount.text()).toContain('1 loaded tracks');
+            expect(trackCount.text()).toBe('1 shown · 3 loaded');
+            expect(wrapper.findAll('.track-card')).toHaveLength(1);
+            expect(wrapper.find('.track-name').text()).toBe('Mountain Hike');
         });
     });
 

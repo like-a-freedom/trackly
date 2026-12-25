@@ -120,11 +120,19 @@ describe('ElevationPanel', () => {
 
     it('emits chart-mode-change event', async () => {
         const wrapper = mount(ElevationPanel, { props });
-        const pulseButton = wrapper.find('.chart-toggle:nth-child(2)');
-        if (pulseButton.exists()) {
-            await pulseButton.trigger('click');
-            expect(wrapper.emitted('chart-mode-change')).toBeTruthy();
-        }
+        await wrapper.setProps({track:{...props.track,hr_data:[110,115,125]}});
+        const pulseButton = wrapper.get('.chart-toggle:nth-child(2)');
+        await pulseButton.trigger('click');
+        expect(wrapper.emitted('chart-mode-change')).toEqual([['pulse']]);
+    });
+
+    it('omits empty sensor arrays and offers pace from actual speed samples', async () => {
+        const track = {id:'gap', hr_data:[null,null], temp_data:[null,null], pace_data:[null,null],
+            elevation_profile:[null,null], elevation_min:null, elevation_max:null};
+        const wrapper = mount(ElevationPanel,{props:{...props,track}});
+        expect(wrapper.find('.chart-section').exists()).toBe(false);
+        await wrapper.setProps({track:{...track,speed_data:[10,12]}});
+        expect(wrapper.get('.chart-toggle').text()).toBe('Pace');
     });
 
     it('renders elevation statistics', () => {
@@ -135,9 +143,10 @@ describe('ElevationPanel', () => {
         expect(wrapper.text()).toContain('Maximum elevation');
     });
 
-    it('shows chart toggles when data available', () => {
+    it('omits a redundant single mode switch when only height is available', () => {
         const wrapper = mount(ElevationPanel, { props });
-        expect(wrapper.find('.chart-toggles').exists()).toBe(true);
+        expect(wrapper.find('.chart-toggles').exists()).toBe(false);
+        expect(wrapper.get('[data-testid="profile-totals"]').text()).toContain('+200 m');
     });
 });
 

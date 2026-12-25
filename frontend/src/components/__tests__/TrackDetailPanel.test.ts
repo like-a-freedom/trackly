@@ -174,6 +174,36 @@ describe('TrackDetailPanel', () => {
     }
   });
 
+  describe('Viewing hierarchy', () => {
+    it('keeps secondary and destructive actions behind More', async () => {
+      mockEditorFlags.isEditorEnabled = true;
+      wrapper = mount(TrackDetailPanel, { props: { track: mockTrackMinimal, isOwner: true } });
+      expect(wrapper.find('[aria-label="Share track"]').text()).toContain('Share');
+      expect(wrapper.find('[aria-label="Edit track geometry"]').text()).toContain('Edit route');
+      expect(wrapper.find('[aria-label="Delete track"]').isVisible()).toBe(false);
+      await wrapper.find('[aria-label="More track actions"]').trigger('click');
+      expect(wrapper.vm.showMoreActions).toBe(true);
+      expect(wrapper.find('#secondary-track-actions').attributes('style')).not.toContain('display: none');
+      await wrapper.find('.export-gpx-btn').trigger('keydown', { key: 'Escape' });
+      expect(wrapper.vm.showMoreActions).toBe(false);
+      expect(wrapper.find('[aria-label="More track actions"]').attributes('aria-expanded')).toBe('false');
+      mockEditorFlags.isEditorEnabled = false;
+    });
+
+    it('uses a compact Add description action for an empty owner description', () => {
+      wrapper = mount(TrackDetailPanel, { props: { track: mockTrackMinimal, isOwner: true } });
+      expect(wrapper.find('.track-description-placeholder').exists()).toBe(false);
+      expect(wrapper.find('[aria-label="Add description"]').text()).toContain('Add description');
+    });
+
+    it('does not render a description placeholder or edit action for a guest', () => {
+      wrapper = mount(TrackDetailPanel, { props: { track: mockTrackMinimal, isOwner: false } });
+      expect(wrapper.find('.track-description-block').exists()).toBe(false);
+      expect(wrapper.find('[aria-label="Add description"]').exists()).toBe(false);
+      expect(wrapper.find('[aria-label="Delete track"]').exists()).toBe(false);
+    });
+  });
+
   describe('Component Initialization', () => {
     it('renders with minimal track data', () => {
       wrapper = mount(TrackDetailPanel, {
@@ -285,6 +315,7 @@ describe('TrackDetailPanel', () => {
     it('handles negative net elevation', () => {
       const trackNegativeElevation = {
         ...mockTrackComplete,
+        elevation_profile: [200, 400, 100],
         elevation_gain: 200,
         elevation_loss: -300
       };
@@ -927,7 +958,7 @@ describe('TrackDetailPanel', () => {
   });
 
   describe('Header Actions Layout', () => {
-    it('displays all action buttons in header-actions when expanded', () => {
+    it('keeps primary actions in the header and export in More', async () => {
       wrapper = mount(TrackDetailPanel, {
         props: { track: mockTrackComplete, isOwner: true }
       });
@@ -935,8 +966,10 @@ describe('TrackDetailPanel', () => {
       const headerActions = wrapper.find('.header-actions');
       expect(headerActions.exists()).toBe(true);
 
-      // Check that all buttons are present in header-actions
-      expect(headerActions.find('.export-gpx-btn').exists()).toBe(true);
+      // Secondary actions stay in the disclosure.
+      expect(headerActions.find('.export-gpx-btn').exists()).toBe(false);
+      await wrapper.find('[aria-label="More track actions"]').trigger('click');
+      expect(wrapper.find('#secondary-track-actions .export-gpx-btn').exists()).toBe(true);
       expect(headerActions.find('.share-track-btn').exists()).toBe(true);
       expect(headerActions.find('.collapse-toggle-btn').exists()).toBe(true);
       expect(headerActions.find('.close-button').exists()).toBe(true);
@@ -976,13 +1009,13 @@ describe('TrackDetailPanel', () => {
       const buttonClasses = buttons.map(btn => btn.classes());
 
       const shareIndex = buttonClasses.findIndex(classes => classes.includes('share-track-btn'));
-      const exportIndex = buttonClasses.findIndex(classes => classes.includes('export-gpx-btn'));
+      const moreIndex = buttonClasses.findIndex(classes => classes.includes('more-track-actions'));
       const collapseIndex = buttonClasses.findIndex(classes => classes.includes('collapse-toggle-btn'));
       const closeIndex = buttonClasses.findIndex(classes => classes.includes('close-button'));
 
-      // Verify the actual order: share -> export -> collapse -> close
-      expect(shareIndex).toBeLessThan(exportIndex);
-      expect(exportIndex).toBeLessThan(collapseIndex);
+      // Keep primary actions before the disclosure and panel controls.
+      expect(shareIndex).toBeLessThan(moreIndex);
+      expect(moreIndex).toBeLessThan(collapseIndex);
       expect(collapseIndex).toBeLessThan(closeIndex);
     });
   });
@@ -1000,7 +1033,7 @@ describe('TrackDetailPanel', () => {
   });
 
   describe('GPX Export functionality', () => {
-    it('should display export GPX button in header-actions', async () => {
+    it('should display export GPX button inside More', async () => {
       const track = {
         id: 1,
         name: 'Test Track',
@@ -1017,9 +1050,8 @@ describe('TrackDetailPanel', () => {
       // Wait for component to be fully mounted
       await wrapper.vm.$nextTick();
 
-      // Check for export GPX button in header-actions
-      const headerActions = wrapper.find('.header-actions');
-      const exportButton = headerActions.find('.export-gpx-btn');
+      await wrapper.find('[aria-label="More track actions"]').trigger('click');
+      const exportButton = wrapper.find('#secondary-track-actions .export-gpx-btn');
       expect(exportButton.exists()).toBe(true);
       expect(exportButton.attributes('data-tooltip')).toBe('Export track as GPX file');
     });

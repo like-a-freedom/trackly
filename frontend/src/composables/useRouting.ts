@@ -301,9 +301,11 @@ type RoutingProfile = 'hiking' | 'walking' | 'running' | 'cycling' | 'mtb' | 'dr
 
 interface UseRoutingOptions {
     autoLoad?: boolean;
+    loadWasm?: typeof loadWasmModule;
+    loadGraph?: typeof loadGraphData;
 }
 
-export function useRouting({ autoLoad = true }: UseRoutingOptions = {}) {
+export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGraph = loadGraphData }: UseRoutingOptions = {}) {
     /** Current routing mode: 'manual' | 'auto' */
     const mode: Ref<RoutingMode> = ref('auto');
 
@@ -372,13 +374,13 @@ export function useRouting({ autoLoad = true }: UseRoutingOptions = {}) {
         };
 
         try {
-            const wasm = await loadWasmModule();
+            const wasm = await loadWasm();
             if (generation !== loadGeneration) return;
             if (!wasm?.FastPathsRouter) {
                 throw new Error('Routing WASM module is unavailable');
             }
 
-            const { graphBytes, nodeBytes, nodesFormat, surfacesBytes, surfacesFormat, coverage } = await loadGraphData(
+            const { graphBytes, nodeBytes, nodesFormat, surfacesBytes, surfacesFormat, coverage } = await loadGraph(
                 requestedProfile,
                 updateProgress
             );
@@ -475,7 +477,7 @@ export function useRouting({ autoLoad = true }: UseRoutingOptions = {}) {
             if (typeof onNotAvailable === 'function') {
                 onNotAvailable(
                     graphError.value ||
-                    'Auto-routing is unavailable. Open the toolbar and click "Reload" to load the road graph, or switch to manual mode.'
+                    'Auto-routing is unavailable. Retry loading or draw straight.'
                 );
             }
             return null;
@@ -486,7 +488,7 @@ export function useRouting({ autoLoad = true }: UseRoutingOptions = {}) {
         if (coverage) {
             const [south, west, north, east] = coverage.bounds;
             if ([from, to].some(point => point.lat < south || point.lat > north || point.lng < west || point.lng > east)) {
-                onNotAvailable?.(`Outside road graph coverage: ${coverage.name}. Move points inside the supported area or switch to manual mode.`);
+                onNotAvailable?.(`Road routing only covers ${coverage.name}.`);
                 return null;
             }
         }
@@ -497,7 +499,7 @@ export function useRouting({ autoLoad = true }: UseRoutingOptions = {}) {
         if (!snappedFrom || !snappedTo) {
             if (typeof onNotAvailable === 'function') {
                 onNotAvailable(
-                    'Points are too far from the road network. Add intermediate points or switch to manual mode.'
+                    'Choose a point closer to a road or trail.'
                 );
             }
             return null;
@@ -508,7 +510,7 @@ export function useRouting({ autoLoad = true }: UseRoutingOptions = {}) {
         if (!nodeIds || nodeIds.length === 0) {
             if (typeof onNotAvailable === 'function') {
                 onNotAvailable(
-                    'No route found between selected points. Add intermediate points or switch to manual mode.'
+                    'No connecting route. Try adding a point between them.'
                 );
             }
             lastRouteMetrics.value = {
@@ -540,7 +542,7 @@ export function useRouting({ autoLoad = true }: UseRoutingOptions = {}) {
         if (routePoints.length < 2) {
             if (typeof onNotAvailable === 'function') {
                 onNotAvailable(
-                    'No route found between selected points. Add intermediate points or switch to manual mode.'
+                    'No connecting route. Try adding a point between them.'
                 );
             }
             return null;

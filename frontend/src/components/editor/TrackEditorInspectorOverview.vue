@@ -47,15 +47,12 @@
     </div>
 
     <section class="sidebar-section">
-      <h3 class="section-title">
-        Track metadata
-      </h3>
       <div class="form-group">
         <label
           for="track-name"
           class="form-label"
         >
-          Name <span class="required">*</span>
+          Name <span v-if="namePlaceholder" class="font-normal text-muted">(optional)</span>
         </label>
         <input
           id="track-name"
@@ -63,7 +60,8 @@
           class="form-input ui-field"
           :value="trackName"
           maxlength="255"
-          placeholder="Enter track name"
+          :placeholder="namePlaceholder || 'Enter track name'"
+          :required="!namePlaceholder"
           data-testid="track-name-input"
           @input="$emit('update:trackName', $event.target.value)"
         >
@@ -98,6 +96,7 @@
 <script setup>
 import TrackCategoryPicker from "../TrackCategoryPicker.vue";
 const props = defineProps({
+  namePlaceholder: String,
   showContextAlerts: { type: Boolean, default: true },
   showDraftBanner: { type: Boolean, default: false },
   error: { type: String, default: null },

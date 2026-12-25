@@ -208,8 +208,26 @@ describe('TrackSearch', () => {
     await wrapper.vm.$nextTick()
     await flushPromises()
 
-    // Should show no results on error
-    expect(wrapper.find('.no-results').exists()).toBe(true)
+    expect(wrapper.find('[role="status"]').text()).toBe('Could not search tracks. Please retry.')
+    expect(wrapper.find('.no-results').exists()).toBe(false)
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+
+    fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [{ id: 'retry-track', name: 'Recovered Track', categories: [], length_km: 5 }]
+    })
+    await wrapper.find('button[aria-label="Retry search"]').trigger('click')
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenLastCalledWith('/api/tracks/search?query=test', expect.objectContaining({
+      headers: expect.objectContaining({ 'x-session-id': expect.any(String) })
+    }))
+    expect(input.element.value).toBe('test')
+    expect(wrapper.find('[role="option"]').text()).toContain('Recovered Track')
+    expect(wrapper.find('[role="status"]').text()).toBe('1 track found')
+    expect(wrapper.find('button[aria-label="Retry search"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('handles non-ok response', async () => {
@@ -231,8 +249,23 @@ describe('TrackSearch', () => {
     await wrapper.vm.$nextTick()
     await flushPromises()
 
-    // Should show no results on error
-    expect(wrapper.find('.no-results').exists()).toBe(true)
+    expect(wrapper.find('[role="status"]').text()).toBe('Could not search tracks. Please retry.')
+    expect(wrapper.find('.no-results').exists()).toBe(false)
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false)
+
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => [] })
+    await wrapper.find('button[aria-label="Retry search"]').trigger('click')
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenLastCalledWith('/api/tracks/search?query=test', expect.objectContaining({
+      headers: expect.objectContaining({ 'x-session-id': expect.any(String) })
+    }))
+    expect(input.element.value).toBe('test')
+    expect(wrapper.find('.no-results').text()).toContain('No tracks match "test"')
+    expect(wrapper.find('[role="status"]').text()).toBe('No tracks match test')
+    expect(wrapper.find('button[aria-label="Retry search"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('clears search results when clearSearch is called', async () => {

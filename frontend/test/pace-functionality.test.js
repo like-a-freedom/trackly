@@ -49,7 +49,7 @@ describe('Pace Functionality', () => {
     expect(wrapper.vm.hasPace).toBe(true);
   });
 
-  it('should calculate pace from coordinate and time data', () => {
+  it('does not invent pace samples from average speed alone', () => {
     const coordinateData = [
       [37.7749, -122.4194], // San Francisco
       [37.7849, -122.4094], // Moved slightly north and east
@@ -71,7 +71,7 @@ describe('Pace Functionality', () => {
         speedData: [],
         coordinateData: coordinateData,
         timeData: timeData,
-        avgSpeed: 12.5, // Provide average speed for pace calculation (backend-calculated)
+        avgSpeed: 12.5,
         trackName: 'Test Track',
         totalDistance: 5.0,
         chartMode: 'pace',
@@ -80,8 +80,8 @@ describe('Pace Functionality', () => {
       }
     });
 
-    // Check if pace data is detected from average speed (backend approach)
-    expect(wrapper.vm.hasPace).toBe(true);
+    expect(wrapper.vm.hasPace).toBe(false);
+    expect(wrapper.findComponent({name:'Line'}).exists()).toBe(false);
   });
 
   it('should convert speed to pace correctly', () => {

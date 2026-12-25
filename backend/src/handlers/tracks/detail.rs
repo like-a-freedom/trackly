@@ -53,7 +53,8 @@ fn track_view_ownership(
 /// GET /api/tracks/{id}?zoom=...&mode=...&referrer=...
 ///
 /// Geometry and chart data are simplified on-the-fly based on the
-/// requested zoom level and mode (overview vs. detail).
+/// requested zoom level and mode (overview vs. detail). The profile mode keeps
+/// the complete series and original geometry with normalized GPS gaps.
 pub async fn get_track(
     State(pool): State<Arc<PgPool>>,
     Path(track_id): Path<uuid::Uuid>,

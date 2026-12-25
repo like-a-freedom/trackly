@@ -639,6 +639,8 @@ describe('UploadForm', () => {
             await wrapper.vm.$nextTick();
             expect(wrapper.find('.upload-success').exists()).toBe(true);
             expect(wrapper.text()).toContain('Track uploaded successfully!');
+            expect(wrapper.findAll('[role="status"]')).toHaveLength(1);
+            expect(wrapper.get('[role="status"]').text()).toContain('Track uploaded successfully!');
         });
         it('does not schedule removal of the permanent upload link', async () => {
             // Test that setTimeout is called with the correct timeout duration
