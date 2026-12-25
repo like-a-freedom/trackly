@@ -1,5 +1,7 @@
 # ADR 0019: Cap bboxCache with LRU eviction
 
+> Актуализация · 25 декабря 2026. Ограничение кешей сохранено, реализация вынесена в `frontend/src/utils/lru-cache.ts` и используется `useTracks.ts`. Описание Map/evictIfNeeded ниже — прежняя реализация, не текущая сигнатура.
+
 ## Status
 Accepted
 

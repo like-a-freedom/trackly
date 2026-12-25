@@ -1,5 +1,7 @@
 # ADR 0005: Split `handlers/tracks.rs` along its concerns
 
+> Актуализация · 25 декабря 2026. Разбиение выполнено и затем уточнено: track handlers находятся в `backend/src/handlers/tracks/`, POI — в `handlers/pois.rs`. Временные stub и rate-limit модуль ниже описывают этап миграции, а не текущую структуру; rate-limit удалён по [ADR 0028](0028-delete-dead-rate-limit.md).
+
 ## Status
 
 Accepted

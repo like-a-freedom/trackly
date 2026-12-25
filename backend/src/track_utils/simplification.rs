@@ -126,7 +126,7 @@ pub fn get_tolerance_for_zoom(zoom: f64) -> f64 {
 /// - 1001..=5000: mild (scale 0.5 * base tolerance)
 /// - 5001..=20000: base (scale 1.0) (guarded: retain at least ~33%)
 /// - 20001..=50000: strong (1.5x)
-/// - >50000: aggressive (2.5x)
+/// - >50000: aggressive (2.0x)
 ///
 /// Rationale:
 /// - Keep frontend responsive for huge tracks.

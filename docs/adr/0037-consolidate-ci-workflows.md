@@ -1,5 +1,7 @@
 # ADR-0037: Consolidate CI Workflows into Single Pipeline
 
+> Актуализация · 25 декабря 2026. Сейчас workflow дополнительно запускает отдельную PostGIS job и browser smoke на каждом PR; `run-e2e` включает полный набор. Проверки сборки образов сохранены. Список job ниже — исторический этап консолидации; текущие условия и команды находятся в `.github/workflows/ci.yaml`.
+
 ## Status
 Accepted
 

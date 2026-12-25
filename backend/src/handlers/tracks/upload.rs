@@ -1,6 +1,6 @@
 //! Track upload handler.
 //!
-//! Handles POST /api/tracks/upload and POST /api/tracks for file-based track uploads.
+//! Handles POST /api/tracks/upload for file-based track uploads.
 
 use axum::{Json, extract::State, http::StatusCode};
 use axum_extra::extract::Multipart;
@@ -30,7 +30,6 @@ fn resolve_upload_owner(
 /// Upload a GPX or KML track file.
 ///
 /// POST /api/tracks/upload  (multipart/form-data)
-/// POST /api/tracks         (multipart/form-data)
 ///
 /// Accepts a file upload with optional metadata fields:
 /// - `file`: the GPX or KML file (required)

@@ -1,5 +1,7 @@
 # ADR 0020: MapAdapter Seam for TrackMap
 
+> Актуализация · 25 декабря 2026. Актуальный TypeScript-контракт уточнён [ADR 0035](0035-map-adapter-interface.md). Сокращение TrackMap до 600 строк не является обязательством текущего релиза: остаётся возможным улучшением при конкретной задаче и найденной границе ответственности; исторический LOC ниже не следует считать текущим измерением.
+
 ## Status
 Accepted (adapters extracted; the TrackMap.vue shell reduction is still open)
 

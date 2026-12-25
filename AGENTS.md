@@ -1,7 +1,7 @@
 # AGENTS.md — Trackly Project Instructions
 
 ## Product Overview
-Simple web application for storing GPS tracks and displaying them on a map with filters. Unauthenticated users can upload tracks, receive a permanent link, delete tracks within their session, and assign categories (hiking, walking, running, cycling). Track deduplication is required for 100% matches. Track details include: length, elevation profile, speed, heart rate, time (if available).
+Trackly displays, imports, draws and shares GPS tracks on a map. Guests manage their own tracks with a browser session. Signed-in users can migrate guest data and manage visibility in their account. Import accepts GPX and KML with a category and detects identical files. The editor supports optional categories, automatic road routing within coverage, direct lines and local drafts. Preserve recorded GPS data and missing measurements. See the [specifications](README.md) for precise contracts.
 
 ## Tech Stack
 <EXTREMELY_IMPORTANT>
@@ -18,7 +18,7 @@ Simple web application for storing GPS tracks and displaying them on a map with 
 - Always respond in user's language.
 - For JS/TS commands use **bun** (not npm).
 - For Git questions, use **@terminal** prefix.
-- Do not start frontend/backend/database (already running on: 81/8080/5432).
+- Do not start frontend, backend or database services unless authorized. Check existing listeners first. Vite defaults to 81, development Compose serves the UI on 90, the backend on 8080 and PostgreSQL on 5432. Use an isolated database for destructive tests.
 - Make minimal, surgical changes only - no unnecessary refactoring.
 - Follow SOLID/DRY/KISS/YAGNI and 12-factor app methodology.
 - Use environment variables for configuration.
@@ -37,7 +37,7 @@ Simple web application for storing GPS tracks and displaying them on a map with 
 
 ### Frontend
 - Use Vue.js for building the user interface
-- Use Axios for making HTTP requests to the backend
+- Use the fetch-based [HTTP client](frontend/src/http-instance.ts) for normal API calls. Keep authentication bootstrap and renewal independent of automatic Bearer injection. Coordinate session cookie changes via [sessionRequest](frontend/src/auth/session-request.ts).
 - Use Leaflet for map rendering and geospatial data visualization
 - Ensure the frontend is responsive and works well on different devices
 
@@ -45,7 +45,7 @@ Simple web application for storing GPS tracks and displaying them on a map with 
 - Use Rust with Axum for building the RESTful API
 - Use SQLx for database interactions
 - Implement proper error handling and logging
-- Ensure the backend is stateless and can scale horizontally
+- Keep persistent login state, session rotation and data ownership in PostgreSQL. Reuse the same signing configuration across replicas.
 - Use Docker for containerization
 
 ### Database
@@ -74,9 +74,9 @@ Simple web application for storing GPS tracks and displaying them on a map with 
 
 ### Playwright (automated E2E / regressions / CI)
 - Use **Playwright** for formal end-to-end tests, regression suites, and CI test runs.
-- Tests live in `frontend/e2e`; run locally with project script:
-  - `bun run test:e2e` — run full Playwright suite
-  - `bun run test:e2e -- --grep "name"` — run filtered tests
+- Tests live in `frontend/e2e`. From `frontend/` run the matching configuration per [operations](docs/specs/operations.md).
+  - `bun run test:e2e` — run the default Playwright configuration
+  - `bun run test:e2e --grep "name"` — run filtered tests
 - Workflow: reproduce flow with `agent-browser` → add stable selectors / `data-testid` → implement Playwright test → run locally and in CI.
 - Best practices: prefer deterministic selectors (`data-testid`), use semantic locators, add `expect`/wait checks to avoid flakiness, keep tests focused and independent.
 
@@ -118,7 +118,7 @@ Simple web application for storing GPS tracks and displaying them on a map with 
 - Prefer Result and Option over unwrap() or panicking
 - Use pattern matching and ? for error handling
 - Favor immutability—use let before let mut
-- Use clippy, rustfmt, and cargo check regularly
+- Use `cargo gc clippy`, `cargo gc fmt --check` and `cargo gc check` regularly
 - Document public functions and modules with /// doc comments
 
 ### Async Programming
@@ -138,7 +138,7 @@ Simple web application for storing GPS tracks and displaying them on a map with 
 - Write unit tests with `tokio::test` for async tests
 - Use #[cfg(test)] and #[test] annotations
 - Use test modules alongside the code they test (mod tests { ... })
-- Use mockall, fake, or trait-based mocking for services
+- Use deterministic fixtures or mock servers for external services
 - Write integration tests in tests/ with descriptive filenames
 
 ### Security Rules
@@ -203,14 +203,12 @@ All SQL code must follow these security rules:
 
 ### Code Implementation
 - Use early returns whenever possible for readability
-- Always use Tailwind classes for styling
+- Use Tailwind utilities and the shared tokens in [DESIGN.md](DESIGN.md). Follow existing scoped styles for complex map controls.
 - Write clear, self-documenting code
 - Fully implement all requested functionality - no TODOs or placeholders
 - Include all required imports
 - Ensure code is complete and verified
 
 ## Documentation
-- Before making changes, review specifications in `docs/`
-- Do not break existing UI/UX
-- Respect already implemented logic
-- Study specifications before starting development
+- Before changes, read the relevant [specifications](docs/specs/) and [ADRs](docs/adr/). Keep existing user flows and data contracts intact.
+- Update affected specs and [OpenAPI contracts](docs/api/) with verified behavior. Record architectural decisions in ADRs. Keep open work in [BACKLOG.md](BACKLOG.md). Do not commit plans, audit snapshots or generated browser reports.

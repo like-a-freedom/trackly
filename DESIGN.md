@@ -99,7 +99,7 @@ components:
 
 Trackly uses white working surfaces, cool neutrals, dark ink and blue actions. Geography provides the visual content; controls provide a quiet structure around it. System typography keeps the interface familiar and compact.
 
-The map, track viewer, account and sign-in share the editor’s surfaces, control sizes, type scale and focus treatment. These screens retain their existing layouts and interaction patterns. See the [screen review](docs/audit/2026-12-25-app-surfaces.md) for before and after examples.
+The map, track viewer, account and sign-in share the editor’s surfaces, control sizes, type scale and focus treatment. These screens retain their existing layouts and interaction patterns. The [interaction specification](docs/specs/interface.md) covers compact controls, keyboard behavior and recovery.
 
 **Key Characteristics:**
 - Calm neutral surfaces with a functional blue accent.
@@ -132,7 +132,7 @@ Success, warning and danger tokens communicate status, rather than additional br
 
 The new foundation declares `system-ui, sans-serif`. The application body currently retains its explicit native stack (`-apple-system`, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif); there is no downloaded brand font.
 
-The frontmatter records the shared role scale from App.vue: metadata, body, panel title, track tooltip title and a reserved editor-title size. Normal, medium and bold weights are 400, 500 and 600; snug multi-line values use line-height 1.4. These roles guide new work. Some existing editor components still use local sizes, including 12px compact metrics. The reserved editor-title token does not mean a large heading currently renders in the editor.
+The frontmatter records the shared role scale from the shared style tokens: metadata, body, panel title, track tooltip title and a reserved editor-title size. Normal, medium and bold weights are 400, 500 and 600; snug multi-line values use line-height 1.4. These roles guide new work. Some existing editor components still use local sizes, including 12px compact metrics. The reserved editor-title token does not mean a large heading currently renders in the editor.
 
 Mobile text fields use a 16px minimum in the shared responsive foundation. Prefer sentence case and concise labels; retain descriptive text for unfamiliar operations.
 
@@ -205,7 +205,7 @@ and focus lifecycle; their shared overlays use the same opacity timing.
 
 ### Request failures
 
-Place a failed action's feedback beside its form or control, using `ErrorNotice`.
+Place failure feedback beside the relevant control. The import form uses `ErrorNotice`.
 Use a contextual title, a short explanation and a concrete next action. Keep the
 user's input and allow an explicit retry; never automatically retry an upload.
 The upload form focuses its error notice after failure so it stays reachable

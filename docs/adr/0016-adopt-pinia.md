@@ -1,5 +1,7 @@
 # ADR 0016: Adopt Pinia for Global State Management
 
+> Актуализация · 25 декабря 2026. Таблица миграции ниже историческая. Сейчас `useTracks.ts` использует `stores/tracks.ts`, тонкие facade удалены по [ADR 0030](0030-delete-thin-delegation-composables.md), а неиспользуемый editor store — по [ADR 0036](0036-delete-unused-editor-pinia-store.md). Редактор хранит состояние в composables; его перевод в Pinia этим ADR не предписан.
+
 ## Status
 Accepted
 

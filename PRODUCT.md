@@ -12,19 +12,19 @@ Store GPS tracks, find and assess them on a map, import GPX/KML recordings, cons
 
 ## Users
 
-People storing recorded GPS tracks and planning routes. Anonymous session owners and authenticated account owners can manage their own tracks; other visitors can inspect accessible tracks.
+People storing recorded GPS tracks and planning routes. Anonymous session owners and authenticated account owners can manage their own tracks. Other visitors can inspect accessible tracks.
 
 ## Capabilities and Constraints
 
-Vue, Leaflet, Rust/Axum, PostgreSQL/PostGIS. Preserve geometry, segments, waypoints, POI, supported categories, recorded series, routing, Undo/Redo and export. Recorded measurements and planned estimates have different meanings. Ownership is enforced by the API. Feature flags control auth and editor availability. Use bun; do not start the existing application servers. Do not invent additional permissions or claims.
+Vue, Leaflet, Rust/Axum, PostgreSQL/PostGIS. Preserve geometry, segments, waypoints, POI, supported categories, recorded series, routing, Undo/Redo and export. Recorded measurements and planned estimates have different meanings. Ownership is enforced by the API. Feature flags control auth and editor availability. Automatic routing requires a supported region and a loaded road network.
 
 ## Brand Commitments
 
-Trackly. The user requested a coherent, structured interface and a complete redesign from first principles, prioritising route creation. The approved mitigation plan defines a map with one working pane, task-based editing, and a collapsible mobile sheet. English is the current interface language.
+Trackly. Drawing starts directly on the map. Route details can change at any point. A working pane and a linked elevation profile share the screen on desktop. A phone shows one expanded panel at a time. English is the current interface language.
 
 ## Evidence on Hand
 
-The current application and `docs/audit/2026-10-04-ui-ux-audit.md`. Implementation scope and acceptance contracts are in `docs/audit/2026-10-04-design-mitigation-plan.md`.
+See the [interaction specification](docs/specs/interface.md), [editor](docs/specs/editor.md), [track formats and permissions](docs/specs/tracks.md) and [authentication](docs/specs/auth.md).
 
 ## Product Principles
 

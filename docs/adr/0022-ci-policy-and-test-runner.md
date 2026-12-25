@@ -1,5 +1,7 @@
 # ADR 0022: CI Policy and Test Runner
 
+> Актуализация · 25 декабря 2026. Первоначальная CI-политика уточнена [ADR 0037](0037-consolidate-ci-workflows.md). Сейчас PostGIS integration выполняется отдельной job; каждый PR запускает browser smoke, label `run-e2e` выбирает полный набор. Orphan guard уже подключён, это больше не follow-up. Источник выполняемых команд — `.github/workflows/ci.yaml`; локальные Cargo-команды выполняются через `cargo gc` по AGENTS.md.
+
 ## Status
 Accepted
 

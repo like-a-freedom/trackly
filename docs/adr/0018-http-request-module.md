@@ -1,5 +1,7 @@
 # ADR 0018: Single HTTP Request Module
 
+> Актуализация · 25 декабря 2026. Архитектурное решение о shared HTTP действует. Количество call sites и тестов ниже относится к прошлому срезу, не является критерием текущего покрытия. Auth bootstrap/refresh и загрузка graph assets сохраняют отдельные пути по указанным причинам; текущие контракты входа — [ADR 0046](0046-validate-google-oidc.md).
+
 ## Status
 Accepted
 

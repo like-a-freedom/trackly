@@ -10,16 +10,17 @@ target/
 # macOS
 .DS_Store
 data/
-# Ignore build artifacts under docs/, but keep ADR / audit / plan dirs.
+# Track decisions and specifications. Local research stays outside the documentation set.
 /docs/*
 !/docs/adr/
-!/docs/audit/
-!/docs/superpowers/
+!/docs/specs/
 !/docs/api/
 /docs/api/*
 !/docs/api/*.openapi.yaml
 
-.superpowers/
+/.impeccable/critique/
+/.impeccable/review/
+/.impeccable/audit/
 skills/
 artifacts/
 frontend/wasm/fast_paths_wasm/target

@@ -1,0 +1,99 @@
+openapi: 3.1.0
+info:
+  title: Trackly browser login and session renewal
+  version: 1.0.0
+  description: Browser endpoints for Google sign-in and renewal. All three send Cache-Control no-store.
+paths:
+  /api/auth/google/login:
+    get:
+      operationId: beginGoogleLogin
+      responses:
+        '200':
+          description: The browser receives a signed HttpOnly oauth_flow cookie valid for ten minutes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorization_url, state]
+                properties:
+                  authorization_url: { type: string, format: uri }
+                  state: { type: string }
+        '500': { $ref: '#/components/responses/Internal' }
+  /api/auth/google/callback:
+    post:
+      operationId: completeGoogleLogin
+      parameters:
+        - name: oauth_flow
+          in: cookie
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, state]
+              properties:
+                code: { type: string }
+                state: { type: string }
+      responses:
+        '200':
+          description: Clears oauth_flow and sets access_token and refresh_token via HttpOnly cookies.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Access'
+                  - type: object
+                    required: [user, is_new_user]
+                    properties:
+                      user: { $ref: '#/components/schemas/User' }
+                      is_new_user: { type: boolean }
+        '400': { description: Invalid JSON, login flow, provider exchange or identity }
+        '415': { description: Expected a JSON content type }
+        '422': { description: Missing or incorrectly typed callback fields }
+        '429': { description: Login rate limited }
+        '500': { $ref: '#/components/responses/Internal' }
+  /api/auth/refresh:
+    post:
+      operationId: renewSession
+      parameters:
+        - name: refresh_token
+          in: cookie
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Rotates both HttpOnly cookies. The refresh token is only delivered as a cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Access'
+        '204': { description: No refresh cookie }
+        '401': { description: Invalid, expired or revoked session }
+        '404': { description: User no longer exists }
+        '500': { $ref: '#/components/responses/Internal' }
+components:
+  responses:
+    Internal:
+      description: Authentication is unconfigured or an internal operation failed.
+  schemas:
+    Access:
+      type: object
+      required: [access_token, expires_in]
+      properties:
+        access_token: { type: string, description: Trackly JWT }
+        expires_in: { type: integer, minimum: 0, description: Access lifetime in seconds }
+    User:
+      type: object
+      required: [id, email, name, nickname, avatar_url, roles]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        nickname: { type: [string, 'null'] }
+        avatar_url: { type: [string, 'null'] }
+        roles:
+          type: array
+          items: { type: string }

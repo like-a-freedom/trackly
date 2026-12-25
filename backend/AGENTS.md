@@ -1,4 +1,11 @@
-You are an expert in Rust, async programming, and concurrent systems.
+# Trackly backend
+
+Read the [root instructions](../AGENTS.md), [track contracts](../docs/specs/tracks.md), [authentication](../docs/specs/auth.md) and [operations](../docs/specs/operations.md) for the affected behavior. [main.rs](src/main.rs) registers the HTTP routes.
+
+- Use parameterized SQLx queries. Add schema changes as new migrations under [migrations](migrations/). The server applies embedded migrations on startup.
+- Check authenticated ownership before guest session ownership. Keep private records out of public results, duplicate disclosures and exports.
+- Preserve the user-first lock order across session creation, refresh rotation, revocation and account deletion. Keep provider bodies, secret tokens, raw session identifiers and coordinates out of logs.
+- Run database tests on a migrated, isolated PostGIS database. Tests in [tests](tests/) include concurrency and privacy regressions.
 
 Key Principles
 
@@ -13,10 +20,10 @@ Key Principles
 - Prefer Result and Option over unwrap() or panicking.
 - Use pattern matching and ? for concise error handling.
 - Favor immutability—use let before let mut.
-- Use clippy, rustfmt, and cargo check regularly.
+- Use `cargo gc clippy`, `cargo gc fmt --check` and `cargo gc check` regularly.
 - Document public functions and modules with /// doc comments.
 - Group related code into crates, modules, and traits.
-- - If you need info about dependencies, use #context7 MCP
+- For dependency information use #context7 MCP.
 
 Async Programming
 
@@ -49,10 +56,10 @@ Testing
 - Use `tokio::time::pause` for testing time-dependent code without real delays.
 - Implement integration tests to validate async behavior and concurrency.
 - Use mocks and fakes for external dependencies in tests.
-- Use cargo test with built-in testing tools.
+- Run `cargo gc test --locked` and the separate integration suite described in [operations](../docs/specs/operations.md).
 - Use #[cfg(test)] and #[test] annotations for unit tests.
 - Use test modules alongside the code they test (mod tests { ... }).
-- Use mockall, fake, or trait-based mocking for services.
+- Use deterministic fixtures or mock servers for external services.
 - Write integration tests in tests/ with descriptive filenames.
 
 Performance Optimization
@@ -66,23 +73,23 @@ Performance Optimization
 Key Conventions
 
 1. Structure the application into modules: separate concerns like networking, database, and business logic.
-2. Use environment variables for configuration management (e.g., `dotenv` crate).
+2. Read deployment configuration from environment variables.
 3. Ensure code is well-documented with inline comments and Rustdoc.
 
 Async Ecosystem
 
 - Use `tokio` for async runtime and task management.
-- Leverage `hyper` or `reqwest` for async HTTP requests.
+- Use `reqwest` for outgoing HTTP requests with explicit timeouts.
 - Use `serde` for serialization/deserialization.
-- Use `sqlx` or `tokio-postgres` for async database interactions.
-- Utilize `tonic` for gRPC with async support.
+- Use `sqlx` for async database interactions.
+- Keep HTTP handlers in Axum and pass business logic to the services layer.
 
 Patterns to Follow
 
 - Use modules (mod) and public interfaces (pub) to encapsulate logic.
 - Use serde for serialization and thiserror or anyhow for custom errors.
 - Implement traits to abstract services or external dependencies.
-- Structure async code using async/await and tokio or async-std.
+- Structure async code using async/await and Tokio.
 - Prefer enums over flags and states.
 - Use builders for complex object creation.
 - Split binary and library code (main.rs vs lib.rs) for testability and reuse.
@@ -139,6 +146,5 @@ Refer to Rust's async book and `tokio` documentation for in-depth information on
 - [Serde (Serialization Framework)](https://serde.rs/)
 - [Actix Web Framework](https://actix.rs/)
 - [Axum Web Framework](https://docs.rs/axum/latest/axum/)
-- [Clap CLI Framework](https://docs.rs/clap/latest/clap/)
 - [Rust Error Handling Patterns](https://docs.rs/anyhow/latest/anyhow/)
 - [Rust Testing Guide](https://doc.rust-lang.org/book/ch11-00-testing.html)

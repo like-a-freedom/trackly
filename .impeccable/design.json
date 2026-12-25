@@ -81,7 +81,7 @@
         "frontend/src/components/TrackDetailPanel.vue",
         "frontend/src/components/ConfirmDialog.vue"
       ],
-      "evidence": "docs/audit/2026-12-25-app-surfaces.md",
+      "evidence": "docs/specs/interface.md",
       "migration": "The map, editor, track viewer, account and sign-in use a shared focus ring, surfaces, field and action styles. Each screen keeps its own layout and access rules.",
       "typography": "App.vue role tokens coexist with local component sizes and an explicit native body stack.",
       "browserLimits": "Chromium and WebKit mobile emulation with fixtures and an isolated local API. Physical devices, VoiceOver and the Google provider remain external checks.",
@@ -351,7 +351,7 @@
   ],
   "narrative": {
     "northStar": "The Map Workspace",
-    "overview": "Trackly uses white working surfaces, cool neutrals, dark ink and blue actions. Geography provides the visual content; controls provide a quiet structure around it. System typography keeps the interface familiar and compact.\n\nThe map, track viewer, account and sign-in share the editor’s surfaces, control sizes, type scale and focus treatment. These screens retain their existing layouts and interaction patterns. See the [screen review](docs/audit/2026-12-25-app-surfaces.md) for before and after examples.",
+    "overview": "Trackly uses white working surfaces, cool neutrals, dark ink and blue actions. Geography provides the visual content; controls provide a quiet structure around it. System typography keeps the interface familiar and compact.\n\nThe map, track viewer, account and sign-in share the editor’s surfaces, control sizes, type scale and focus treatment. These screens retain their existing layouts and interaction patterns. See the [screen review](docs/specs/interface.md) for before and after examples.",
     "keyCharacteristics": [
       "Calm neutral surfaces with a functional blue accent.",
       "Compact, readable system typography.",

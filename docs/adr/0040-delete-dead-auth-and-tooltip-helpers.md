@@ -1,5 +1,7 @@
 # ADR-0040: Delete Dead Frontend Auth and Tooltip Helpers
 
+> Актуализация · 25 декабря 2026. Поправка OAuth flow ниже сохраняет силу; проверка ID token и привязка внешней идентичности дополнены [ADR 0046](0046-validate-google-oidc.md). Удаление старых helpers не означает отсутствие отдельного auth bootstrap HTTP-пути.
+
 ## Status
 Accepted
 
@@ -45,5 +47,5 @@ flow before exchanging a code; every callback response clears the cookie.
 
 The unused `/api/auth/oauth-config` endpoint and browser PKCE/state generators were
 removed. Existing JWT access and rotating refresh-token behavior is unchanged.
-The nonce store is shared across replicas; restarting one application instance does
+The one-time state store is shared across replicas. restarting one application instance does
 not make a consumed login reusable. Expired initiations are pruned on the next login.

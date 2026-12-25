@@ -1,5 +1,7 @@
 # ADR 0008: Parameterize the track list SQL filter assembly
 
+> Актуализация · 25 декабря 2026. Упомянутый исходный security audit больше не поддерживается как отдельный документ. Текущая параметризованная сборка фильтров находится в `backend/src/db/tracks/queries.rs`, регрессии — в соседнем `tests.rs`. Пути `db/tracks.rs` ниже относятся к состоянию до [ADR 0029](0029-split-db-tracks.md).
+
 ## Status
 
 Accepted

@@ -1,5 +1,5 @@
 // Trackly Domain Types
-// Derived from CONTEXT.md glossary — single source of truth for domain shapes
+// Domain terminology and wire formats: docs/specs/tracks.md
 // SOTA: Use `interface` for object shapes that may be extended; `type` for unions/aliases
 
 export interface Coordinates {

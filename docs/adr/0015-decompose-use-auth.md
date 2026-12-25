@@ -1,5 +1,7 @@
 # ADR 0015: Decompose useAuth.js into Deep Auth Modules
 
+> Актуализация · 25 декабря 2026. Декомпозиция сохранена в TypeScript (`frontend/src/auth/*.ts`), а состояние перенесено в Pinia по [ADR 0016](0016-adopt-pinia.md). Браузер больше не создаёт PKCE/state: инициирование перенесено на сервер по поправке [ADR 0040](0040-delete-dead-auth-and-tooltip-helpers.md); текущая проверка внешней идентичности — [ADR 0046](0046-validate-google-oidc.md). Число модулей, LOC и PKCE-функции ниже — исторический срез.
+
 ## Status
 Accepted
 

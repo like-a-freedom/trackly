@@ -2,11 +2,11 @@
 
 ## Status
 
-Superseded by `docs/audit/2026-10-04-design-mitigation-plan.md`. The bottom deck was later removed and the right inspector was reworked into the left panel; this ADR is retained for historical context.
+Заменено [действующей спецификацией редактора](../specs/editor.md). Bottom deck удалён, правый инспектор переработан в рабочую левую панель. Историческая схема ниже не задаёт текущую компоновку; `TrackEditorToolbar.vue` по-прежнему сохранён как неиспользуемый reference.
 
 ## Context
 
-The track editor had two parallel layout paradigms — a left panel with embedded header/alerts, and a centered toolbar. Four components (`TrackEditorTopBar`, `TrackEditorLeftRail`, `TrackEditorTopAlertStrip`, `TrackEditorBottomDeck`) were built during the UI redesign (original design: `docs/superpowers/specs/2026-03-18-track-editor-ui-redesign-design.md`) but never wired in, leaving the codebase with duplicate layout concepts and sunk test costs.
+The track editor had two parallel layout paradigms — a left panel with embedded header/alerts, and a centered toolbar. Four components (`TrackEditorTopBar`, `TrackEditorLeftRail`, `TrackEditorTopAlertStrip`, `TrackEditorBottomDeck`) were built during the UI redesign (первоначальная четырёхзонная схема, ныне заменённая [спецификацией редактора](../specs/editor.md)) but never wired in, leaving the codebase with duplicate layout concepts and sunk test costs.
 
 The `TrackEditorToolbar` was fully redundant once TopBar (routing controls + save/export + track context) and LeftRail (mode buttons + undo/redo + POI) were integrated.
 
