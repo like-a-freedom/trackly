@@ -915,7 +915,8 @@ mod tests {
 
     #[test]
     fn parses_waypoints_into_parsed_track() {
-        let gpx = r#"<?xml version="1.0" encoding="UTF-8"?>
+        with_env_var("TRACK_MAX_GAP_METERS", "100000", || {
+            let gpx = r#"<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="test">
     <wpt lat="1.0" lon="2.0">
         <name>Test POI</name>
@@ -927,14 +928,15 @@ mod tests {
     </trkseg></trk>
 </gpx>"#;
 
-        let parsed = parse_gpx(gpx.as_bytes()).expect("parse success");
-        assert_eq!(parsed.waypoints.len(), 1, "expected one waypoint");
+            let parsed = parse_gpx(gpx.as_bytes()).expect("parse success");
+            assert_eq!(parsed.waypoints.len(), 1, "expected one waypoint");
 
-        let poi = &parsed.waypoints[0];
-        assert_eq!(poi.name, "Test POI");
-        assert_eq!(poi.lat, 1.0);
-        assert_eq!(poi.lon, 2.0);
-        assert_eq!(poi.elevation, Some(10.0));
+            let poi = &parsed.waypoints[0];
+            assert_eq!(poi.name, "Test POI");
+            assert_eq!(poi.lat, 1.0);
+            assert_eq!(poi.lon, 2.0);
+            assert_eq!(poi.elevation, Some(10.0));
+        });
     }
 
     #[test]
