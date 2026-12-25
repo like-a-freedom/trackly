@@ -30,11 +30,11 @@ describe('ClusterAdapter', () => {
       expect(g2).not.toBe(g1);
     });
 
-    it('returns stub group when L.markerClusterGroup is unavailable', () => {
-      // In test env, L.markerClusterGroup may not exist; adapter returns a stub
+    it('returns a real MarkerClusterGroup with the expected interface', () => {
+      // leaflet.markercluster v2 ships an ESM MarkerClusterGroup class that
+      // is always available through the static import.
       const group = adapter.initialize();
       expect(group).toBeDefined();
-      // Stub should have the expected interface
       expect(typeof group.addLayer).toBe('function');
       expect(typeof group.clearLayers).toBe('function');
       expect(typeof group.on).toBe('function');
@@ -42,8 +42,6 @@ describe('ClusterAdapter', () => {
       expect(typeof group.remove).toBe('function');
       expect(typeof group.getLayers).toBe('function');
       expect(typeof group.getBounds).toBe('function');
-      expect(typeof group.getChildCount).toBe('function');
-      expect(typeof group.getAllChildMarkers).toBe('function');
     });
   });
 

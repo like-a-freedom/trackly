@@ -967,12 +967,12 @@ describe('UploadForm', () => {
 
     describe('Upload Success with Track Links', () => {
         beforeEach(() => {
-            // Mock clipboard API
-            global.navigator = {
+            // Mock clipboard API (jsdom31 exposes navigator as getter-only)
+            vi.stubGlobal('navigator', {
                 clipboard: {
-                    writeText: vi.fn().mockResolvedValue()
-                }
-            };
+                    writeText: vi.fn().mockResolvedValue(undefined),
+                },
+            });
 
             // Mock window.location
             delete window.location;
@@ -982,6 +982,7 @@ describe('UploadForm', () => {
         });
 
         afterEach(() => {
+            vi.unstubAllGlobals();
             vi.clearAllMocks();
         });
 

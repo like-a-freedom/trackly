@@ -21,9 +21,14 @@ vi.mock('leaflet', () => {
     };
 });
 
-vi.mock('leaflet.markercluster', () => ({}));
+vi.mock('leaflet.markercluster', () => ({
+    MarkerClusterGroup: vi.fn(function (this: unknown) {
+        return mockMarkerClusterGroup;
+    }),
+}));
 
 import { useTrackClustering } from '../useTrackClustering';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
 
 describe('useTrackClustering', () => {
     let clustering: ReturnType<typeof useTrackClustering>;
@@ -112,7 +117,7 @@ describe('useTrackClustering', () => {
         it('should create cluster group with default config', () => {
             const result = clustering.initializeClusterGroup();
 
-            expect(mockL.markerClusterGroup).toHaveBeenCalledWith(
+            expect(MarkerClusterGroup).toHaveBeenCalledWith(
                 expect.objectContaining({
                     disableClusteringAtZoom: 11,
                     maxClusterRadius: 50,
@@ -133,7 +138,7 @@ describe('useTrackClustering', () => {
             const customConfig = { maxClusterRadius: 100 };
             clustering.initializeClusterGroup(customConfig);
 
-            expect(mockL.markerClusterGroup).toHaveBeenCalledWith(
+            expect(MarkerClusterGroup).toHaveBeenCalledWith(
                 expect.objectContaining({
                     maxClusterRadius: 100,
                     disableClusteringAtZoom: 11 // Still uses default

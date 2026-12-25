@@ -7,6 +7,18 @@ import { ref } from 'vue';
 import HomeView from '../HomeView.vue';
 import { useSearchStore } from '../../stores/search';
 
+// jsdom31 under Vitest 5 returns an empty computed `display` for inline
+// styles, which breaks @vue/test-utils isVisible() for v-show elements.
+function isShown(element: Element): boolean {
+    let node: HTMLElement | null = element as HTMLElement;
+    while (node) {
+        if (node.style?.display === 'none') return false;
+        node = node.parentElement;
+    }
+    return true;
+}
+
+
 vi.mock('../../stores/featureFlags', () => ({ useFeatureFlagsStore: () => ({ isAuthEnabled: true, isEditorEnabled: true }) }));
 
 // Mock composables
@@ -214,7 +226,7 @@ describe('HomeView', () => {
             await collapseButton.trigger('click');
 
             // Should now be collapsed
-            expect(wrapper.get('.upload-form-expanded').isVisible()).toBe(false);
+            expect(isShown(wrapper.get('.upload-form-expanded').element)).toBe(false);
             expect(wrapper.find('.upload-button-compact').exists()).toBe(true);
         });
 

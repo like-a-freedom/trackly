@@ -6,6 +6,19 @@ import TrackDetailPanel from '../TrackDetailPanel.vue';
 import ElevationChart from '../ElevationChart.vue';
 import { resetMemoCache } from '../../composables/useMemoization';
 
+// jsdom31 under Vitest 5 returns an empty computed `display` for inline
+// styles, which breaks @vue/test-utils isVisible() for v-show elements.
+// Walk ancestors checking the inline style instead (v-show semantics).
+function isShown(element: Element): boolean {
+    let node: HTMLElement | null = element as HTMLElement;
+    while (node) {
+        if (node.style?.display === 'none') return false;
+        node = node.parentElement;
+    }
+    return true;
+}
+
+
 const mockEditorFlags = vi.hoisted(() => ({ isEditorEnabled: false }));
 vi.mock('../../stores/featureFlags', () => ({ useFeatureFlagsStore: () => mockEditorFlags }));
 
@@ -180,7 +193,7 @@ describe('TrackDetailPanel', () => {
       wrapper = mount(TrackDetailPanel, { props: { track: mockTrackMinimal, isOwner: true } });
       expect(wrapper.find('[aria-label="Share track"]').text()).toContain('Share');
       expect(wrapper.find('[aria-label="Edit track geometry"]').text()).toContain('Edit route');
-      expect(wrapper.find('[aria-label="Delete track"]').isVisible()).toBe(false);
+      expect(isShown(wrapper.find('[aria-label="Delete track"]').element as HTMLElement)).toBe(false);
       await wrapper.find('[aria-label="More track actions"]').trigger('click');
       expect(wrapper.vm.showMoreActions).toBe(true);
       expect(wrapper.find('#secondary-track-actions').attributes('style')).not.toContain('display: none');
@@ -691,7 +704,7 @@ describe('TrackDetailPanel', () => {
       expect(wrapper.vm.isCollapsed).toBe(false);
       expect(wrapper.find('.flyout-content').exists()).toBe(true);
       // panel-controls-tab exists but is hidden with v-show
-      expect(wrapper.find('.panel-controls-tab').isVisible()).toBe(false);
+      expect(isShown(wrapper.find('.panel-controls-tab').element as HTMLElement)).toBe(false);
     });
 
     it('shows collapse toggle button in header-actions when expanded', () => {
@@ -706,14 +719,14 @@ describe('TrackDetailPanel', () => {
       await collapseButton.trigger('click');
 
       expect(wrapper.vm.isCollapsed).toBe(true);
-      expect(wrapper.find('.panel-controls-tab').isVisible()).toBe(true);
+      expect(isShown(wrapper.find('.panel-controls-tab').element as HTMLElement)).toBe(true);
       // collapsible-content is hidden with v-show when collapsed
-      expect(wrapper.find('.collapsible-content').isVisible()).toBe(false);
+      expect(isShown(wrapper.find('.collapsible-content').element as HTMLElement)).toBe(false);
     });
 
     it('shows panel-controls-tab only when collapsed', async () => {
       // Initially expanded - tab exists but hidden
-      expect(wrapper.find('.panel-controls-tab').isVisible()).toBe(false);
+      expect(isShown(wrapper.find('.panel-controls-tab').element as HTMLElement)).toBe(false);
 
       // Collapse panel
       await wrapper.find('.collapse-toggle-btn').trigger('click');
@@ -746,8 +759,8 @@ describe('TrackDetailPanel', () => {
       await tabButton.trigger('click');
 
       expect(wrapper.vm.isCollapsed).toBe(false);
-      expect(wrapper.find('.collapsible-content').isVisible()).toBe(true);
-      expect(wrapper.find('.panel-controls-tab').isVisible()).toBe(false);
+      expect(isShown(wrapper.find('.collapsible-content').element as HTMLElement)).toBe(true);
+      expect(isShown(wrapper.find('.panel-controls-tab').element as HTMLElement)).toBe(false);
     });
   });
 

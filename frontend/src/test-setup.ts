@@ -106,8 +106,23 @@ config.global.stubs = {
     }
 };
 
-// Mock leaflet.markercluster
-vi.mock('leaflet.markercluster', () => ({}));
+// Mock leaflet.markercluster (v2 exposes a MarkerClusterGroup class)
+vi.mock('leaflet.markercluster', () => ({
+    MarkerClusterGroup: class {
+        addLayer() { return this; }
+        addLayers() { return this; }
+        removeLayer() { return this; }
+        clearLayers() { return this; }
+        addTo() { return this; }
+        on() { return this; }
+        off() { return this; }
+        remove() { return this; }
+        getLayers() { return []; }
+        getBounds() { return null; }
+        getChildCount() { return 0; }
+        getAllChildMarkers() { return []; }
+    },
+}));
 
 // Mock leaflet.heat plugin (tests run in Node and don't need heat plugin behavior)
 vi.mock('leaflet.heat', () => ({}));

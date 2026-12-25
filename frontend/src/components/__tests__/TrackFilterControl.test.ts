@@ -6,6 +6,19 @@ import { nextTick } from 'vue';
 import TrackFilterControl from '../TrackFilterControl.vue';
 import { capitalize } from '../../utils/string';
 
+// jsdom31 under Vitest 5 returns an empty computed `display` for inline
+// styles, which breaks @vue/test-utils isVisible() for v-show elements.
+// Walk ancestors checking the inline style instead (v-show semantics).
+function isShown(element: Element): boolean {
+    let node: HTMLElement | null = element as HTMLElement;
+    while (node) {
+        if (node.style?.display === 'none') return false;
+        node = node.parentElement;
+    }
+    return true;
+}
+
+
 // Mock the Slider component
 vi.mock('@vueform/slider', () => ({
     default: {
@@ -1856,7 +1869,7 @@ describe('TrackFilterControl', () => {
 
             // Open the filter panel first
             const compactButton = wrapper.find('.filter-button-compact');
-            if (compactButton.isVisible()) await compactButton.trigger('click');
+            if (isShown(compactButton.element)) await compactButton.trigger('click');
             await nextTick();
 
             // Change slope range
@@ -2036,7 +2049,7 @@ describe('TrackFilterControl', () => {
 
             // Open the panel by clicking the compact button
             const compactButton = wrapper.find('.filter-button-compact');
-            if (compactButton.isVisible()) await compactButton.trigger('click');
+            if (isShown(compactButton.element)) await compactButton.trigger('click');
 
             const optionsButton = wrapper.find('.filter-options-btn');
             expect(optionsButton.exists()).toBe(true);
@@ -2051,7 +2064,7 @@ describe('TrackFilterControl', () => {
 
             // Open the main panel
             const compactButton = wrapper.find('.filter-button-compact');
-            if (compactButton.isVisible()) await compactButton.trigger('click');
+            if (isShown(compactButton.element)) await compactButton.trigger('click');
 
             const optionsButton = wrapper.find('.filter-options-btn');
             await optionsButton.trigger('click');
@@ -2080,7 +2093,7 @@ describe('TrackFilterControl', () => {
 
             // Open panels
             const compactButton = wrapper.find('.filter-button-compact');
-            if (compactButton.isVisible()) await compactButton.trigger('click');
+            if (isShown(compactButton.element)) await compactButton.trigger('click');
             const optionsButton = wrapper.find('.filter-options-btn');
             await optionsButton.trigger('click');
 

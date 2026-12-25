@@ -160,10 +160,13 @@ describe('TrackEditorProfile', () => {
         expect(w.emitted('chart-point-click')).toBeUndefined();
     });
     it('releases the map marker when unmounted', async () => {
-        const w = create();
+        // @vue/test-utils 2.6 no longer records emits fired during unmount in
+        // wrapper.emitted(), so observe the parent handler prop instead.
+        const onChartPointLeave = vi.fn();
+        const w = create({ onChartPointLeave });
         await w.get('[role="slider"]').trigger('keydown', { key: 'Enter' });
         w.unmount();
-        expect(w.emitted('chart-point-leave')).toHaveLength(1);
+        expect(onChartPointLeave).toHaveBeenCalledTimes(1);
     });
     it('keeps flat profiles finite and exposes original recording only when measurements exist', () => {
         const w = create({

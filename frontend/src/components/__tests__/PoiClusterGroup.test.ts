@@ -6,7 +6,9 @@ import { defineComponent, h, provide, shallowRef } from 'vue';
 // Mock the leaflet.markercluster plugin (not available in jsdom).
 const mockGroup = { addLayer: vi.fn(), clearLayers: vi.fn(), addLayers: vi.fn() };
 vi.mock('leaflet.markercluster', () => ({
-  default: vi.fn(),
+  MarkerClusterGroup: vi.fn(function (this: unknown) {
+    return mockGroup;
+  }),
 }));
 vi.mock('leaflet', () => {
   const L = {

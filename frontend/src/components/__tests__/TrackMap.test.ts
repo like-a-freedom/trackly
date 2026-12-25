@@ -95,7 +95,20 @@ vi.mock('leaflet', () => ({
 }));
 
 // Mock leaflet.markercluster
-vi.mock('leaflet.markercluster', () => ({}));
+vi.mock('leaflet.markercluster', () => ({
+  MarkerClusterGroup: vi.fn(function (this: unknown) {
+    return {
+      clearLayers: vi.fn(),
+      addLayers: vi.fn(),
+      getLayers: vi.fn(() => []),
+      on: vi.fn(),
+      off: vi.fn(),
+      addTo: vi.fn(),
+      remove: vi.fn(),
+      addLayer: vi.fn(),
+    };
+  }),
+}));
 
 import TrackMap from '../TrackMap.vue';
 
