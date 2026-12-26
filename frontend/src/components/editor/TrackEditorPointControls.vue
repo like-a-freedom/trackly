@@ -3,7 +3,7 @@
     <div class="flex items-baseline justify-between gap-3">
       <h3 class="m-0 text-base font-semibold">Route points</h3>
       <span class="text-[13px] tabular-nums text-muted"
-        >{{ anchorRows.length }} {{ anchorRows.length === 1 ? "point" : "points" }}</span
+        >{{ anchorRows.length }} {{ anchorRows.length === 1 ? "anchor" : "anchors" }}</span
       >
     </div>
     <p v-if="!anchorRows.length" class="my-3 text-sm text-muted">
@@ -373,6 +373,11 @@ watch(selectedPosition, (position) => {
 }, { immediate: true });
 </script>
 <style scoped>
+input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
 @reference '../../styles/design-system.css';
 .point-action {
   @apply flex min-h-11 min-w-11 items-center justify-center rounded border-0 bg-transparent p-2 text-muted hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40;

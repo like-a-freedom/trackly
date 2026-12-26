@@ -31,6 +31,80 @@ vi.mock('@vue-leaflet/vue-leaflet', () => ({
 import TrackEditorMap from '../TrackEditorMap.vue';
 
 describe('TrackEditorMap', () => {
+    it('keeps the initial fit request until Leaflet is ready', () => {
+        const wrapper=mount(TrackEditorMap,{props:{segments:[{points:[[50,30],[51,31]],waypoints:[0,1]}],totalPoints:2}});
+        const map={getZoom:()=>14,on:vi.fn(),off:vi.fn(),fitBounds:vi.fn()};
+        wrapper.vm.$.exposed.fitBounds();
+        wrapper.vm.onMapReady(map);
+        expect(map.fitBounds).toHaveBeenCalledOnce();
+        wrapper.unmount();
+    });
+    it('reveals a freshly drawn visible route only on layout resize and stops following after manual movement', () => {
+        let resize;
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { resize=callback; }
+            observe() {}
+            disconnect() {}
+        });
+        const wrapper=mount(TrackEditorMap,{props:{segments:[{points:[[50,30],[51,31]],waypoints:[0,1]}],totalPoints:2,editorMode:'edit'}});
+        const events=new Map();
+        const contains=vi.fn(()=>true);
+        const map={getZoom:()=>14,getContainer:()=>wrapper.find('.mock-lmap').element,getBounds:()=>({contains}),on:(name,handler)=>events.set(name,handler),off:vi.fn(),fitBounds:vi.fn(),invalidateSize:vi.fn()};
+        try {
+            wrapper.vm.onMapReady(map);
+            resize();
+            expect(map.fitBounds).not.toHaveBeenCalled();
+            wrapper.vm.onMapClick({latlng:{lat:52,lng:32}});
+            expect(map.fitBounds).not.toHaveBeenCalled();
+            expect(contains).not.toHaveBeenCalled();
+            resize();
+            expect(map.fitBounds).toHaveBeenCalledTimes(1);
+            contains.mockReturnValue(false);
+            wrapper.vm.onMapClick({latlng:{lat:52,lng:32}});
+            resize();
+            expect(map.fitBounds).toHaveBeenCalledTimes(1);
+            contains.mockReturnValue(true);
+            wrapper.vm.onMapClick({latlng:{lat:52,lng:32}});
+            events.get('dragstart')();
+            resize();
+            expect(map.fitBounds).toHaveBeenCalledTimes(1);
+            events.get('dragstart')();
+            resize();
+            expect(map.fitBounds).toHaveBeenCalledTimes(1);
+        } finally { wrapper.unmount(); vi.unstubAllGlobals(); }
+    });
+    it('fits outside overlays and follows layout resizing only until the user moves the camera', () => {
+        let resize;
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { resize = callback; }
+            observe() {}
+            disconnect() {}
+        });
+        const wrapper = mount(TrackEditorMap,{props:{segments:[{points:[[50,30],[51,31]],waypoints:[0,1]}],totalPoints:2}});
+        const root=wrapper.element;
+        root.classList.add('track-editor-view');
+        const container=wrapper.find('.mock-lmap').element;
+        container.getBoundingClientRect=()=>({left:0,top:0,right:600,bottom:400,width:600,height:400});
+        for(const [className,top,bottom] of [['editor-heading',0,60],['toolbelt',300,354]]) {
+            const element=document.createElement('div'); element.className=className;
+            element.getBoundingClientRect=()=>({left:0,top,right:600,bottom,width:600,height:bottom-top});
+            root.append(element);
+        }
+        const events=new Map();
+        const map={getZoom:()=>14,getContainer:()=>container,on:(event,handler)=>events.set(event,handler),off:vi.fn(),fitBounds:vi.fn(),panTo:vi.fn(),panInside:vi.fn(),invalidateSize:vi.fn()};
+        try {
+            wrapper.vm.onMapReady(map);
+            wrapper.vm.$.exposed.panTo([50,30]);
+            expect(map.panInside).toHaveBeenLastCalledWith([50,30],{paddingTopLeft:[40,72],paddingBottomRight:[40,112],animate:false});
+            wrapper.vm.$.exposed.fitBounds();
+            expect(map.fitBounds).toHaveBeenLastCalledWith([[50,30],[51,31]],{paddingTopLeft:[40,72],paddingBottomRight:[40,112],animate:false});
+            resize();
+            expect(map.fitBounds).toHaveBeenCalledTimes(2);
+            events.get('dragstart')();
+            resize();
+            expect(map.fitBounds).toHaveBeenCalledTimes(2);
+        } finally { wrapper.unmount(); vi.unstubAllGlobals(); }
+    });
     it('refreshes Leaflet paths after appending coordinates without shifting the camera', async () => {
         const segments = (await import('vue')).reactive([{ points: [], waypoints: [] }]);
         const wrapper = mount(TrackEditorMap,{props:{segments,totalPoints:0}});
@@ -101,7 +175,7 @@ describe('TrackEditorMap', () => {
             on: vi.fn(),
             off: vi.fn(),
             fitBounds: vi.fn(),
-            panTo: vi.fn(),
+            panInside: vi.fn(),
             zoomIn: vi.fn(),
             zoomOut: vi.fn(),
         };
@@ -112,8 +186,8 @@ describe('TrackEditorMap', () => {
         wrapper.vm.$.exposed.zoomIn();
         wrapper.vm.$.exposed.zoomOut();
 
-        expect(mockMap.fitBounds).toHaveBeenCalledWith([[50.45, 30.52], [50.47, 30.54]], { padding: [40, 40] });
-        expect(mockMap.panTo).toHaveBeenCalledWith([50.45, 30.52], { animate: false });
+        expect(mockMap.fitBounds).toHaveBeenCalledWith([[50.45, 30.52], [50.47, 30.54]], { padding: [40, 40], animate:false });
+        expect(mockMap.panInside).toHaveBeenCalledWith([50.45, 30.52], { padding:[40,40], animate: false });
         expect(mockMap.zoomIn).toHaveBeenCalledTimes(1);
         expect(mockMap.zoomOut).toHaveBeenCalledTimes(1);
 

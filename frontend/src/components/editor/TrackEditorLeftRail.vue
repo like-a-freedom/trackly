@@ -21,16 +21,22 @@
       title="Auto (A) · Straight (D) · Shift + click for one straight leg"
     >
       <component :is="tool.icon" :size="18" aria-hidden="true" />
-      {{ tool.label }} <ChevronDown :size="14" aria-hidden="true" />
+      <span class="min-w-0">
+        <span class="block">{{ tool.label }}</span>
+        <span v-if="tool.id === 'routing'" class="coverage-label block truncate text-[11px] font-normal text-muted" :title="graphCoverage || 'Automatic routing is limited to available road coverage.'" data-testid="auto-coverage">{{ graphCoverage || "Covered roads" }}</span>
+      </span>
+      <ChevronDown :size="14" aria-hidden="true" />
       <select
         aria-label="Drawing tool"
+        :aria-describedby="tool.id === 'routing' ? 'auto-coverage-description' : undefined"
         class="absolute inset-0 size-full cursor-pointer opacity-0"
         :value="poiMode ? 'place' : tool.id"
         @change="emit('setTool', ($event.target as HTMLSelectElement).value)"
       >
         <option v-if="poiMode" disabled value="place">Adding places</option>
-        <option v-for="item in tools" :key="item.id" :value="item.id">{{ item.hint }}</option>
+        <option v-for="item in tools" :key="item.id" :value="item.id">{{ item.hint }}{{ item.id === 'routing' && graphCoverage ? ' · ' + graphCoverage : '' }}</option>
       </select>
+      <span v-if="tool.id === 'routing'" id="auto-coverage-description" class="sr-only">Road coverage · {{ graphCoverage || "Automatic routing is limited to available road coverage." }}</span>
     </label>
     <button
       class="editor-control gap-2 px-3"
@@ -90,6 +96,7 @@ const props = defineProps<{
   followActivity?: boolean;
   poiMode?: boolean;
   panel?: string;
+  graphCoverage?: string;
 }>();
 const emit = defineEmits<{
   setTool: [id: string];
@@ -126,6 +133,10 @@ const tool = computed(() => {
 .toolbelt {
   white-space: nowrap;
 }
+.coverage-label {
+  overflow: visible;
+  line-height: 1.15;
+}
 .toolbelt label:focus-within {
   outline: 2px solid var(--color-action);
 }
@@ -135,7 +146,13 @@ const tool = computed(() => {
   color: var(--color-active);
   background: var(--color-soft);
 }
-@container editor-canvas (max-width: 625px) {
+@container editor-canvas (max-width: 759px) {
+  .coverage-label {
+    max-width: 80px;
+    overflow: hidden;
+  }
+}
+@container editor-canvas (max-width: 900px) {
   .toolbelt button.editor-control {
     flex-direction: column;
     gap: 2px;

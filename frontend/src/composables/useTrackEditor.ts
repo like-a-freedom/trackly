@@ -162,7 +162,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
 
     // ── Cross-module wiring ──────────────────────────────────
 
-    function scheduleGeometryUpdates() {
+    function scheduleGeometryUpdates(keepStoredProfile = false) {
         pois.updatePoiMetrics(geometry.segments.value);
 
         // Elevation: pass a store object with getters/setters backed by the refs
@@ -178,7 +178,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
             get elevationLoading() { return elevationLoading.value; },
             set elevationLoading(v) { elevationLoading.value = v; },
         };
-        scheduleElevationPreview(elevationStore);
+        if (!keepStoredProfile) scheduleElevationPreview(elevationStore);
 
         // Optimizer: clear preview (geometry changed, preview is stale)
         optimizer.clearOptimizationPreview(optimizerStore, { keepRatio: true, silent: true });
@@ -594,6 +594,11 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
 
     async function loadTrack(id: string): Promise<void> {
         restoring = true;
+        cancelElevationPreview();
+        elevationLoading.value = false;
+        elevationError.value = null;
+        elevationProfile.value = [];
+        elevationStats.value = { enriched: false, _lastUpdated: 0 };
         const store = {
             trackName: trackName.value,
             trackDescription: trackDescription.value,
@@ -629,7 +634,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
                 }
                 undoRedo.clear();
                 draftSave.markClean();
-                scheduleGeometryUpdates();
+                scheduleGeometryUpdates(elevationProfile.value.length > 0);
             },
         );
         // Sync back persistence state changes to refs (geometry already updated in callback)

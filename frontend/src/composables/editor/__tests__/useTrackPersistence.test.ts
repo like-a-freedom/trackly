@@ -446,7 +446,7 @@ describe('useTrackPersistence', () => {
             const store = createTestStore();
             await persistence.loadTrack(store, 'track-123', vi.fn());
 
-            expect(persistence.error.value).toContain('404');
+            expect(persistence.error.value).toBe('This track is missing or private.');
             expect(persistence.loading.value).toBe(false);
         });
 
@@ -492,6 +492,23 @@ describe('useTrackPersistence', () => {
         expect(draft.markClean).not.toHaveBeenCalled();
         expect(draft.deleteDraft).not.toHaveBeenCalled();
         expect(persistence.error.value).toContain('readback');
+    });
+
+    it('explains an unconfirmed save without claiming a durable backup or a server rollback', async () => {
+        mockFetch.mockResolvedValue({ ok: false, status: 503 });
+        const store = createTestStore({ trackName: 'Current route', savedTrackId: 'existing', segments: [{
+            points: [[50, 30], [51, 31]], waypoints: [0, 1], surfaceTypes: ['unknown', 'unknown'], name: null, color: '#2196F3',
+        }] });
+        const draft = { markClean: vi.fn(), deleteDraft: vi.fn() };
+        expect(await persistence.saveTrack(store, () => ({ type: 'LineString', coordinates: [[30, 50], [31, 51]] }), draft)).toBeNull();
+        expect(persistence.error.value).toContain('Some changes may already be saved.');
+        expect(persistence.error.value).toContain('Your current edits remain open in this editor.');
+        expect(persistence.error.value).toContain('Retry Save to finish and verify this version before leaving.');
+        expect(persistence.error.value).toContain('HTTP 503');
+        expect(persistence.error.value).not.toContain('Your draft is retained');
+        expect(draft.deleteDraft).not.toHaveBeenCalled();
+        expect(draft.markClean).not.toHaveBeenCalled();
+        expect(store.trackName).toBe('Current route');
     });
 
     describe('saveTrack', () => {
@@ -564,6 +581,9 @@ describe('useTrackPersistence', () => {
             expect(await persistence.saveTrack(store, geometry, draft)).toBeNull();
             expect(persistence.savedTrackId.value).toBe('created-once');
             expect(persistence.pendingFields.value).toEqual(['categories']);
+            expect(persistence.error.value).toContain('Incomplete save. Route and places are saved');
+            expect(persistence.error.value).toContain('Your current edits remain open in this editor.');
+            expect(persistence.error.value).toContain('Retry Save to finish and verify this version before leaving.');
             expect(draft.deleteDraft).not.toHaveBeenCalled();
             categoryUnavailable = false;
             if (changeName) {

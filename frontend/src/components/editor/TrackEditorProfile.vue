@@ -30,10 +30,11 @@
         aria-keyshortcuts="E"
         data-testid="editor-profile-toggle"
         :aria-expanded="expanded"
+        :aria-label="expanded ? 'Hide profile' : 'Elevation'"
         :aria-controls="contentId"
         @click="emit('update:expanded', !expanded)"
       >
-        <span>{{ expanded ? "Hide profile" : "Elevation" }}</span><ChevronDown
+        <span class="profile-toggle-label">{{ expanded ? "Hide profile" : "Elevation" }}</span><span v-if="expanded" class="profile-toggle-short" aria-hidden="true">Hide</span><ChevronDown
           :size="18"
           :class="expanded ? 'rotate-180' : ''"
           aria-hidden="true"
@@ -472,6 +473,19 @@ watch(
 </script>
 
 <style scoped>
+.summary {
+  container: route-summary / inline-size;
+}
+.summary-row dd {
+  white-space: nowrap;
+}
+.profile-toggle-short {
+  display: none;
+}
+.readout > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
 .profile-plot {
   height: 128px;
 }
@@ -503,10 +517,10 @@ watch(
     height: clamp(54px, calc(43dvh - 106px), 108px);
   }
   .readout button {
-    min-height: 28px;
+    min-height: 44px;
   }
 }
-@media (max-height: 520px) and (min-width: 760px) {
+@media (max-height: 520px) and (min-width: 560px) {
   .summary:has(.profile-body) {
     display: grid;
     grid-template-columns: 168px 1fr;
@@ -541,7 +555,73 @@ watch(
     min-height: 38px;
   }
   .profile-plot {
-    height: clamp(63px, calc(43dvh - 70px), 126px);
+    height: clamp(63px, calc(34dvh - 70px), 100px);
+  }
+}
+@container route-summary (max-width: 600px) {
+  .summary-row {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .summary-row dl {
+    flex-wrap: nowrap;
+    column-gap: 8px;
+  }
+  .summary-row dd {
+    font-size: 14px;
+  }
+  .summary-row button {
+    padding-inline: 3px;
+    gap: 3px;
+  }
+  @media (max-height: 520px) {
+    .summary:not(:has(.profile-body)) .summary-row {
+      min-height: 56px;
+    }
+    .summary:not(:has(.profile-body)) .summary-row dt,
+    .summary:not(:has(.profile-body)) .summary-row dd {
+      display: block;
+      margin-inline-start: 0;
+    }
+  }
+}
+@container route-summary (max-width: 380px) {
+  .summary-row button[aria-expanded="true"] .profile-toggle-label {
+    display: none;
+  }
+  .summary-row button[aria-expanded="true"] .profile-toggle-short {
+    display: inline;
+  }
+  @media (max-height: 650px) {
+    .profile-plot {
+      height: 80px;
+    }
+  }
+}
+@media (min-width: 560px) and (max-width: 759px) and (max-height: 340px) {
+  .summary:has(.profile-body) {
+    grid-template-columns: 200px 1fr;
+  }
+  .summary:has(.profile-body) .summary-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+    padding-block: 6px;
+  }
+  .summary-row button {
+    flex-direction: column;
+  }
+  .summary-row button[aria-expanded="true"] .profile-toggle-label {
+    display: none;
+  }
+  .summary-row button[aria-expanded="true"] .profile-toggle-short {
+    display: inline;
+  }
+  .readout {
+    min-height: 28px;
+  }
+  .profile-plot {
+    height: 44px;
   }
 }
 </style>

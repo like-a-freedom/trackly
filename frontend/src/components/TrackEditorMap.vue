@@ -1023,10 +1023,18 @@ function stopTrace(commit = true) {
 
 // ── Event handlers ──────────────────────────────────────
 let mapResizeObserver;
+let followFittedRoute = false;
+let pendingFit = false;
+let drawnRouteViewport = null;
 function onMapReady(mapObj) {
   if (mapObj?.getContainer && typeof ResizeObserver !== 'undefined') {
     mapResizeObserver?.disconnect();
-    mapResizeObserver = new ResizeObserver(() => mapObj.invalidateSize({pan:true, animate:false}));
+    mapResizeObserver = new ResizeObserver(() => {
+      const refit = followFittedRoute || (drawnRouteViewport && props.segments.every(segment => segment.points.every(point => drawnRouteViewport.contains(point))));
+      drawnRouteViewport = null;
+      mapObj.invalidateSize({pan:true, animate:false});
+      if (refit) fitBounds();
+    });
     mapResizeObserver.observe(mapObj.getContainer());
   }
   mapInstance.value = mapObj;
@@ -1042,7 +1050,19 @@ function onMapReady(mapObj) {
     handleSnapMove(e.latlng);
   });
   mapObj.on("mouseout", clearCursor);
-  mapObj.on("movestart", clearCursor);
+  mapObj.on("movestart", () => { stopFollowingRoute(); clearCursor(); });
+  mapObj.on("dragstart", stopFollowingRoute);
+  mapObj.on("zoomstart", stopFollowingRoute);
+  if (pendingFit) fitBounds();
+}
+
+function stopFollowingRoute() {
+  followFittedRoute = false;
+  drawnRouteViewport = null;
+}
+
+function keepDrawnRouteVisibleOnResize() {
+  drawnRouteViewport = mapInstance.value?.getBounds?.() ?? null;
 }
 
 watch(() => props.viewport, viewport => {
@@ -1065,6 +1085,7 @@ function onMapTouchStart(e) {
 }
 
 function onMapClick(e) {
+  stopFollowingRoute();
   clearCursor();
   if (props.editorMode === "fragment") return;
   if (props.editorMode === "view" || props.editorMode === "trace") return;
@@ -1081,6 +1102,7 @@ function onMapClick(e) {
   }
 
   if (!props.poiMode && props.routingMode === "auto" && e.originalEvent?.shiftKey) {
+    keepDrawnRouteVisibleOnResize();
     emit("addWaypoint", e.latlng.lat, e.latlng.lng, true);
     return;
   }
@@ -1093,6 +1115,7 @@ function onMapClick(e) {
     return;
   }
 
+  keepDrawnRouteVisibleOnResize();
   emit("addWaypoint", lat, lng);
 }
 
@@ -1520,9 +1543,32 @@ function onKeyDown(e) {
 }
 
 // ── Fit bounds to track ─────────────────────────────────
+function getMapPadding(map) {
+  const container = map.getContainer?.();
+  const frame = container?.getBoundingClientRect();
+  const workspace = container?.closest('.track-editor-view');
+  if (frame?.height && workspace) {
+    let top = 12;
+    let bottom = 24;
+    for (const element of workspace.querySelectorAll('.editor-heading, .toolbelt, .activity, .map-notices')) {
+      const box = element.getBoundingClientRect();
+      if (!box.height || box.right <= frame.left || box.left >= frame.right || box.bottom <= frame.top || box.top >= frame.bottom) continue;
+      if ((box.top + box.bottom) / 2 < (frame.top + frame.bottom) / 2) top = Math.max(top, box.bottom - frame.top + 12);
+      else bottom = Math.max(bottom, frame.bottom - box.top + 12);
+    }
+    const scale = Math.min(1, Math.max(0, frame.height - 24) / (top + bottom));
+    return {paddingTopLeft:[40,Math.round(top * scale)],paddingBottomRight:[40,Math.round(bottom * scale)]};
+  }
+  return {padding:[40,40]};
+}
+
 function fitBounds() {
   const map = mapInstance.value;
-  if (!map) return;
+  if (!map) {
+    pendingFit = true;
+    return;
+  }
+  pendingFit = false;
 
   const allPoints = props.segments.flatMap((s) => s.points);
   if (allPoints.length === 0) return;
@@ -1542,14 +1588,15 @@ function fitBounds() {
   );
 
   if (bounds[0][0] <= bounds[1][0]) {
-    map.fitBounds(bounds, { padding: [40, 40] });
+    map.fitBounds(bounds, {...getMapPadding(map), animate:false});
+    followFittedRoute = true;
   }
 }
 
 function panTo(latlng) {
   const map = mapInstance.value;
   if (!map || !latlng) return;
-  map.panTo(latlng, { animate: false });
+  map.panInside(latlng, {...getMapPadding(map), animate:false});
 }
 
 function zoomIn() {
@@ -1617,7 +1664,9 @@ onBeforeUnmount(() => {
   cancelShortcut();
   if (mapInstance.value) {
     mapInstance.value.off("mouseout", clearCursor);
-    mapInstance.value.off("movestart", clearCursor);
+    mapInstance.value.off("movestart");
+    mapInstance.value.off("dragstart");
+    mapInstance.value.off("zoomstart");
     mapInstance.value.off("mousemove");
     mapInstance.value.off("zoomend");
   }

@@ -291,7 +291,11 @@ ${trkpts}
 
             const response = await http(`${API_BASE}/api/tracks/${id}/simplified`, { headers });
             if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
+                loadFailed.value = true;
+                error.value = [401, 403, 404, 410].includes(response.status)
+                    ? 'This track is missing or private.'
+                    : 'The track service is temporarily unavailable.';
+                return;
             }
             const data = await response.json();
             const raw = data.features?.[0] ?? data;
@@ -315,8 +319,8 @@ ${trkpts}
             // Load associated POIs
             await loadTrackPois(store, id);
         } catch (e) {
-            const msg = e instanceof Error ? e.message : 'Unknown error';
-            error.value = `Failed to load track: ${msg}`;
+            console.error('Could not open track for editing', e);
+            error.value = 'Could not load the complete track. Check your connection and try again.';
             loadFailed.value = true;
         } finally {
             loading.value = false;
@@ -452,7 +456,10 @@ ${trkpts}
             }
         } catch (e) {
             const msg = e instanceof Error ? e.message : 'Unknown error';
-            error.value = `Save error: ${msg}`;
+            const details = msg.startsWith('Incomplete save.') || msg.startsWith('Save requests completed,')
+                ? msg
+                : `${msg}${msg.endsWith('.') ? '' : '.'} Some changes may already be saved.`;
+            error.value = `Save not completed. ${details} Your current edits remain open in this editor. Retry Save to finish and verify this version before leaving.`;
             saving.value = false;
             return null;
         }
@@ -465,7 +472,7 @@ ${trkpts}
             http(`${API_BASE}/api/tracks/${store.savedTrackId}/simplified`, { headers }),
             http(`${API_BASE}/api/tracks/${store.savedTrackId}/pois`, { headers }),
         ]);
-        if (!detailResponse.ok || !placesResponse.ok) throw new Error('Save requests completed, but final readback is unconfirmed. Your draft is retained; retry Save.');
+        if (!detailResponse.ok || !placesResponse.ok) throw new Error('Save requests completed, but final readback is unconfirmed.');
         const detail = await detailResponse.json();
         const feature = detail.features?.[0] ?? detail;
         const data = feature.properties ?? feature;
@@ -488,7 +495,7 @@ ${trkpts}
         if (mismatch) {
             confirmedWrites.clear();
             pendingFields.value = ['geometry', 'name', 'description', 'categories'];
-            throw new Error('Save requests completed, but final readback differs from this revision. Your draft is retained; retry Save.');
+            throw new Error('Save requests completed, but final readback differs from this revision.');
         }
     }
 

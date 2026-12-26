@@ -12,7 +12,7 @@
       <strong>{{ timeDisplay }}</strong>
     </div>
     <div class="summary-row">
-      <span>Points</span>
+      <span>Geometry points</span>
       <strong>{{ totalPoints }}</strong>
     </div>
     <div class="summary-row">

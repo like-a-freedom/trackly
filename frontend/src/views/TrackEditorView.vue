@@ -2,6 +2,7 @@
   <div class="track-editor-view relative flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas text-ink">
     <TrackEditorTopBar
       :inert="editor.loading?.value"
+      :load-failed="editor.loadFailed?.value"
       :track-name="editor.trackName.value"
       :total-points="editor.totalPoints.value"
       :suggested-track-name="editor.suggestedTrackName?.value"
@@ -127,6 +128,7 @@
         >
           <TrackEditorMap
             ref="editorMap"
+            :inert="editor.loadFailed?.value"
             :segments="editor.segments.value"
             :active-segment-index="editor.activeSegmentIndex.value"
             :editor-mode="editor.editorMode.value"
@@ -171,6 +173,7 @@
             data-testid="editor-overlay-layer"
           >
             <TrackEditorLeftRail
+              v-if="!editor.loadFailed?.value"
               data-testid="editor-left-rail"
               :mode="editor.editorMode.value"
               :panel="panel"
@@ -178,12 +181,13 @@
               :routing-mode="editor.routing.mode.value"
               :routing-profile="editor.routing.profile.value"
               :follow-activity="editor.followActivity?.value"
+              :graph-coverage="editor.routing.graphCoverage?.value?.name"
               @set-tool="handleTool"
               @set-routing-profile="editor.setRoutingProfile"
               @toggle-poi-mode="handlePoiMode"
               @open-panel="handleToolPanel"
             />
-            <div class="map-navigation editor-surface pointer-events-auto absolute right-3 grid overflow-hidden">
+            <div v-if="!editor.loadFailed?.value" class="map-navigation editor-surface pointer-events-auto absolute right-3 grid overflow-hidden">
               <button class="editor-control" title="Zoom in" aria-label="Zoom in" @click="editorMap?.zoomIn()">
                 <Plus :size="19" />
               </button>
@@ -200,17 +204,18 @@
                 <Scan :size="18" />
               </button>
             </div>
-            <div class="map-notices absolute flex flex-col items-center gap-1 text-center">
+            <div
+              v-if="trackId && editor.loadFailed?.value"
+              class="editor-surface pointer-events-auto mx-3 max-w-sm self-center p-4 text-center text-sm text-ink"
+              role="alert"
+            >
+              <p class="m-0 mb-3 text-pretty" data-testid="top-alert-error">{{ editor.error.value }}</p>
+              <button class="ui-primary" @click="handleLoadTrack(trackId)">Retry loading track</button>
+            </div>
+            <div v-else class="map-notices absolute flex flex-col items-center gap-1 text-center">
               <div v-if="editor.loading?.value" class="editor-surface px-3 py-2 text-sm" role="status">
                 Loading track…
               </div>
-              <button
-                v-if="trackId && editor.loadFailed?.value"
-                class="editor-surface pointer-events-auto min-h-11 px-4 text-action"
-                @click="handleLoadTrack(trackId)"
-              >
-                Retry loading track
-              </button>
               <div
                 v-if="routeError"
                 class="editor-surface pointer-events-auto flex flex-wrap items-center justify-center px-3 text-sm"
@@ -229,7 +234,7 @@
                 :dirty="editor.isDirty.value"
                 :hint="drawingHint"
                 :show-draft-banner="showDraftBanner && !editor.draftConflict?.value && editor.hasDraft.value"
-                :error="editor.error.value"
+                :error="showSaveFailure ? null : editor.error.value"
                 :total-points="editor.totalPoints.value"
                 @restore-draft="handleRestoreDraft"
                 @delete-draft="handleDeleteDraft"
@@ -237,8 +242,12 @@
             </div>
           </div>
         </section>
-        <div class="editor-profile shrink-0" :class="{ 'is-expanded': profileExpanded, 'panel-open': panel }">
+        <div v-if="!editor.loadFailed?.value" class="editor-profile shrink-0" :class="{ 'is-expanded': profileExpanded, 'panel-open': panel }">
+          <p v-if="editor.loading?.value" class="m-0 flex min-h-14 items-center px-4 text-sm text-muted" data-testid="editor-profile">
+            Loading route…
+          </p>
           <TrackEditorProfile
+            v-else
             :expanded="profileExpanded"
             @update:expanded="handleProfileExpanded"
             :elevation-profile="editor.elevationProfile.value"
@@ -257,9 +266,23 @@
         </div>
       </div>
     </section>
-    <p v-if="editor.recordedTrack?.value" class="m-0 bg-blue-50 px-4 py-2 text-sm text-ink" role="note">
-      This is a GPS recording. Route edits save a copy. Editing details keeps the original measurements.
-    </p>
+    <div
+      v-if="showSaveFailure"
+      role="alert"
+      class="flex max-h-[36dvh] shrink-0 items-start gap-2 overflow-auto bg-surface px-3 text-sm text-ink"
+    >
+      <details class="min-w-0 flex-1">
+        <summary class="box-border min-h-11 cursor-pointer py-3 font-medium text-danger">Save incomplete</summary>
+        <p class="m-0 break-words pb-3">{{ editor.error.value }}</p>
+      </details>
+      <button class="editor-control shrink-0 px-2 text-action" :disabled="!!saveReason" @click="handleSave">
+        Retry save
+      </button>
+    </div>
+    <details v-if="editor.recordedTrack?.value" class="gps-recording shrink-0 bg-blue-50 px-4 text-sm text-ink">
+      <summary class="box-border min-h-11 cursor-pointer py-3">GPS recording · route edits save a copy</summary>
+      <p class="m-0 pb-3">Editing details keeps the original measurements.</p>
+    </details>
     <p v-if="editor.draftStorageError?.value" class="m-0 bg-amber-50 px-4 py-2 text-sm text-ink" role="alert">
       {{ editor.draftStorageError.value }}
     </p>
@@ -615,11 +638,18 @@ function handleSwitchToManual() {
   handleTool("straight");
 }
 
+const lastSaveError = ref<string | null>(null);
+const showSaveFailure = computed(() => !!editor.error.value && editor.error.value === lastSaveError.value);
+
 async function handleSave() {
   if (editor.saving.value) return;
   if (saveReason.value) return showToast(saveReason.value, "info");
+  lastSaveError.value = null;
   const id = await editor.saveTrack();
-  if (!id) return;
+  if (!id) {
+    lastSaveError.value = editor.error.value;
+    return;
+  }
   if (editor.isDirty.value || editor.draftConflict?.value) {
     showToast("Earlier version saved. Save again to include your latest changes.", "info");
     return;
@@ -1043,6 +1073,7 @@ function onKeyDown(e: KeyboardEvent) {
   const target = e.target instanceof HTMLElement ? e.target : null;
   if (
     editor.loading?.value ||
+    editor.loadFailed?.value ||
     e.defaultPrevented ||
     e.isComposing ||
     e.altKey ||
@@ -1210,6 +1241,7 @@ onBeforeUnmount(() => {
   .editor-panel {
     width: 100%;
     height: min(50dvh, 460px);
+    max-height: calc(100% - 220px);
     padding-top: 0;
     border-top: 1px solid var(--color-line);
     border-right: none;
@@ -1229,22 +1261,6 @@ onBeforeUnmount(() => {
   }
   .editor-profile {
     padding-bottom: env(safe-area-inset-bottom);
-  }
-}
-@container editor-canvas (max-width:380px) {
-  .editor-profile :deep(section > div:first-child) {
-    gap: 4px;
-    padding-inline: 8px;
-  }
-  .editor-profile :deep(dl) {
-    column-gap: 8px;
-  }
-  .editor-profile :deep(dd) {
-    font-size: 14px;
-  }
-  .editor-profile :deep(button) {
-    padding-inline: 3px;
-    gap: 3px;
   }
 }
 @media (max-height: 520px) {
@@ -1267,6 +1283,7 @@ onBeforeUnmount(() => {
     padding-top: 0;
     flex: 1;
     min-height: 0;
+    max-height: none;
   }
   .editor-panel + .editor-canvas {
     display: none;
@@ -1278,6 +1295,7 @@ onBeforeUnmount(() => {
   }
   .editor-panel {
     height: 100%;
+    max-height: none;
     width: clamp(264px, 46%, 310px);
     padding-top: 0;
   }
@@ -1301,11 +1319,50 @@ onBeforeUnmount(() => {
 }
 @container map-region (height < 195px) {
   .map-navigation {
-    top: 52%;
+    top: calc(50% - 8px);
     right: 5px;
   }
   .editor-overlay-layer {
     padding-bottom: 18px;
+  }
+}
+@media (min-width: 560px) and (max-height: 520px) {
+  .gps-recording[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
+  }
+  .gps-recording[open] > summary {
+    padding-block: 8px;
+    line-height: 16px;
+  }
+  .gps-recording > p {
+    padding-block: 8px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  @container map-region (height < 195px) {
+    .map-navigation {
+      top: auto;
+      bottom: 18px;
+      right: 12px;
+      transform: none;
+    }
+    .editor-overlay-layer {
+      justify-content: flex-start;
+      padding-inline: 12px 76px;
+    }
+  }
+  @container map-region (height < 195px) and (width <= 400px) {
+    .map-navigation {
+      top: 12px;
+      bottom: auto;
+    }
+    .editor-overlay-layer {
+      justify-content: center;
+      padding-inline: 12px;
+    }
   }
 }
 </style>

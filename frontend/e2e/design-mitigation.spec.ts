@@ -125,6 +125,7 @@ async function moveCamera(page: Page) {
 test('editor names the drawing tools, then guides the first two points offline', async ({page},info) => {
  await page.setViewportSize({width:320,height:568});
  await page.goto('/tracks/new');
+ await expect(page.getByTestId('auto-coverage')).toHaveText('Covered roads');
  await page.getByTestId('top-bar-switch-to-manual').click();
  const rail = page.getByTestId('editor-left-rail');
  for (const label of ['Place','Points','Details']) await expect(rail.getByText(label,{exact:true})).toBeVisible();
@@ -248,6 +249,7 @@ for (const viewport of editorViewports) {
   await expectReachable(slider);
   await slider.press('End'); await slider.press('Enter');
   await expect(page.getByTestId('profile-unpin')).toBeVisible();
+  expect((await page.getByTestId('profile-unpin').boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(page.getByTestId('editor-profile')).toContainText('Pinned');
   await expect.poll(() => hoverMarkerPixels(page,true)).toBeGreaterThan(0);
   await page.screenshot({path:testInfo.outputPath('editor-profile.png'),fullPage:true,animations:'disabled'});
@@ -951,6 +953,293 @@ for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844
   await expect(marker).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   if(viewport.width<760) expect((await page.locator('.track-detail-flyout').first().boundingBox())!.y).toBeGreaterThan(64);
+ });
+}
+
+for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1280,height:800}]) {
+ test(`editor exposes loading and retry without losing the map at ${viewport.width}px`, async ({page},info) => {
+  await page.setViewportSize(viewport);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
+  await page.route('**/api/tracks/'+fixtureId+'**',async route => {
+   if (++attempts === 1) {
+    await pending;
+    return route.fulfill({status:503,json:{error:'Track temporarily unavailable'}});
+   }
+   return route.fulfill({json:{...fixtureTrack,is_owner:true,origin:'drawn',source:'drawn'}});
+  });
+  await page.goto('/tracks/'+fixtureId+'/edit');
+  try {
+   await expect(page.getByRole('status').filter({hasText:'Loading track'})).toBeVisible();
+  } finally { release(); }
+  const retry=page.getByRole('button',{name:'Retry loading track',exact:true});
+  await expectReachable(retry);
+  await expectReachable(page.getByTestId('top-alert-error'));
+  await expect(page.getByTestId('top-bar-track-name')).toHaveText('Track unavailable');
+  await expect(page.getByTestId('editor-profile')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('editor-load-error.png'),animations:'disabled'});
+  await retry.click();
+  await expect(page.getByTestId('top-bar-track-name')).toHaveText(fixtureTrack.name);
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByTestId('top-alert-error')).toHaveCount(0);
+  expect((await page.getByTestId('editor-map-region').boundingBox())!.height).toBeGreaterThan(100);
+ });
+ test(`editor summary keeps all three metrics aligned at ${viewport.width}px with and without a pane`, async ({page},info) => {
+  await page.setViewportSize(viewport);
+  await page.route('**/api/tracks/'+fixtureId+'**',route=>route.fulfill({json:{...fixtureTrack,
+   is_owner:true, origin:'drawn', source:'drawn', length_km:6.48,
+   geom_geojson:{type:'LineString',coordinates:[[37.82,56.04],[37.83,56.05],[37.84,56.04]]},
+   elevation_profile:[100,1510,100], elevation_gain:1410,
+  }}));
+  await page.route('**/api/elevation/preview',route=>route.fulfill({json:{elevation_profile:[100,1510,100],elevation_gain:1410,elevation_loss:1410,elevation_min:100,elevation_max:1510}}));
+  await page.goto('/tracks/'+fixtureId+'/edit');
+  const profile=page.getByTestId('editor-profile');
+  const metrics=profile.locator('dl > div');
+  await expect(metrics).toHaveCount(3);
+  await expect(profile.getByText('+1410 m',{exact:true})).toBeVisible();
+  const aligned = async () => {
+   const positions=await metrics.evaluateAll(items=>items.map(item=>item.getBoundingClientRect().top));
+   expect(Math.max(...positions)-Math.min(...positions),'Metric labels and values must share one row').toBeLessThanOrEqual(1);
+   await expectUnclipped(profile.locator('dl'));
+   await expectReachable(page.getByTestId('editor-profile-toggle'));
+   expect((await page.getByTestId('editor-profile-toggle').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  };
+  await aligned();
+  if(viewport.width>=760) {
+   await page.getByTestId('edit-track-details').click();
+   await aligned();
+  }
+  await page.screenshot({path:info.outputPath('editor-summary.png'),animations:'disabled'});
+ });
+}
+
+test('editor explains public saving and keeps coordinate fields within the pane', async ({page}) => {
+ await page.setViewportSize({width:390,height:844});
+ await page.goto('/tracks/new');
+ await expect(page.getByTestId('edit-track-details')).toContainText('Public on save');
+ const controls=await addCoordinateRoute(page);
+ await expect(page.getByTestId('top-bar-save')).toHaveAccessibleDescription('Public on save');
+ await expect(controls).toContainText('3 anchors');
+ for(const field of [page.getByLabel('Latitude',{exact:true}),page.getByLabel('Longitude',{exact:true}),page.getByLabel('Point number',{exact:true})]) {
+  await field.scrollIntoViewIfNeeded();
+  await expectUnclipped(field);
+  const bounds=await field.boundingBox();
+  const panel=await page.getByTestId('track-editor-left-panel').boundingBox();
+  expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(panel!.x+panel!.width-12);
+ }
+});
+
+test('editor profile keeps pinned readout and axes visible above the recording notice at 320px',async ({page}) => {
+ await page.setViewportSize({width:320,height:568});
+ await page.route('**/api/tracks/'+fixtureId+'**',route=>route.fulfill({json:{...fixtureTrack,is_owner:true,length_km:96.48,recorded_at:'2026-10-05T00:00:00Z',elevation_profile:[100,240,1510]}}));
+ await page.goto('/tracks/'+fixtureId+'/edit');
+ await page.getByTestId('editor-profile-toggle').click();
+ const slider=page.getByRole('slider',{name:'Explore elevation along route',exact:true});
+ await slider.press('End'); await slider.press('Enter');
+ await expectUnclipped(slider.locator('..'));
+ await expectReachable(page.getByTestId('profile-unpin'));
+});
+
+async function installEditorAnchorProbe(page: Page) {
+ await page.addInitScript(()=>{
+   const arcs=new Map<HTMLCanvasElement, {x:number;y:number}[]>();
+   const originalArc=CanvasRenderingContext2D.prototype.arc;
+   const originalClear=CanvasRenderingContext2D.prototype.clearRect;
+   CanvasRenderingContext2D.prototype.clearRect=function(...args) { arcs.set(this.canvas,[]); return originalClear.apply(this,args); };
+   CanvasRenderingContext2D.prototype.arc=function(...args) {
+    if(args[2]>=5 && args[2]<=12) {
+     const point=new DOMPoint(args[0],args[1]).matrixTransform(this.getTransform());
+     const points=arcs.get(this.canvas)??[]; points.push({x:point.x,y:point.y}); arcs.set(this.canvas,points);
+    }
+    return originalArc.apply(this,args);
+   };
+   Object.assign(window,{__editorAnchorPositions:()=>Array.from(arcs.entries()).flatMap(([canvas,points])=>{
+    if(!canvas.closest('.editor-map-region')) return [];
+    const box=canvas.getBoundingClientRect();
+    return points.map(point=>({x:box.x+point.x*box.width/canvas.width,y:box.y+point.y*box.height/canvas.height}));
+   })});
+  });
+}
+
+async function useBuiltEditorGraphs(page: Page) {
+ await page.route('**/graphs/**',async route=>{
+  const file=path.join(build,new URL(route.request().url()).pathname);
+  await route.fulfill({body:await readFile(file),contentType:file.endsWith('.json')?'application/json':'application/octet-stream'});
+ });
+ await page.route('**/api/elevation/preview',route=>route.fulfill({json:{elevation_profile:[100,1510,100],elevation_gain:1410,elevation_loss:1410,elevation_min:100,elevation_max:1510}}));
+}
+
+const overlapArea=(a:{x:number;y:number;width:number;height:number},b:{x:number;y:number;width:number;height:number})=>Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
+
+for (const viewport of [{width:568,height:320},{width:640,height:360},{width:667,height:375},{width:740,height:360},{width:768,height:360},{width:812,height:375},{width:844,height:390}]) {
+ test(`editor landscape route and tools stay clear with profile and GPS explanation at ${viewport.width}px`,async({page},info)=>{
+  await page.setViewportSize(viewport);
+  await installEditorAnchorProbe(page);
+  await useBuiltEditorGraphs(page);
+  await page.route('**/api/tracks/'+fixtureId+'**',route=>route.fulfill({json:{...fixtureTrack,is_owner:true,recorded_at:'2026-10-05T00:00:00Z',length_km:6.48,elevation_profile:[100,1510,100],elevation_gain:1410}}));
+  await page.goto('/tracks/'+fixtureId+'/edit');
+  await expect(page.getByTestId('auto-coverage')).toHaveText('Dmitrov–Pravdinsky, Moscow region');
+  await page.getByTestId('editor-profile-toggle').click();
+  for(const expanded of [false,true]) {
+   if(expanded) await page.getByText('GPS recording · route edits save a copy',{exact:true}).click();
+   await expectReachable(page.getByRole('button',{name:'Fit route',exact:true}));
+   await expectReachable(page.getByRole('button',{name:'Details',exact:true}));
+   const fit=await page.getByRole('button',{name:'Fit route',exact:true}).boundingBox();
+   for(const blocker of [page.getByTestId('editor-left-rail'),page.getByTestId('left-rail-redo')]) expect(overlapArea(fit!, (await blocker.boundingBox())!)).toBe(0);
+   await expectEditorAnchorsVisible(page);
+   await page.screenshot({path:info.outputPath(expanded?'editor-gps-open.png':'editor-profile.png'),animations:'disabled'});
+  }
+ });
+}
+
+test.describe('editor touch profile',()=>{
+ test.use({hasTouch:true});
+for (const viewport of [{width:568,height:320},{width:640,height:360},{width:844,height:390}]) {
+ test(`editor pinned elevation and GPS explanation stay clear at ${viewport.width}px`,async({page},info)=>{
+  await page.setViewportSize(viewport);
+  await installEditorAnchorProbe(page);
+  await useBuiltEditorGraphs(page);
+  await page.route('**/api/tracks/'+fixtureId+'**',route=>route.fulfill({json:{...fixtureTrack,is_owner:true,recorded_at:'2026-10-05T00:00:00Z',length_km:6.48,elevation_profile:[100,1510,100],elevation_gain:1410}}));
+  await page.goto('/tracks/'+fixtureId+'/edit');
+  await expect(page.getByTestId('auto-coverage')).toHaveText('Dmitrov–Pravdinsky, Moscow region');
+  await page.getByTestId('editor-profile-toggle').click();
+  const slider=page.getByRole('slider',{name:'Explore elevation along route'});
+  await slider.tap();
+  await expect(page.getByTestId('profile-unpin')).toBeVisible();
+  await expectEditorAnchorsVisible(page);
+  await page.getByText('GPS recording · route edits save a copy',{exact:true}).click();
+  const explanation=page.getByText('Editing details keeps the original measurements.',{exact:true});
+  await expectReachable(explanation);
+  await expectReachable(slider);
+  await expect(page.getByTestId('profile-unpin')).toBeVisible();
+  expect(overlapArea((await explanation.boundingBox())!,(await slider.boundingBox())!)).toBe(0);
+  await expectEditorAnchorsVisible(page);
+  await page.screenshot({path:info.outputPath('editor-pinned-gps.png'),animations:'disabled'});
+  await page.getByTestId('edit-track-details').click();
+  await page.getByTestId('track-name-input').fill('Pinned route with local edits');
+  await page.getByRole('button',{name:'Close panel',exact:true}).click();
+  const draft=()=>page.evaluate(id=>JSON.parse(localStorage.getItem('trackly_draft:'+id)??'null'),fixtureId);
+  await expect.poll(async()=>(await draft())?.track?.name).toBe('Pinned route with local edits');
+  const beforePan=(await draft()).timestamp;
+  const map=(await page.locator('.editor-map-region .leaflet-container').boundingBox())!;
+  const heading=(await page.locator('.editor-heading').boundingBox())!;
+  const tools=(await page.getByTestId('editor-left-rail').boundingBox())!;
+  const start={x:map.x+map.width*0.85,y:(heading.y+heading.height+tools.y)/2};
+  await page.mouse.move(start.x,start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x-40,start.y,{steps:10});
+  await page.mouse.up();
+  await expect.poll(async()=>(await draft())?.timestamp).not.toBe(beforePan);
+  const manual=await draft();
+  await page.getByText('GPS recording · route edits save a copy',{exact:true}).click();
+  await page.getByTestId('editor-profile-toggle').click();
+  await expect.poll(async()=>(await draft())?.timestamp).not.toBe(manual.timestamp);
+  const after=(await draft()).editingState.viewport;
+  expect(after.zoom).toBe(manual.editingState.viewport.zoom);
+  // Leaflet rounds the center to pixels when the map viewport is resized.
+  const pixelsPerDegree=256*2**after.zoom/360;
+  expect(Math.abs(after.lng-manual.editingState.viewport.lng)*pixelsPerDegree).toBeLessThan(1);
+  expect(Math.abs(after.lat-manual.editingState.viewport.lat)*pixelsPerDegree/Math.cos(after.lat*Math.PI/180)).toBeLessThan(1);
+
+ });
+}
+
+});
+
+test('editor expanded metrics never touch the toggle at 320px with a large ascent',async({page})=>{
+ await page.setViewportSize({width:320,height:568});
+ await page.route('**/api/tracks/'+fixtureId+'**',route=>route.fulfill({json:{...fixtureTrack,is_owner:true,length_km:6.48,elevation_profile:[100,1510,100],elevation_gain:1410}}));
+ await page.route('**/api/elevation/preview',route=>route.fulfill({json:{elevation_profile:[100,1510,100],elevation_gain:1410,elevation_loss:1410,elevation_min:100,elevation_max:1510}}));
+ await page.goto('/tracks/'+fixtureId+'/edit');
+ await page.getByTestId('editor-profile-toggle').click();
+ const toggle=page.getByTestId('editor-profile-toggle');
+ const metrics=page.getByTestId('editor-profile').locator('dl');
+ await expect(metrics).toContainText('+1410 m');
+ expect(overlapArea((await toggle.boundingBox())!, (await metrics.boundingBox())!)).toBe(0);
+ const metricBoxes=await metrics.locator('dd').evaluateAll(elements=>elements.map(e=>{const b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height};}));
+ for(const metric of metricBoxes) expect(overlapArea(metric,(await toggle.boundingBox())!)).toBe(0);
+});
+
+test('editor drawn route remains visible when Points opens without fitting ordinary drawing',async({page})=>{
+ await page.setViewportSize({width:320,height:568});
+ await installEditorAnchorProbe(page);
+ await page.goto('/tracks/new');
+ await page.getByTestId('top-bar-switch-to-manual').click();
+ await page.getByTestId('editor-map-region').click({position:{x:50,y:110}});
+ await page.getByTestId('editor-map-region').click({position:{x:235,y:270}});
+ await page.getByTestId('route-points').click();
+ await expectEditorAnchorsVisible(page);
+});
+
+test('editor manual camera survives panel layout after drawing',async({page})=>{
+ await page.setViewportSize({width:320,height:568});
+ await page.goto('/tracks/new');
+ await page.getByTestId('top-bar-switch-to-manual').click();
+ await page.getByTestId('editor-map-region').click({position:{x:50,y:110}});
+ await page.getByTestId('editor-map-region').click({position:{x:235,y:270}});
+ const draft=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('trackly_draft')??'null'));
+ await expect.poll(async()=>(await draft())?.timestamp).toBeTruthy();
+ const initial=(await draft()).timestamp;
+ await moveCamera(page);
+ await expect.poll(async()=>(await draft())?.timestamp).not.toBe(initial);
+ const before=await draft();
+ await page.getByTestId('route-points').click();
+ await expect.poll(async()=>(await draft())?.timestamp).not.toBe(before.timestamp);
+ const after=(await draft()).editingState.viewport;
+ expect(after.zoom).toBe(before.editingState.viewport.zoom);
+ expect(after.lat).toBeCloseTo(before.editingState.viewport.lat,4);
+ expect(after.lng).toBeCloseTo(before.editingState.viewport.lng,4);
+});
+
+for(const viewport of [{width:1280,height:800},{width:320,height:568}]) {
+ test(`editor coverage can be read in full at ${viewport.width}px`,async({page})=>{
+  await page.setViewportSize(viewport);
+  await useBuiltEditorGraphs(page);
+  await page.goto('/tracks/new');
+  const coverage=page.getByTestId('auto-coverage');
+  await expect(coverage).toHaveText('Dmitrov–Pravdinsky, Moscow region');
+  if(viewport.width>=760) expect(await coverage.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+  else {
+   const tool=page.getByRole('combobox',{name:'Drawing tool',exact:true});
+   await expect(tool).toHaveAccessibleDescription(/Dmitrov–Pravdinsky, Moscow region/);
+   await expect(tool.locator('option[value="routing"]')).toContainText('Dmitrov–Pravdinsky, Moscow region');
+   await page.getByTestId('top-bar-overflow-toggle').click();
+   const description=page.getByTestId('routing-coverage');
+   await expectReachable(description);
+   await expect(description).toContainText('Dmitrov–Pravdinsky, Moscow region');
+   await expectUnclipped(description);
+  }
+ });
+}
+
+async function expectEditorAnchorsVisible(page: Page) {
+   await expect.poll(()=>page.evaluate(()=>{
+    const positions=(window as unknown as {__editorAnchorPositions:()=>{x:number;y:number}[]}).__editorAnchorPositions();
+    return positions.length>=2 && positions.every(({x,y})=>document.elementFromPoint(x,y)?.closest('.leaflet-container'));
+   }),'Every fitted anchor must remain visible and clear of editor overlays').toBe(true);
+}
+
+
+for (const viewport of [{width:320,height:568},{width:844,height:390}]) {
+ test(`editor Fit keeps route anchors clear of tools and follows profile layout at ${viewport.width}px`,async ({page},info) => {
+  await page.setViewportSize(viewport);
+  await installEditorAnchorProbe(page);
+  await page.route('**/api/tracks/'+fixtureId+'**',route=>route.fulfill({json:{...fixtureTrack,is_owner:true,recorded_at:'2026-10-05T00:00:00Z',elevation_profile:[100,240,115]}}));
+  await page.goto('/tracks/'+fixtureId+'/edit');
+  const checkAnchors=()=>expectEditorAnchorsVisible(page);
+  await checkAnchors();
+  await page.getByTestId('route-points').click();
+  await expectReachable(page.getByRole('button',{name:'Fit route',exact:true}));
+  await page.getByRole('button',{name:'Fit route',exact:true}).click();
+  await checkAnchors();
+  await page.getByRole('button',{name:'Close panel',exact:true}).click();
+  await page.getByTestId('editor-profile-toggle').click();
+  await checkAnchors();
+  const fit=await page.getByRole('button',{name:'Fit route',exact:true}).boundingBox();
+  const tools=await page.getByTestId('editor-left-rail').boundingBox();
+  expect(Math.max(0,Math.min(fit!.x+fit!.width,tools!.x+tools!.width)-Math.max(fit!.x,tools!.x))*Math.max(0,Math.min(fit!.y+fit!.height,tools!.y+tools!.height)-Math.max(fit!.y,tools!.y)),'Fit route must not overlap the drawing toolbar').toBe(0);
+  await page.screenshot({path:info.outputPath('editor-fitted-profile.png'),animations:'disabled'});
  });
 }
 

@@ -7,7 +7,9 @@
       <RouterLink to="/" class="editor-control shrink-0" aria-label="Back to map" title="Back to map">
         <ArrowLeft :size="19" aria-hidden="true" />
       </RouterLink>
+      <strong v-if="loadFailed" class="px-2 text-[15px]" data-testid="top-bar-track-name">Track unavailable</strong>
       <button
+        v-else
         class="editor-control min-w-0 gap-2 px-2 text-left"
         data-testid="edit-track-details"
         aria-label="Edit track details"
@@ -15,23 +17,23 @@
       >
         <span class="min-w-0">
           <strong class="block truncate text-[15px]" data-testid="top-bar-track-name">{{
-            trackName.trim() || suggestedTrackName || "New track"
+            inert ? "Loading track…" : trackName.trim() || suggestedTrackName || "New track"
           }}</strong>
           <span
-            v-if="savedTrackId && !isDirty"
+            v-if="savedTrackId && !isDirty && !inert"
             class="block text-xs text-success"
             data-testid="top-bar-saved-badge"
             >Saved</span
           >
-          <span v-else class="block truncate text-xs font-normal text-muted">{{
-            isDirty ? "Unsaved changes" : "Draft"
+          <span v-else id="editor-save-state" class="block truncate text-xs font-normal text-muted">{{
+            inert ? "Please wait" : !savedTrackId ? "Public on save" : isDirty ? "Unsaved changes" : "Draft"
           }}</span>
         </span>
         <Pencil :size="14" class="shrink-0 text-muted" aria-hidden="true" />
       </button>
     </div>
 
-    <div class="editor-surface pointer-events-auto flex shrink-0 items-center gap-1 p-1">
+    <div v-if="!loadFailed" class="editor-surface pointer-events-auto flex shrink-0 items-center gap-1 p-1">
       <div class="editor-history flex">
         <button
           class="editor-control"
@@ -147,8 +149,8 @@
       <button
         class="save-action inline-flex min-h-11 items-center justify-center gap-2 rounded-control border-0 bg-action px-4 text-sm font-semibold text-white hover:bg-action-hover disabled:cursor-default disabled:bg-canvas disabled:text-muted"
         :disabled="!canSave || saving"
-        :title="saveReason || 'Save track (Ctrl/⌘ + S)'"
-        :aria-describedby="saveReason ? 'save-reason' : undefined"
+        :title="saveReason || (savedTrackId ? 'Save track (Ctrl/⌘ + S)' : 'Save public track (Ctrl/⌘ + S)')"
+        :aria-describedby="[saveReason && 'save-reason', !savedTrackId && 'editor-save-state'].filter(Boolean).join(' ') || undefined"
         data-testid="top-bar-save"
         @click="emit('save')"
       >
@@ -191,6 +193,7 @@ import { ArrowLeft, Check, Ellipsis, Keyboard, Pencil, Redo2, SlidersHorizontal,
 withDefaults(
   defineProps<{
     inert?: boolean;
+    loadFailed?: boolean;
     trackName?: string;
     suggestedTrackName?: string;
     totalPoints?: number;
@@ -307,6 +310,16 @@ onBeforeUnmount(() => {
   }
   .save-check {
     display: none;
+  }
+}
+@media (min-width: 560px) and (max-width: 759px) and (max-height: 520px) {
+  .editor-history {
+    position: static;
+    border: 0;
+    border-inline-end: 1px solid var(--color-line);
+    border-radius: 0;
+    padding: 0 4px 0 0;
+    box-shadow: none;
   }
 }
 </style>

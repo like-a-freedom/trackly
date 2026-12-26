@@ -878,6 +878,33 @@ describe('useTrackEditor', () => {
     });
 
     describe('loadTrack', () => {
+        it.each([true, false])('requests preview only for missing or edited heights (recorded profile %s)', async present => {
+            vi.useFakeTimers();
+            try {
+                const preview = vi.fn(() => ({ elevation_profile: [4, 8] }));
+                vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+                    ok: true,
+                    json: async () => {
+                        if (url.endsWith('/pois')) return [];
+                        if (url.endsWith('/elevation/preview')) return preview();
+                        return {
+                            name: 'Ridge', is_owner: true, elevation_profile: present ? [102, 150] : [],
+                            geom_geojson: { type: 'MultiLineString', coordinates: [[[30, 50], [31, 51]]] },
+                        };
+                    },
+                })));
+                await editor.loadTrack('ridge');
+                await vi.advanceTimersByTimeAsync(800);
+                expect(preview).toHaveBeenCalledTimes(present ? 0 : 1);
+                expect(editor.elevationProfile.value).toEqual(present ? [102, 150] : [4, 8]);
+                editor.addWaypoint(52, 32);
+                await vi.advanceTimersByTimeAsync(800);
+                expect(preview).toHaveBeenCalledTimes(present ? 1 : 2);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         it('uses the canonical stored distance until the route geometry changes', async () => {
             vi.stubGlobal('fetch',vi.fn().mockImplementation((url:string)=>Promise.resolve({ok:true,json:async()=>url.endsWith('/pois')?[]:{name:'Canonical recording',length_km:1.25,is_owner:true,geom_geojson:{type:'MultiLineString',coordinates:[[[30,50],[31,51]]]}}})));
             await editor.loadTrack('canonical'); expect(editor.totalDistanceKm.value).toBe(1.25);
@@ -927,7 +954,7 @@ describe('useTrackEditor', () => {
             }));
 
             await editor.loadTrack('missing-id');
-            expect(editor.error.value).toContain('404');
+            expect(editor.error.value).toBe('This track is missing or private.');
         });
     });
 

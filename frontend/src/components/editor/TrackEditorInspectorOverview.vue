@@ -154,8 +154,7 @@ const emit = defineEmits([
 }
 
 .sidebar-section {
-  padding: 12px;
-  border-block-end: 1px solid oklch(95.5% 0 none);
+  padding: 0;
 }
 
 .section-title {
@@ -166,12 +165,16 @@ const emit = defineEmits([
 }
 
 .form-group {
-  margin-block-end: 10px;
+  margin-block-end: 16px;
+}
+
+.form-group:last-child {
+  margin-block-end: 0;
 }
 
 .form-label {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--color-muted);
   margin-block-end: 4px;
@@ -191,7 +194,7 @@ const emit = defineEmits([
 .char-count {
   display: block;
   text-align: end;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-muted);
   margin-block-start: 2px;
 }
