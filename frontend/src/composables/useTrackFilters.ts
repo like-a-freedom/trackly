@@ -326,6 +326,8 @@ export function useTrackFilters(
             maxSlope,
         ],
         ([minLen, maxLen, minElev, maxElev, minSlopeVal, maxSlopeVal]) => {
+            // Once the controls supply explicit ranges, results must never rewrite them.
+            if (filterState.value.rangeFiltersActive) return;
 
             if (
                 filterState.value.lengthRange[0] === 0 &&

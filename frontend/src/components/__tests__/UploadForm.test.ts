@@ -81,6 +81,7 @@ describe('UploadForm', () => {
         expect(wrapper.get('input[type="text"]').element.value).toBe('retry');
         expect(wrapper.get('input[value="hiking"]').element.checked).toBe(true);
         expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
+        expect(wrapper.get('button[type="submit"]').text()).toBe('Retry upload');
         await wrapper.get('form').trigger('submit');
         await flushPromises();
         expect(mockUploadTrack).toHaveBeenLastCalledWith({file,name:'retry',categories:['hiking']});

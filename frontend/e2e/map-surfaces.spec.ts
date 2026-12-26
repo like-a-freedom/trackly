@@ -89,6 +89,7 @@ for (const [width, height] of [
         await expectTarget(options);
         await options.click();
         await expect(options).toHaveAttribute('aria-expanded', 'true');
+        await expect(page.getByRole('tooltip', { name: 'Filter options' })).toBeHidden({ timeout: 500 });
         await expectTarget(filters.locator('.collapse-btn'));
         const reset = filters.getByRole('button', { name: 'Reset', exact: true });
         await reset.scrollIntoViewIfNeeded();
@@ -211,5 +212,181 @@ for (const width of [320, 1280]) {
             });
             expect(overlap).toEqual([]);
         }
+    });
+}
+
+test('development map fixture can render without a tile provider', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/api/feature-flags', route => route.fulfill({ json: { auth: false, editor: false } }));
+    await page.goto('/e2e-test');
+    await expect(page.getByRole('heading', { name: 'Track E2E Test Route' })).toBeAttached();
+    await expect(page.locator('.leaflet-overlay-pane canvas').first()).toBeAttached();
+    expect(errors).toEqual([]);
+});
+
+test('the upload collapse hint stays inside the panel in wide landscape', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openMap(page);
+    await page.getByRole('button', { name: 'Upload track file' }).press('Enter');
+    const collapse = page.getByRole('button', { name: 'Collapse upload form' });
+    await collapse.focus();
+    const hint = page.getByRole('tooltip');
+    await expect(hint).toBeInViewport({ ratio: 0.99 });
+    expect((await hint.boundingBox())!.y).toBeGreaterThanOrEqual((await page.locator('.upload-form-expanded').boundingBox())!.y);
+});
+
+test('toolbar hints leave open filter controls clear on a small phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openMap(page);
+    await page.getByRole('button', { name: 'Show filters' }).click();
+    await page.getByRole('button', { name: 'Toggle filter options' }).click();
+    const panel = page.locator('#track-filter-panel');
+    for (const tool of await page.locator('.map-controls-overlay button').all()) {
+        await tool.focus();
+        await expect(tool).toHaveAccessibleName(/.+/);
+        const clear = await panel.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const tip = document.querySelector('[role=tooltip]:popover-open')?.getBoundingClientRect();
+            return !tip?.width || tip.left >= rect.right || tip.right <= rect.left || tip.top >= rect.bottom || tip.bottom <= rect.top;
+        });
+        expect(clear).toBe(true);
+    }
+});
+
+test('filter readouts follow the actual handles and expose applied conditions', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openMap(page);
+    const trigger = page.getByRole('button', { name: 'Show filters' });
+    await trigger.press('Enter');
+    const panel = page.locator('#track-filter-panel');
+    await expect(panel.getByRole('button', { name: 'Toggle filter options' })).toBeFocused();
+    const length = panel.getByRole('slider', { name: 'Maximum track length (km)' });
+    await expect(length).toHaveAttribute('aria-valuenow', '8.5');
+    await expect(panel.locator('.filter-range-value').first()).toHaveText('0.00 – 8.50 km');
+    await length.press('ArrowLeft');
+    await expect(length).toBeFocused();
+    await expect(panel.locator('.filter-range-value').first()).toHaveText('0.00 – 8.40 km');
+    await length.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toContainText('1');
+    await trigger.click();
+    await panel.getByRole('button', { name: 'Reset' }).click();
+    await expect(panel.locator('.filter-range-value').first()).toHaveText('0.00 – 8.50 km');
+    await expect(panel.getByRole('slider', { name: 'Minimum elevation gain (m)' })).toBeVisible();
+    await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await length.press('Escape');
+    await expect(trigger.locator('.filter-count')).toHaveCount(0);
+});
+
+for (const [width, height] of [[320, 568], [390, 844], [568, 320], [667, 375], [844, 390]]) {
+    test(`keyboard import keeps the public notice, failure and next action reachable at ${width}px`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height });
+        await openMap(page);
+        const upload = page.getByRole('button', { name: 'Upload track file' });
+        await upload.press('Enter');
+        const file = page.getByLabel('Choose GPX or KML track');
+        await expect(file).toBeFocused();
+        await file.setInputFiles({ name: 'River.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from('<gpx/>') });
+        await page.getByRole('checkbox', { name: 'Walking' }).check();
+        await expect(page.getByText('Anyone can see this track on the map.')).toBeVisible();
+        let attempts = 0;
+        await page.route('**/api/tracks/upload', request => ++attempts === 1
+            ? request.fulfill({ status: 503 })
+            : request.fulfill({ json: { id: route.id } }));
+        await page.getByRole('button', { name: 'Upload track', exact: true }).click();
+        await expect(page.getByText('Track was not uploaded')).toBeInViewport({ ratio: 1 });
+        await expect(page.getByText('The server could not complete this request.', { exact: true })).toBeInViewport({ ratio: 1 });
+        const retry = page.getByRole('button', { name: 'Retry upload', exact: true });
+        await expect(retry).toBeInViewport({ ratio: 1 });
+        if (height > 400) await expect(page.getByText('Anyone can see this track on the map.')).toBeInViewport({ ratio: 1 });
+        const errorTitle = page.getByText('Track was not uploaded');
+        expect(await errorTitle.evaluate(element => {
+            const box = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        })).toBe(true);
+        const explanation = page.getByText('The server could not complete this request.', { exact: true });
+        expect(await explanation.evaluate(element => {
+            const box = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 1));
+        })).toBe(true);
+        await page.screenshot({ path: info.outputPath('upload-feedback.png'), animations: 'disabled' });
+        await page.keyboard.press('Escape');
+        await expect(upload).toBeFocused();
+        await upload.press('Enter');
+        await retry.click();
+        await expect(page.getByText('Track uploaded successfully!')).toBeVisible();
+        expect(attempts).toBe(2);
+    });
+}
+
+test('focused import collapse keeps its title unobscured on a narrow phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openMap(page);
+    await page.getByRole('button', { name: 'Upload track file' }).click();
+    const collapse = page.getByRole('button', { name: 'Collapse upload form' });
+    await collapse.focus();
+    await expect(collapse).toBeFocused();
+    await expect(page.getByRole('tooltip', { name: 'Collapse', exact: true })).toBeHidden();
+    const title = page.locator('.upload-form-title');
+    expect(await title.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(box.right - 1, box.y + box.height / 2));
+    })).toBe(true);
+    await collapse.press('Enter');
+    await expect(page.getByRole('button', { name: 'Upload track file' })).toBeFocused();
+});
+
+for (const [width, height] of [[568, 320], [640, 360], [844, 390]]) {
+    test(`import diagnostics and retry remain unobscured with keyboard focus at ${width}px`, async ({ page, browserName }) => {
+        // WebKit follows Safari's native Option+Tab navigation for buttons.
+        const forward = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+        const backward = browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab';
+        await page.setViewportSize({ width, height });
+        await openMap(page);
+        await page.getByRole('button', { name: 'Upload track file' }).press('Enter');
+        await page.getByLabel('Choose GPX or KML track').setInputFiles({
+            name: 'River.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from('<gpx/>'),
+        });
+        await page.getByRole('checkbox', { name: 'Hiking', exact: true }).check();
+        let attempts = 0;
+        const reference = 'upload-request-'.repeat(8);
+        await page.route('**/api/tracks/upload', request => ++attempts === 1
+            ? request.fulfill({ status: 503, headers: { 'x-error-id': reference } })
+            : request.fulfill({ json: { id: route.id } }));
+        await page.getByRole('button', { name: 'Upload track', exact: true }).click();
+        await expect(page.getByRole('alert')).toBeFocused();
+        await page.keyboard.press(forward);
+        const details = page.locator('.upload-form section[role=alert] details');
+        const summary = details.locator('summary');
+        const unobscured = (target: Locator) => target.evaluate(element => {
+            const box = element.getBoundingClientRect();
+            return [box.top + 2, box.top + box.height / 2, box.bottom - 2].every(y =>
+                element.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+        });
+        await expect(summary).toBeFocused();
+        await expect(summary).toHaveCSS('outline-width', '2px');
+        await expect.poll(() => unobscured(summary)).toBe(true);
+        await summary.press('Enter');
+        await expect(details).toHaveAttribute('open', '');
+        await summary.press('End');
+        const errorReference = details.getByText(reference, { exact: true });
+        await expect(errorReference).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => unobscured(errorReference)).toBe(true);
+        await page.keyboard.press(forward);
+        const retry = page.getByRole('button', { name: 'Retry upload', exact: true });
+        await expect(retry).toBeFocused();
+        await expect.poll(() => unobscured(retry)).toBe(true);
+        await page.keyboard.press(backward);
+        await expect(summary).toBeFocused();
+        await expect.poll(() => unobscured(summary)).toBe(true);
+        await summary.press('Enter');
+        await expect(details).not.toHaveAttribute('open');
+        await page.keyboard.press(forward);
+        await expect(retry).toBeFocused();
+        await expect.poll(() => unobscured(retry)).toBe(true);
+        await retry.press('Enter');
+        await expect(page.getByText('Track uploaded successfully!')).toBeVisible();
+        expect(attempts).toBe(2);
     });
 }

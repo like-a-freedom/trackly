@@ -1,8 +1,10 @@
 // @ts-nocheck - Test mocks don't need full type fidelity
 <template>
-  <div>
-    <h2>Track E2E Test Route</h2>
+  <div class="h-dvh">
+    <h2 class="sr-only">Track E2E Test Route</h2>
     <TrackMap
+      url="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'/%3E"
+      :selected-track-detail="track"
       :polylines="polylines"
       :bounds="trackBounds"
       :zoom="12"
@@ -38,10 +40,10 @@ const track: {
 const polylines = computed(() => [{ latlngs: track.latlngs, color: '#e74c3c', properties: { id: track.id } }]);
 const markerLatLng = ref(null);
 const center = ref(track.latlngs[0]);
-const trackBounds = computed(() => ({
-  _southWest: { lat: Math.min(...track.latlngs.map(p => p[0])), lng: Math.min(...track.latlngs.map(p => p[1])) },
-  _northEast: { lat: Math.max(...track.latlngs.map(p => p[0])), lng: Math.max(...track.latlngs.map(p => p[1])) }
-}));
+const trackBounds = computed(() => [
+  [Math.min(...track.latlngs.map(p => p[0])), Math.min(...track.latlngs.map(p => p[1]))],
+  [Math.max(...track.latlngs.map(p => p[0])), Math.max(...track.latlngs.map(p => p[1]))]
+]);
 
 // Expose test hooks
 if (import.meta.env.MODE !== 'production') {

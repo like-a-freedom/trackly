@@ -5,9 +5,9 @@
       <button type="button" class="ui-primary" @click="reloadCurrentBuild">Reload Trackly</button>
     </div>
     <template v-if="featureFlags.isLoaded">
-      <div v-if="featureFlags.error" role="alert" class="ui-surface fixed inset-x-3 top-3 z-[5000] mx-auto flex max-w-lg flex-wrap items-center justify-between gap-3 p-3 text-sm">
-        <span class="min-w-32 flex-1">{{ featureFlags.error }}</span>
-        <button type="button" class="ui-primary shrink-0" :disabled="featureFlags.isLoading" @click="handleRetrySettings">{{ featureFlags.isLoading ? 'Retrying…' : 'Retry settings' }}</button>
+      <div v-if="featureFlags.error" role="alert" class="settings-warning ui-surface">
+        <span>{{ featureFlags.error }}</span>
+        <button type="button" class="ui-secondary shrink-0" :disabled="featureFlags.isLoading" @click="handleRetrySettings">{{ featureFlags.isLoading ? 'Retrying…' : 'Retry settings' }}</button>
       </div>
       <router-view v-slot="{ Component, route }">
         <transition
@@ -20,6 +20,7 @@
             :max="3"
           >
             <component
+              v-if="!restoringTrack"
               :is="Component"
               :key="getComponentKey(route)"
             />
@@ -30,25 +31,27 @@
       <!-- Global dialog provider -->
       <ConfirmDialogProvider />
     </template>
-    <template v-else>
-      <div class="loading-screen bg-canvas" role="status" aria-label="Loading Trackly">
-        <div class="app-loading-spinner"></div>
-      </div>
-    </template>
+    <div v-if="!featureFlags.isLoaded || restoringTrack" class="loading-screen bg-canvas" role="status" aria-label="Loading Trackly">
+      <div class="app-loading-spinner"></div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { buildUpdateAvailable, reloadCurrentBuild } from './utils/buildRecovery';
-import { onMounted, watch } from "vue";
+import { computed, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import ConfirmDialogProvider from "./components/ConfirmDialogProvider.vue";
 import { useAuth } from "./composables/useAuth";
 import { useFeatureFlagsStore } from "./stores/featureFlags";
 
 const featureFlags = useFeatureFlagsStore();
-const { initialize } = useAuth();
+const { initialize, isLoading, isInitialized } = useAuth();
 const router = useRouter();
+// Mount a deep-linked track once, with the restored viewer. Replacing Leaflet
+// mid-initialization can detach its container while marker assets are loading.
+const restoringTrack = computed(() => router.currentRoute.value.name === "Track"
+  && featureFlags.isAuthEnabled && isLoading.value && !isInitialized.value);
 const handleRetrySettings = () => featureFlags.fetchFlags();
 onMounted(handleRetrySettings);
 
@@ -204,6 +207,32 @@ body,
   height: 100%;
   width: 100%;
 }
+
+/* Reserve space for the notice, including map controls teleported to the body. */
+:root:has(.settings-warning) {
+  --settings-height: 4.5rem;
+  --map-top: calc(var(--map-edge) + env(safe-area-inset-top, 0px) + var(--settings-height));
+}
+.settings-warning {
+  position: fixed;
+  inset-block-start: env(safe-area-inset-top, 0px);
+  inset-inline: var(--map-left) var(--map-right);
+  margin: 4px auto;
+  z-index: 1250;
+  box-sizing: border-box;
+  max-width: 28rem;
+  max-height: var(--settings-height);
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+.settings-warning button { padding-inline: 8px; }
 
 /* Page transition styles for smooth route changes */
 @media (prefers-reduced-motion: no-preference) {

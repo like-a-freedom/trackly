@@ -96,6 +96,10 @@ test('click after a pan, visit details and go back to fresh lines at the last po
 });
 
 test('hover keeps the same Leaflet path and rapid zoom reversals restore only the live line', async ({ page }) => {
+    const requests: string[] = [];
+    page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/tracks') requests.push(request.url());
+    });
     await openHome(page);
     const line = await page.evaluateHandle(() => {
         let path: Polyline | undefined;
@@ -110,6 +114,7 @@ test('hover keeps the same Leaflet path and rapid zoom reversals restore only th
     await expect.poll(weight).toBeGreaterThan(initialWeight!);
     await page.mouse.move(640, 450);
     await expect.poll(weight).toBe(initialWeight);
+    expect(requests).toHaveLength(1);
     await page.evaluate(() => window.homeMap.setZoom(9, { animate: false }));
     await expect.poll(() => lines(page)).toEqual([]);
     await expect(page.locator('.leaflet-marker-icon')).toHaveCount(1);
@@ -120,6 +125,23 @@ test('hover keeps the same Leaflet path and rapid zoom reversals restore only th
     await expect(page.locator('.leaflet-marker-icon')).toHaveCount(0);
     await page.mouse.click(640, 400);
     await expect(page).toHaveURL(new RegExp('/track/' + id + '$'));
+});
+
+test('a fast move off a canvas line clears the last hover even within one frame', async ({ page }) => {
+    await openHome(page);
+    const entered = await page.evaluate(() => {
+        const canvas = document.querySelector('.leaflet-overlay-pane canvas')!;
+        let entered = false;
+        window.homeMap.eachLayer(layer => {
+            if ((layer as Polyline).feature) layer.on('mouseover', () => { entered = true; });
+        });
+        for (const clientY of [400, 450]) {
+            canvas.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 640, clientY }));
+        }
+        return entered;
+    });
+    expect(entered).toBe(true);
+    await expect(page.locator('.custom-tooltip')).toBeHidden();
 });
 
 test('the first request and the first visible line respect saved My tracks', async ({ page }) => {
@@ -146,7 +168,9 @@ test('a drag and a second pan discard the delayed response for the intermediate 
     });
     await page.mouse.move(800, 490);
     await page.mouse.down();
-    await page.mouse.move(690, 490, { steps: 10 });
+    // A single drag sample ends at release. WebKit can deliver ten in 5 ms,
+    // causing Leaflet to coast for several seconds before requesting the area.
+    await page.mouse.move(690, 490);
     await page.mouse.up();
     await expect.poll(() => oldRequest).toBe(true);
     state.name = 'Final area';
@@ -194,6 +218,27 @@ test('keyboard selection waits for a reopened search and Back restores the query
     await expect(input).toHaveValue('ridge');
     await expect(input).toBeFocused();
     await expect(page.getByRole('option', { selected: true })).toContainText('Ridge');
+});
+
+test('closing a result restores a keyboard-accessible search above map controls', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 568, height: 320 });
+    await openHome(page);
+    await page.route('**/api/tracks/search?**', route => route.fulfill({ json: [track] }));
+    const trigger = page.getByRole('button', { name: 'Search tracks' });
+    await trigger.click();
+    const input = page.getByRole('textbox');
+    await input.fill('ridge');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Ridge');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Close panel' }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await expect(input).toHaveValue('ridge');
+    await expect(input).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel' }).click({ trial: true });
+    await page.keyboard.press('Escape');
+    await expect(input).toBeHidden();
+    await expect(trigger).toBeFocused();
 });
 
 test('logging out during a detail redraw releases the previous map without browser errors', async ({ page }) => {

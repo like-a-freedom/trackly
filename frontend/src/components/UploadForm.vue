@@ -81,7 +81,7 @@
           {{ warning }}
         </div>
       </transition>
-      <ErrorNotice v-if="uploadError" ref="errorNotice" title="Track was not uploaded" :error="uploadError" />
+      <ErrorNotice v-if="uploadError" ref="errorNotice" class="upload-error" @focusin="handleErrorFocus" title="Track was not uploaded" :error="uploadError" />
 
       <transition name="fade-slide">
         <div
@@ -152,14 +152,16 @@
           </div>
         </div>
       </transition>
-      <TrackActionButton action="upload" :loading="uploading"
-        v-if="selectedFile"
-        type="submit"
-        class="upload-btn ui-primary"
-        :disabled="uploading || !selectedFile || !trackName.trim() || trackExists || checkingExists || !categoryValues.length"
-      >
-        {{ uploading ? 'Uploading…' : 'Upload track' }}
-      </TrackActionButton>
+      <div v-if="selectedFile" class="upload-actions" :class="{ 'upload-recovery-actions': uploadError }">
+        <p v-if="!trackExists" class="m-0 text-sm leading-snug text-muted">Anyone can see this track on the map.</p>
+        <TrackActionButton action="upload" :loading="uploading"
+          type="submit"
+          class="upload-btn ui-primary"
+          :disabled="uploading || !selectedFile || !trackName.trim() || trackExists || checkingExists || !categoryValues.length"
+        >
+          {{ uploading ? 'Uploading…' : uploadError ? 'Retry upload' : 'Upload track' }}
+        </TrackActionButton>
+      </div>
       <p v-if="uploading" role="status">Uploading your file. Keep this window open.</p>
     </form>
   </div>
@@ -257,6 +259,13 @@ function onDrop(event) {
     linkCopied.value = false; // Reset copied state
   }
 }
+async function handleErrorFocus(event) {
+  const target = event.target;
+  if (!target?.matches?.('summary')) return;
+  await nextTick();
+  if (target.isConnected && target === document.activeElement) target.scrollIntoView?.({ block: 'nearest' });
+}
+
 async function handleUpload() {
   if (uploading.value || !selectedFile.value || trackExists.value || checkingExists.value) return;
   if (!categoryValues.value.length) { warning.value = 'Select at least one category before uploading.'; return; }
@@ -290,7 +299,8 @@ async function handleUpload() {
   } catch (e) {
     uploadError.value = toApiError(e, {method:'POST',path:'/api/tracks/upload'});
     await nextTick();
-    errorNotice.value?.$el.focus();
+    errorNotice.value?.$el.focus({ preventScroll: true });
+    errorNotice.value?.$el.scrollIntoView?.({ block: 'start' });
   } finally {
     uploading.value = false;
   }
@@ -364,7 +374,7 @@ async function copyTrackUrl() {
   line-height: var(--leading-snug);
   color: var(--color-ink);
 }
-.upload-label input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.upload-label input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; clip-path: inset(50%); }
 .upload-label:focus-within { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 .upload-form .drop-area.drag-active { background: var(--color-canvas); border-style: solid; }
 .upload-warning, .upload-success-harmonized {
@@ -444,4 +454,21 @@ async function copyTrackUrl() {
 .upload-categories-content :deep(.track-tag-option) { flex: 1 1 var(--category-column, 116px); }
 .upload-categories-content :deep(legend) { display: none; }
 .upload-form .upload-btn { inline-size: 100%; margin: 0; min-block-size: 44px; font-size: var(--text-sm); }
+.upload-actions { display: flex; flex-direction: column; gap: 12px; }
+.upload-recovery-actions {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  border-block-start: 1px solid var(--color-line);
+  padding-block-start: 4px;
+  gap: 8px;
+  background: var(--color-surface);
+}
+.upload-error :deep(summary) { scroll-margin-block: 8px; }
+.upload-form:has(.upload-error details:focus-within, .upload-error details[open]) .upload-recovery-actions {
+  position: static;
+}
+@media (max-height: 400px) {
+  .upload-recovery-actions p { display: none; }
+}
 </style>

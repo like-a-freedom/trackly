@@ -1,10 +1,11 @@
 <template>
-  <div class="app-container">
+  <div class="app-container" @mousemove="handleCanvasMove">
     <TrackMap
       v-if="mapReadyToShow"
       key="home-map"
       :polylines="polylines"
       :tracks-error="tracksError"
+      :map-panel-busy="!!mapPanel && mapPanel !== 'filters'"
       :tracks-loading="tracksLoading"
       @retry-tracks="retryTracks"
       :zoom="zoom"
@@ -46,7 +47,7 @@
     </TrackMap>
 
     <!-- The create action shares the first row with search. -->
-    <div class="map-controls-overlay" data-hint-placement="side">
+    <div class="map-controls-overlay" data-hint-placement="side" :data-compact-hints="mapPanel || undefined">
       <SearchButton data-hint-placement="corner" @open-search="openSearch" />
       <GeolocationButton @location-found="onLocationFound" />
       <MapZoomControl :map="mapInstance" />
@@ -97,7 +98,6 @@
             class="upload-button-compact map-disclosure-button map-tool"
             :class="{ 'drag-active': dragActive }"
             type="button"
-            v-tooltip="'Upload track file'"
             :aria-expanded="uploadFormExpanded"
             aria-label="Upload track file"
             @click="toggleUploadForm"
@@ -117,12 +117,14 @@
           </button>
 
           <!-- Expanded state: full upload form -->
-          <div v-if="uploadHasOpened" v-show="uploadFormExpanded" class="upload-form-expanded map-disclosure-panel ui-surface ui-reveal">
+          <div v-if="uploadHasOpened" v-show="uploadFormExpanded" @keydown.esc.stop="toggleUploadForm" class="upload-form-expanded map-disclosure-panel ui-surface ui-reveal">
             <div class="upload-form-header map-panel-header">
               <span class="upload-form-title">Upload track</span>
               <button
                 class="collapse-button map-disclosure-close ui-control"
-                v-tooltip="'Collapse upload form'" :aria-label="'Collapse upload form'"
+                data-compact-hints
+                data-hint-placement="before"
+                v-tooltip="'Collapse'" aria-label="Collapse upload form"
                 type="button"
                 @click="toggleUploadForm"
               >
@@ -146,7 +148,7 @@
 
 
     <!-- Auth button - positioned in bottom left -->
-    <div v-if="featureFlags.isAuthEnabled" class="auth-button-overlay">
+    <div v-if="featureFlags.isAuthEnabled" class="auth-button-overlay" :data-compact-hints="mapPanel || undefined">
       <LoginButton />
     </div>
 
@@ -414,9 +416,9 @@ onBeforeRouteLeave(() => {
 
 onDeactivated(suspendMap);
 onActivated(async () => {
-  if (active) return;
-  active = true;
   const route = router.currentRoute.value;
+  if (active || route.path !== '/') return;
+  active = true;
   // A gesture just before navigation may be newer than the history entry.
   if (route.fullPath === lastHomePath) {
     // Leaflet may finish a flight while KeepAlive has the map off screen.
@@ -440,7 +442,7 @@ onActivated(async () => {
 });
 
 watch(error, (val) => {
-  if (active && val) showToast(val, "error");
+  if (active && val && val !== tracksError.value) showToast(val, "error");
 });
 
 watch(() => router.currentRoute.value, (route, previous) => {
@@ -538,6 +540,20 @@ async function onTrackClick(poly, event) {
   }
 }
 
+// Leaflet Canvas throttles hit tests for 32 ms without checking the final position.
+// Repeat only the last canvas hit test, without bubbling another move through the map.
+const checkFinalHover = useAdvancedDebounce((canvas: HTMLCanvasElement, clientX: number, clientY: number) => {
+  if (active && document.elementFromPoint(clientX, clientY) === canvas) {
+    canvas.dispatchEvent(new MouseEvent('mousemove', { clientX, clientY }));
+  }
+}, 40);
+
+function handleCanvasMove(event: MouseEvent) {
+  if (tooltip.visible && !event.buttons && event.target instanceof HTMLCanvasElement) {
+    checkFinalHover(event.target, event.clientX, event.clientY);
+  }
+}
+
 function onTrackMouseOver(poly, event) {
   tooltip.data = poly.properties;
   updateTooltipPosition(event);
@@ -561,6 +577,7 @@ function onTrackMouseOut(event) {
 
 // Helper function to hide tooltip consistently
 function hideTooltip() {
+  checkFinalHover.cancel();
   throttledTooltipUpdate.cancel();
   tooltip.visible = false;
   tooltip.data = null;
@@ -609,7 +626,12 @@ function handleFilterPanel(open: boolean) {
 }
 
 async function toggleUploadForm() {
-  if (!uploadFormExpanded.value) { openUpload(); return; }
+  if (!uploadFormExpanded.value) {
+    openUpload();
+    await nextTick();
+    document.getElementById('track-upload')?.focus();
+    return;
+  }
   mapPanel.value = null;
   await nextTick();
   document.querySelector<HTMLElement>('.upload-button-compact')?.focus();
@@ -807,4 +829,7 @@ onBeforeUnmount(() => {
 .collapsible-upload { display: flex; }
 .collapsible-upload.expanded { margin-block-end: var(--map-step); }
 .upload-button-compact.drag-active { background: var(--color-soft); border-color: var(--color-action); }
+@media (max-height: 360px) {
+  .upload-form-expanded { scroll-padding-block-start: 16px; }
+}
 </style>

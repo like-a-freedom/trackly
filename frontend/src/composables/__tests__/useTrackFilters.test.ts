@@ -365,6 +365,20 @@ describe("useTrackFilters", () => {
       expect(emitted.some((e) => e.event === "filter-changed")).toBe(true);
     });
 
+    it.each([false, true])("keeps the submitted ranges when results arrive (active %s)", async active => {
+      const { props, emitted, onFilterChange, filterState } = setup();
+      const conditions = {
+        categories: [], lengthRange: [0, 50], elevationGainRange: [0, 2000], slopeRange: [0, 20],
+        rangeFiltersActive: { length: false, elevation: active, slope: active },
+      };
+      onFilterChange(conditions);
+      props.value.polylines = [makePoly({ elevation_gain: 50, slope_min: 1, slope_max: 4 })];
+      await nextTick();
+      expect(filterState.value).toEqual(conditions);
+      onFilterChange(conditions);
+      expect(emitted.filter(event => event.event === "filter-changed")).toHaveLength(1);
+    });
+
     it("ignores identical filter state to avoid event loops", () => {
       const { onFilterChange, filterState, emitted } = setup();
       // Make filterState equal to newFilterState

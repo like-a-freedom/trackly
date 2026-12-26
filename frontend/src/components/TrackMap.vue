@@ -25,6 +25,7 @@
         v-if="!props.selectedTrackDetail"
         class="map-filter-control"
         :tracks-error="props.tracksError"
+        :map-panel-busy="props.mapPanelBusy"
         :tracks-loading="props.tracksLoading"
         @retry-tracks="emit('retry-tracks')"
         :categories="allCategories"
@@ -221,6 +222,7 @@ const props = defineProps({
   createEnabled: Boolean,
   polylines: Array,
   tracksError: String,
+  mapPanelBusy: Boolean,
   tracksLoading: Boolean,
   zoom: Number,
   center: Array,

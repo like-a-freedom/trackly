@@ -178,7 +178,7 @@ describe('HomeView', () => {
         it('should show expand button in collapsed state', () => {
             const compactButton = wrapper.find('.upload-button-compact');
             expect(compactButton.exists()).toBe(true);
-            expect(compactButton.attributes('data-tooltip')).toBe('Upload track file');
+            expect(compactButton.attributes('aria-label')).toBe('Upload track file');
         });
 
         it('should show upload icon in compact state', () => {
@@ -210,7 +210,8 @@ describe('HomeView', () => {
 
             const collapseButton = wrapper.find('.collapse-button');
             expect(collapseButton.exists()).toBe(true);
-            expect(collapseButton.attributes('data-tooltip')).toBe('Collapse upload form');
+            expect(collapseButton.attributes('aria-label')).toBe('Collapse upload form');
+            expect(collapseButton.attributes('data-tooltip')).toBe('Collapse');
         });
 
         it('should toggle back to collapsed state when collapse button is clicked', async () => {

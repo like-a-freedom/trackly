@@ -221,7 +221,7 @@ describe('TrackFilterControl', () => {
             expect(sliderMin.attributes('max')).toBe('25');
         });
 
-        it('selects all global categories by default when no localStorage', async () => {
+        it('starts without a category filter even when global categories are already known', async () => {
             const globalCategories = ['hiking', 'running'];
             wrapper = mount(TrackFilterControl, {
                 props: createDefaultProps({
@@ -234,11 +234,11 @@ describe('TrackFilterControl', () => {
 
             const checkboxes = wrapper.findAll('.category-checkbox');
             checkboxes.forEach(checkbox => {
-                expect((checkbox.element as HTMLInputElement).checked).toBe(true);
+                expect((checkbox.element as HTMLInputElement).checked).toBe(false);
             });
         });
 
-        it('sets length range to global min-max by default when no localStorage', async () => {
+        it('shows the full available length range before a threshold is set', async () => {
             wrapper = mount(TrackFilterControl, {
                 props: createDefaultProps({
                     categories: ['hiking'],
@@ -254,9 +254,8 @@ describe('TrackFilterControl', () => {
             const sliderMin = wrapper.find('[data-testid="slider-min"]');
             const sliderMax = wrapper.find('[data-testid="slider-max"]');
 
-            // Should initialize with global values, but clamped to viewport bounds
-            // Global is [10, 30], viewport is [5, 25], so result should be [10, 25]
-            expect(sliderMin.element.value).toBe('10');
+            // Inactive filters span every value users can currently select.
+            expect(sliderMin.element.value).toBe('0');
             expect(sliderMax.element.value).toBe('25');
         });
 
@@ -272,6 +271,22 @@ describe('TrackFilterControl', () => {
             expect(wrapper.find('.no-tracks-placeholder').exists()).toBe(true);
             expect(wrapper.find('.filter-section').exists()).toBe(false);
             expect(wrapper.text()).toContain('No tracks here yet');
+        });
+
+        it.each([
+            { myTracks: true },
+            { categories: ['cycling'] },
+            { lengthRange: [10, 20], rangeFiltersActive: { length: true } },
+        ])('keeps a visible reset after restoring %o without matches', async (saved) => {
+            setStoredFilters(JSON.stringify(saved));
+            wrapper = mount(TrackFilterControl, {
+                props: createDefaultProps({ hasTracksInViewport: false, categories: [], globalCategories: [] }),
+            });
+            await nextTick();
+            expect(wrapper.text()).toContain('No tracks match these filters');
+            expect(wrapper.text()).not.toContain('No tracks here yet');
+            await wrapper.get('.filter-actions button').trigger('click');
+            expect(wrapper.text()).not.toContain('No tracks match these filters');
         });
 
         it('offers retry instead of import after a proxy failure', async () => {
@@ -386,9 +401,20 @@ describe('TrackFilterControl', () => {
             await nextTick();
 
             const hikingCheckbox = wrapper.find('input[value="hiking"]');
+            await hikingCheckbox.setChecked(true);
+            expect(hikingCheckbox.element.checked).toBe(true);
             await hikingCheckbox.setChecked(false);
 
             expect((hikingCheckbox.element as HTMLInputElement).checked).toBe(false);
+        });
+
+        it('updates available categories without requesting the same area again', async () => {
+            wrapper = mount(TrackFilterControl, { props: createDefaultProps({ categories: [] }) });
+            await nextTick();
+            const updates = wrapper.emitted('update:filter')!.length;
+            await wrapper.setProps({ categories: ['running'], maxElevationGain: 120 });
+            expect(wrapper.find('input[value="running"]').exists()).toBe(true);
+            expect(wrapper.emitted('update:filter')).toHaveLength(updates);
         });
 
         it('emits filter updates when categories change', async () => {
@@ -401,13 +427,13 @@ describe('TrackFilterControl', () => {
             await nextTick();
 
             const runningCheckbox = wrapper.find('input[value="running"]');
-            await runningCheckbox.setChecked(false);
+            await runningCheckbox.setChecked(true);
 
             await nextTick();
 
             const emitted = wrapper.emitted('update:filter');
             expect(emitted).toBeTruthy();
-            expect(emitted![emitted.length - 1][0].categories).toEqual(['hiking', 'cycling', 'walking']);
+            expect(emitted!.at(-1)![0].categories).toEqual(['running']);
         });
 
         it('handles empty categories array', () => {
@@ -513,7 +539,7 @@ describe('TrackFilterControl', () => {
 
             // Change some filters
             const runningCheckbox = wrapper.find('input[value="running"]');
-            await runningCheckbox.setChecked(false);
+            await runningCheckbox.setChecked(true);
 
             const sliderMin = wrapper.find('[data-testid="slider-min"]');
             await sliderMin.setValue('10');
@@ -527,8 +553,7 @@ describe('TrackFilterControl', () => {
 
             await nextTick();
 
-            // Should reset to global values, not viewport values
-            expect(wrapper.vm.selectedCategories).toEqual(['hiking', 'running', 'cycling']);
+            expect(wrapper.vm.selectedCategories).toEqual([]);
             expect(wrapper.vm.lengthRange).toEqual([0, 50]);
         });
 
@@ -552,9 +577,8 @@ describe('TrackFilterControl', () => {
             const emitted = wrapper.emitted('update:filter');
             expect(emitted).toBeTruthy();
 
-            // Reset should emit global categories, but filtered to what's available in viewport
             const lastEmit = emitted![emitted.length - 1][0];
-            expect(lastEmit.categories).toEqual(['hiking', 'running', 'cycling']); // Filtered to viewport
+            expect(lastEmit.categories).toEqual([]);
             expect(lastEmit.lengthRange).toEqual([0, 50]); // Global range but clamped to viewport
         });
 
@@ -592,8 +616,9 @@ describe('TrackFilterControl', () => {
 
             await nextTick();
 
-            const runningCheckbox = wrapper.find('input[value="running"]');
-            await runningCheckbox.setChecked(false);
+            await wrapper.get('input[value="running"]').setChecked(true);
+            await wrapper.get('input[value="hiking"]').setChecked(true);
+            await wrapper.get('input[value="running"]').setChecked(false);
 
             await nextTick();
 
@@ -708,7 +733,7 @@ describe('TrackFilterControl', () => {
             // Should fallback to global default state
             const checkboxes = wrapper.findAll('.category-checkbox');
             checkboxes.forEach(checkbox => {
-                expect((checkbox.element as HTMLInputElement).checked).toBe(true);
+                expect((checkbox.element as HTMLInputElement).checked).toBe(false);
             });
 
             expect(mockLocalStorage.removeItem).toHaveBeenCalledWith(LOCAL_STORAGE_KEY);
@@ -755,7 +780,7 @@ describe('TrackFilterControl', () => {
                 LOCAL_STORAGE_KEY,
                 JSON.stringify({
         rangeFiltersActive: {length:false,elevation:false,slope:false},
-                    categories: ['hiking', 'running', 'cycling'],
+                    categories: [],
                     lengthRange: [0, 50],
                     elevationGainRange: [0, 2000],
                     slopeRange: [0, 20],
@@ -768,7 +793,7 @@ describe('TrackFilterControl', () => {
         it('preserves only running selection after page refresh (user workflow)', async () => {
             // Simulate full user workflow:
             // 1. User starts with fresh app (no localStorage)
-            // 2. User unchecks all categories except "running"
+            // 2. User checks "running"
             // 3. User refreshes page (F5)
             // 4. Only "running" should remain selected
 
@@ -784,18 +809,16 @@ describe('TrackFilterControl', () => {
 
             await nextTick();
 
-            // By default all categories should be selected
+            // No categories are selected by default.
             let checkboxes = wrapper1.findAll('.category-checkbox');
             checkboxes.forEach(checkbox => {
-                expect((checkbox.element as HTMLInputElement).checked).toBe(true);
+                expect((checkbox.element as HTMLInputElement).checked).toBe(false);
             });
 
-            // Step 2: User unchecks all except "running"
             const hikingCheckbox1 = wrapper1.find('input[value="hiking"]');
             const cyclingCheckbox1 = wrapper1.find('input[value="cycling"]');
 
-            await hikingCheckbox1.setChecked(false);
-            await cyclingCheckbox1.setChecked(false);
+            await wrapper1.get('input[value="running"]').setChecked(true);
 
             await nextTick();
 
@@ -1029,9 +1052,9 @@ describe('TrackFilterControl', () => {
             const checkboxes = wrapper.findAll('.category-checkbox');
             expect(checkboxes.length).toBe(4);
 
-            // All new categories should be selected by default
+            // Learning new categories must not activate a filter.
             checkboxes.forEach(checkbox => {
-                expect((checkbox.element as HTMLInputElement).checked).toBe(true);
+                expect((checkbox.element as HTMLInputElement).checked).toBe(false);
             });
         });
 
@@ -1144,7 +1167,7 @@ describe('TrackFilterControl', () => {
 
             // Should use default values
             const checkbox = wrapper.find('.category-checkbox');
-            expect((checkbox.element as HTMLInputElement).checked).toBe(true);
+            expect((checkbox.element as HTMLInputElement).checked).toBe(false);
         });
 
         it('handles malformed length range in localStorage', async () => {
@@ -1184,7 +1207,7 @@ describe('TrackFilterControl', () => {
             expect(emitted).toBeTruthy();
             expect(emitted![emitted.length - 1][0]).toEqual({
         rangeFiltersActive: {length:false,elevation:false,slope:false},
-                categories: ['hiking', 'running', 'cycling', 'walking'],
+                categories: [],
                 lengthRange: [0, 50],
                 elevationGainRange: [0, 2000],
                 slopeRange: [0, 20],
@@ -1400,7 +1423,7 @@ describe('TrackFilterControl', () => {
                 LOCAL_STORAGE_KEY,
                 JSON.stringify({
         rangeFiltersActive: {length:false,elevation:false,slope:false},
-                    categories: ['hiking'],
+                    categories: [],
                     lengthRange: [0, 50],
                     elevationGainRange: [300, 1800],
                     slopeRange: [0, 20],
@@ -1696,8 +1719,7 @@ describe('TrackFilterControl', () => {
 
             const lastEmit = emitted![emitted.length - 1][0];
 
-            // Reset should use global session values, but emitted values are filtered to viewport
-            expect(lastEmit.categories).toEqual(['running', 'cycling', 'hiking', 'walking']); // Filtered to viewport
+            expect(lastEmit.categories).toEqual([]);
             expect(lastEmit.lengthRange).toEqual([0.5, 10]); // Expect clamped to viewport, not global
 
             wrapper.unmount();
@@ -1927,7 +1949,7 @@ describe('TrackFilterControl', () => {
         }) });
         await nextTick();
         const section = wrapper.get('#filter-elevation-label').element.parentElement.parentElement;
-        expect(section.querySelector('output').textContent).toBe('933 m');
+        expect(section.querySelector('output').textContent).toBe('0 – 933 m');
         expect(section.querySelector('.slider-mock')).not.toBeNull();
     });
 
@@ -2143,8 +2165,7 @@ describe('TrackFilterControl', () => {
     it('retains the selected categories while the parent switches panels', async () => {
         wrapper = mount(TrackFilterControl, { props: createDefaultProps({ open: true }) });
         await nextTick();
-        const hiking = wrapper.get('input[value="hiking"]');
-        await hiking.setValue(false);
+        await wrapper.get('input[value="running"]').setValue(true);
         await wrapper.setProps({ open: false });
         expect(wrapper.find('[aria-label="Track filters"]').exists()).toBe(false);
         await wrapper.setProps({ open: true });

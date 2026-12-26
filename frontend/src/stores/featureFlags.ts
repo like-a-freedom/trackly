@@ -36,7 +36,7 @@ export const useFeatureFlagsStore = defineStore('featureFlags', () => {
             console.warn('[FeatureFlags] /api/feature-flags failed', status, e instanceof Error ? e.name : 'Unknown');
             auth.value = false;
             editor.value = false;
-            error.value = `Some features are unavailable because app settings could not load (/api/feature-flags${status ? ', HTTP ' + status : ''}). Retry to restore them.`;
+            error.value = `Settings unavailable (/api/feature-flags${status ? ', HTTP ' + status : ''})`;
         } finally {
             isLoaded.value = true;
             isLoading.value = false;

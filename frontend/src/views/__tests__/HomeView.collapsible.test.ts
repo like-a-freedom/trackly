@@ -463,14 +463,15 @@ describe('HomeView - Collapsible Upload Form', () => {
         it('has proper accessibility attributes', async () => {
             // Check compact button (initially visible when collapsed)
             const compactButton = wrapper.find('.upload-button-compact');
-            expect(compactButton.attributes('data-tooltip')).toBe('Upload track file');
+            expect(compactButton.attributes('aria-label')).toBe('Upload track file');
 
             // Expand and check collapse button
             await compactButton.trigger('click');
             await nextTick();
 
             const collapseButton = wrapper.find('.collapse-button');
-            expect(collapseButton.attributes('data-tooltip')).toBe('Collapse upload form');
+            expect(collapseButton.attributes('aria-label')).toBe('Collapse upload form');
+            expect(collapseButton.attributes('data-tooltip')).toBe('Collapse');
             expect(collapseButton.attributes('type')).toBe('button');
         });
     });

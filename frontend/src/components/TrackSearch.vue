@@ -46,7 +46,7 @@
           :aria-controls="searchResults.length && !isLoading ? 'track-search-results' : undefined"
           :aria-activedescendant="isLoading ? undefined : activeResultId || undefined"
           aria-autocomplete="list"
-          @keydown.enter="onEnter"
+          @keydown.enter.prevent="onEnter"
           @keydown.down.prevent="moveActive(1)"
           @keydown.up.prevent="moveActive(-1)"
         >

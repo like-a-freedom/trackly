@@ -28,6 +28,8 @@ function handleHide() {
 }
 function handleShow() {
   if (!props.text || !props.target.isConnected) return;
+  // At phone widths the open disclosure occupies the entire space beside the tools.
+  if (window.innerWidth <= 640 && props.target.closest('[data-compact-hints]')) return;
   clearTimeout(timer);
   if (closeActiveHint !== handleHide) closeActiveHint?.();
   closeActiveHint = handleHide;
@@ -56,7 +58,7 @@ function handleKey(event: KeyboardEvent) {
   event.stopPropagation();
   handleHide();
 }
-const listeners = {mouseenter:handleShow,mouseleave:handleLeave,focusin:handleShow,focusout:handleHide,click:handleShow};
+const listeners = {mouseenter:handleShow,mouseleave:handleLeave,focusin:handleShow,focusout:handleHide,click:handleHide};
 onMounted(() => {
   oldAnchor = props.target.style.getPropertyValue('anchor-name');
   props.target.style.setProperty('anchor-name', anchor);
@@ -75,7 +77,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <span ref="tooltip" :id="id" popover="manual" role="tooltip" class="app-hint" :data-placement="placement"
-    :style="{'position-anchor':anchor}" @click.stop @mouseenter="handleKeepOpen" @mouseleave="handleLeave">{{ text }}</span>
+    :style="{'position-anchor': placement === 'sheet' ? '--track-sheet' : anchor}" @click.stop @mouseenter="handleKeepOpen" @mouseleave="handleLeave">{{ text }}</span>
 </template>
 <style scoped>
 .app-hint {
@@ -105,6 +107,8 @@ onBeforeUnmount(() => {
     position-area: block-start;
     position-try-fallbacks: --hint-inline-end, --hint-inline-start, flip-block;
   }
+  .app-hint:is([data-placement="end"], [data-placement="sheet"]) { justify-self: end; }
+  .app-hint[data-placement="before"] { position-area: inline-start; }
   .app-hint[data-placement="side"] { position-area: inline-end; }
   .app-hint[data-placement="below"] { position-area: block-end; }
   .app-hint[data-placement="corner"] { position-area: block-end inline-end; }

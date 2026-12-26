@@ -9,7 +9,8 @@
       v-show="!isOpen"
       class="filter-button-compact map-disclosure-button map-tool"
       type="button"
-      v-tooltip="'Show filters'" :aria-label="'Show filters'"
+      aria-label="Show filters"
+      :aria-description="activeCount ? activeCount + ' active filters' : undefined"
       :aria-expanded="isOpen"
       aria-controls="track-filter-panel"
       @click="toggleOpen"
@@ -24,9 +25,22 @@
         <path d="M3 5h18v2H3V5zm3 6h12v2H6v-2zm4 6h4v2h-4v-2z" />
       </svg>
       <span>Filters</span>
+      <span v-if="activeCount" class="filter-count">{{ activeCount }}</span>
     </button>
 
-    <!-- Sliding panel when expanded -->
+    <div v-if="!isOpen && !mapPanelBusy && tracksError" role="alert" class="map-status ui-surface">
+      <details>
+        <summary class="box-border min-h-11 cursor-pointer py-3">Tracks unavailable</summary>
+        <span class="text-xs text-muted">{{ tracksError }}</span>
+      </details>
+      <button type="button" class="ui-secondary" aria-label="Retry loading tracks" @click="emit('retry-tracks')">Retry</button>
+    </div>
+    <div v-else-if="!isOpen && !mapPanelBusy && !tracksLoading && !hasTracksInViewport" role="status" class="map-status ui-surface">
+      <span>{{ activeCount ? 'No tracks match these filters' : 'No tracks in this area' }}</span>
+      <button type="button" class="ui-secondary" @click="activeCount ? resetFilters() : emit('open-upload')">
+        {{ activeCount ? 'Reset' : 'Upload' }}
+      </button>
+    </div>
 
       <div
         v-if="isOpen"
@@ -34,12 +48,13 @@
         class="track-filter-control map-disclosure-panel ui-reveal ui-surface"
         role="group"
         aria-label="Track filters"
+        @keydown.esc.stop="toggleOpen"
       >
         <div class="panel-header map-panel-header">
           <span class="panel-title">Filters</span>
           <div class="header-controls flex gap-1">
             <button
-              class="filter-options-btn ui-control"
+              class="filter-options-btn ui-control" data-hint-placement="end"
               :aria-expanded="showFilterOptions"
               type="button"
               v-tooltip="'Filter options'"
@@ -155,11 +170,17 @@
           </div>
         </div>
         <!-- Show filters when there are tracks in the area -->
-        <div v-if="tracksError" role="alert" class="px-4 py-3 text-sm">
-          <p class="break-words">{{ tracksError }}</p>
-          <button type="button" class="ui-secondary mt-2 min-h-11 px-3" data-testid="retry-tracks" @click="emit('retry-tracks')">Retry loading tracks</button>
+        <div v-if="tracksError" role="alert" class="text-sm">
+          <details>
+            <summary class="box-border min-h-11 cursor-pointer py-3">Tracks unavailable</summary>
+            <span class="break-words text-xs text-muted">{{ tracksError }}</span>
+          </details>
+          <button type="button" class="ui-secondary mt-2" data-testid="retry-tracks" @click="emit('retry-tracks')">Retry loading tracks</button>
         </div>
-        <template v-if="hasTracksInArea">
+        <template v-if="hasTracksInArea || activeCount">
+          <p v-if="!hasTracksInViewport && !tracksLoading && !tracksError" class="m-0 mb-3 text-sm text-muted" role="status">
+            {{ activeCount ? 'No tracks match these filters' : 'No tracks in this area' }}
+          </p>
           <!-- My tracks checkbox is always shown -->
           <div class="filter-section my-tracks-section">
             <label>Ownership</label>
@@ -177,7 +198,6 @@
             </div>
           </div>
 
-          <!-- Other filters shown only when there are actual tracks in viewport -->
           <template v-if="hasTracksInArea">
             <div
               v-if="showCategories"
@@ -216,18 +236,18 @@
             >
               <div class="filter-range-heading">
                 <span id="filter-length-label">Track length<span class="sr-only"> (km)</span></span>
-                <output class="filter-range-value">{{ formatRange(lengthRange, 2, 'km') }}</output>
+                <output class="filter-range-value">{{ formatRange(visibleLength, 2, 'km') }}</output>
               </div>
               <Slider
-                v-model="lengthRange"
-                aria-labelledby="filter-length-label"
-                @update:model-value="rangeFiltersActive.length = true"
+                :model-value="visibleLength"
+                :options="lengthOptions"
+                @update:model-value="lengthRange = $event; rangeFiltersActive.length = true"
                 :min="lengthDomain[0]"
                 :max="lengthDomain[1]"
                 :step="0.1"
                 :tooltips="false"
                 :lazy="true"
-                :format="val => val.toFixed(2)"
+                :format="formatLength"
                 :range="true"
               />
             </div>
@@ -237,18 +257,18 @@
             >
               <div class="filter-range-heading">
                 <span id="filter-elevation-label">Elevation gain<span class="sr-only"> (m)</span></span>
-                <output class="filter-range-value">{{ formatRange(elevationGainRange, 0, 'm') }}</output>
+                <output class="filter-range-value">{{ formatRange(visibleGain, 0, 'm') }}</output>
               </div>
               <Slider
-                v-model="elevationGainRange"
-                aria-labelledby="filter-elevation-label"
-                @update:model-value="rangeFiltersActive.elevation = true"
+                :model-value="visibleGain"
+                :options="gainOptions"
+                @update:model-value="elevationGainRange = $event; rangeFiltersActive.elevation = true"
                 :min="elevationGainDomain[0]"
                 :max="elevationGainDomain[1]"
                 :step="10"
                 :tooltips="false"
                 :lazy="true"
-                :format="val => `${Math.round(val)}m`"
+                :format="formatGain"
                 :range="true"
               />
             </div>
@@ -258,57 +278,24 @@
             >
               <div class="filter-range-heading">
                 <span id="filter-slope-label">Slope<span class="sr-only"> (%)</span></span>
-                <output class="filter-range-value">{{ formatRange(slopeRange, 1, '%') }}</output>
+                <output class="filter-range-value">{{ formatRange(visibleSlope, 1, '%') }}</output>
               </div>
               <Slider
-                v-model="slopeRange"
-                aria-labelledby="filter-slope-label"
-                @update:model-value="rangeFiltersActive.slope = true"
+                :model-value="visibleSlope"
+                :options="slopeOptions"
+                @update:model-value="slopeRange = $event; rangeFiltersActive.slope = true"
                 :min="slopeDomain[0]"
                 :max="slopeDomain[1]"
                 :step="0.1"
                 :tooltips="false"
                 :lazy="true"
-                :format="val => `${val.toFixed(1)}%`"
+                :format="formatSlope"
                 :range="true"
               />
             </div>
-            <div class="filter-actions">
-              <button class="ui-secondary" type="button" @click="resetFilters">
-                Reset
-              </button>
-            </div>
           </template>
-
-          <!-- Show message when My tracks is active but no tracks found -->
-          <div
-            v-else-if="showMyTracks && !tracksError && !tracksLoading"
-            class="no-tracks-placeholder"
-          >
-            <div class="placeholder-icon"
-                 aria-hidden="true">
-              <svg viewBox="0 0 24 24"
-                   fill="none"
-                   stroke="currentColor"
-                   stroke-width="1.5">
-                <circle
-                  cx="11"
-                  cy="11"
-                  r="7"
-                />
-                <path d="M21 21l-4.35-4.35" />
-                <line
-                  x1="8.5"
-                  y1="11"
-                  x2="13.5"
-                  y2="11"
-                />
-              </svg>
-            </div>
-            <div class="placeholder-text">
-              <h3>No tracks match these filters</h3>
-              <p>Turn off "My tracks" to see everything here.</p>
-            </div>
+          <div class="filter-actions">
+            <button type="button" class="ui-secondary" @click="resetFilters">Reset</button>
           </div>
         </template>
 
@@ -359,6 +346,7 @@ import { capitalize } from '../utils/string';
 
 const props = defineProps({
   tracksError: String,
+  mapPanelBusy: Boolean,
   tracksLoading: Boolean,
   open: { type: Boolean, default: undefined },
   createEnabled: Boolean,
@@ -557,9 +545,28 @@ const stableMaxSlope = ref(20);
 // Filter visibility options
 const showFilterOptions = ref(false);
 // Non-negative metrics include zero so a single observed value remains filterable.
-const lengthDomain = computed(() => [0, Math.max(stableMaxLength.value, 1)]);
-const elevationGainDomain = computed(() => [0, Math.max(stableMaxElevationGain.value, 1)]);
-const slopeDomain = computed(() => [Math.min(0, stableMinSlope.value), Math.max(1, stableMaxSlope.value)]);
+const lengthDomain = computed(() => [0, Math.max(stableMaxLength.value, 1, rangeFiltersActive.value.length ? lengthRange.value[1] : 0)]);
+const elevationGainDomain = computed(() => [0, Math.max(stableMaxElevationGain.value, 1, rangeFiltersActive.value.elevation ? elevationGainRange.value[1] : 0)]);
+const slopeDomain = computed(() => [
+  Math.min(0, stableMinSlope.value, rangeFiltersActive.value.slope ? slopeRange.value[0] : 0),
+  Math.max(1, stableMaxSlope.value, rangeFiltersActive.value.slope ? slopeRange.value[1] : 0),
+]);
+
+// Use the full current domain until a handle is moved. Only explicit filters restrict requests.
+const visibleLength = computed(() => rangeFiltersActive.value.length ? lengthRange.value : lengthDomain.value);
+const visibleGain = computed(() => rangeFiltersActive.value.elevation ? elevationGainRange.value : elevationGainDomain.value);
+const visibleSlope = computed(() => rangeFiltersActive.value.slope ? slopeRange.value : slopeDomain.value);
+
+// Stable options keep Vueform from rebuilding handles and dropping focus on every keystroke.
+function handleLabels(label) {
+  return { handleAttributes: ['Minimum', 'Maximum'].map(prefix => ({ 'aria-label': prefix + ' ' + label })) };
+}
+const lengthOptions = handleLabels('track length (km)');
+const gainOptions = handleLabels('elevation gain (m)');
+const slopeOptions = handleLabels('slope (%)');
+const formatLength = val => val.toFixed(2);
+const formatGain = val => Math.round(val) + 'm';
+const formatSlope = val => val.toFixed(1) + '%';
 
 const showCategories = ref(true);
 const showLength = ref(true);
@@ -568,6 +575,8 @@ const showSlope = ref(true);
 const showHeatmap = ref(false);
 // New option: show only tracks owned by current session
 const showMyTracks = ref(false);
+const activeCount = computed(() => Number(showMyTracks.value) + Number(selectedCategories.value.length > 0)
+  + Object.values(rangeFiltersActive.value).filter(Boolean).length);
 
 // Flag to track if values were restored from localStorage
 const restoredFromLocalStorage = ref(false);
@@ -603,7 +612,7 @@ onMounted(() => {
   } catch {}
 
   // Initialize with global session values if no saved preferences exist
-  let initialCategories = props.globalCategories ? [...props.globalCategories] : [];
+  let initialCategories = [];
   let initialLengthRange = [props.globalMinLength, props.globalMaxLength];
   let initialElevationGainRange = [props.globalMinElevationGain || 0, props.globalMaxElevationGain || 2000];
   let initialSlopeRange = [props.globalMinSlope || 0, props.globalMaxSlope || 20];
@@ -723,84 +732,24 @@ watch([showCategories, showLength, showElevation, showSlope, showHeatmap, showMy
   } catch {}
 });
 
-watch(() => props.categories, (newCategories) => {
-  // Don't re-emit during pending filter state to prevent flickering
-  if (isFilterPending.value) {
-    return;
-  }
-
-  // Don't automatically change user selections based on viewport changes
-  // But we need to re-emit so parent gets filtered values for the new viewport
-  const validCategories = [...selectedCategories.value];
-
-  emitFilter({
-    categories: validCategories,
-    lengthRange: lengthRange.value,
-    elevationGainRange: elevationGainRange.value,
-    slopeRange: slopeRange.value,
-    myTracks: showMyTracks.value,
-    showHeatmap: showHeatmap.value,
-  });
-});
-
-let prevMinLength = props.minLength;
-let prevMaxLength = props.maxLength;
-let prevMinElevationGain = props.minElevationGain;
-let prevMaxElevationGain = props.maxElevationGain;
-let prevMinSlope = props.minSlope;
-let prevMaxSlope = props.maxSlope;
-
-watch(
-  () => [props.minLength, props.maxLength, props.minElevationGain, props.maxElevationGain, props.minSlope, props.maxSlope],
-  ([newMinLength, newMaxLength, newMinElevationGain, newMaxElevationGain, newMinSlope, newMaxSlope], [oldMinLength, oldMaxLength, oldMinElevationGain, oldMaxElevationGain, oldMinSlope, oldMaxSlope]) => {
-    // Don't automatically change user selections based on viewport changes
-    // The main watcher will clamp values when emitting to parent
-    prevMinLength = newMinLength;
-    prevMaxLength = newMaxLength;
-    prevMinElevationGain = newMinElevationGain;
-    prevMaxElevationGain = newMaxElevationGain;
-    prevMinSlope = newMinSlope;
-    prevMaxSlope = newMaxSlope;
-  }
-);
-
-watch([selectedCategories, lengthRange, elevationGainRange, slopeRange, showMyTracks, showHeatmap], ([cats, lengthRange, elevationGainRange, slopeRange, myTracks, heatmapVisible], [oldCats, oldLengthRange, oldElevationGainRange, oldSlopeRange, oldMyTracks, oldHeatmapVisible]) => {
-  // Emit validated values (filtered to what's available in current viewport)
-  const validCategories = [...cats];
-  let validLengthRange = lengthRange;
-  let validElevationGainRange = elevationGainRange;
-  let validSlopeRange = slopeRange;
-
-  emitFilter({
-    categories: validCategories,
-    lengthRange: validLengthRange,
-    elevationGainRange: validElevationGainRange,
-    slopeRange: validSlopeRange,
-    myTracks: showMyTracks.value,
-    showHeatmap: showHeatmap.value,
-  });
-
-  // Always persist user's actual choice (not the clamped values)
-  if (cats !== null && cats !== undefined && lengthRange && lengthRange.length === 2 && elevationGainRange && elevationGainRange.length === 2 && slopeRange && slopeRange.length === 2) {
+// Viewport results update the available choices. Only user selections change the request.
+watch([selectedCategories, lengthRange, elevationGainRange, slopeRange, showMyTracks, showHeatmap],
+  ([categories, lengthRange, elevationGainRange, slopeRange, myTracks, showHeatmap]) => {
+    const selection = { categories: [...categories], lengthRange, elevationGainRange, slopeRange, myTracks, showHeatmap };
+    emitFilter(selection);
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({
-        rangeFiltersActive: rangeFiltersActive.value,
-        categories: cats,
-        lengthRange: lengthRange,
-        elevationGainRange: elevationGainRange,
-        slopeRange: slopeRange,
-        myTracks: showMyTracks.value,
-        showHeatmap: showHeatmap.value,
+        rangeFiltersActive: rangeFiltersActive.value, ...selection,
       }));
     } catch { /* storage unavailable */ }
-  }
-}, { deep: true });
+  }, { deep: true });
 
 function resetFilters() {
   rangeFiltersActive.value = {length:false,elevation:false,slope:false};
   // Use global session values for reset instead of viewport-based props
   // This ensures that reset doesn't change when user zooms in/out
-  selectedCategories.value = supportedCategories(props.globalCategories);
+  // An explicit list would exclude uncategorized tracks and new categories after panning.
+  selectedCategories.value = [];
   lengthRange.value = [props.globalMinLength || 0, props.globalMaxLength || 50];
   elevationGainRange.value = [props.globalMinElevationGain || 0, props.globalMaxElevationGain || 2000];
   slopeRange.value = [props.globalMinSlope || 0, props.globalMaxSlope || 20];
@@ -835,12 +784,14 @@ function resetFilters() {
 async function toggleOpen() {
   const opening = !isOpen.value;
   isOpen.value = opening;
-  // Close filter options when collapsing the panel
-  if (!opening) {
-    showFilterOptions.value = false;
+  if (opening) {
     await nextTick();
-    document.querySelector('.filter-button-compact')?.focus();
+    document.querySelector(".filter-options-btn")?.focus({ preventScroll: true });
+    return;
   }
+  showFilterOptions.value = false;
+  await nextTick();
+  document.querySelector('.filter-button-compact')?.focus();
 }
 
 // Close filter options when clicking outside
@@ -887,6 +838,27 @@ onUnmounted(() => {
   margin-block-start: var(--map-step);
 }
 
+.filter-count {
+  color: var(--color-active);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+.map-status button { flex-shrink: 0; }
+.map-status {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: var(--map-step);
+  box-sizing: border-box;
+  width: min(320px, var(--map-panel-width));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
 .filter-options-panel {
   background: var(--color-canvas);
   border-radius: var(--radius-control);

@@ -49,7 +49,7 @@ describe('AppHint', () => {
     const wrapper = mount(AppHint, {props:{target,text:'Hint'},attachTo:document.body});
     const hint = wrapper.get<HTMLElement>('[role=tooltip]').element;
     hint.showPopover = vi.fn(); hint.hidePopover = vi.fn();
-    target.click();
+    target.dispatchEvent(new Event('mouseenter'));
     document.body.dispatchEvent(new Event('pointerdown',{bubbles:true}));
     expect(hint.hidePopover).toHaveBeenCalled();
     wrapper.unmount();
