@@ -3,7 +3,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "e2e",
   // LAN acceptance suites have their own configuration and external prerequisites.
-  testIgnore: ["**/lan-*.spec.ts", "**/live-*.spec.ts", "**/accessibility-live.spec.ts"],
+  testIgnore: ["**/upgrade-production.spec.ts", "**/lan-*.spec.ts", "**/live-*.spec.ts", "**/accessibility-live.spec.ts"],
   timeout: 120_000,
   expect: { timeout: 5000 },
   use: {

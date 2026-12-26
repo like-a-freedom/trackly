@@ -24,3 +24,5 @@ RUN bun run build
 
 FROM caddy:2.11.6-alpine
 COPY --from=builder /app/dist /usr/share/caddy
+
+COPY Caddyfile /etc/caddy/Caddyfile

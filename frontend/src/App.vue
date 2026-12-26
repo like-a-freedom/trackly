@@ -1,5 +1,9 @@
 <template>
   <div id="app-container">
+    <div v-if="buildUpdateAvailable" role="alert" class="ui-surface fixed inset-x-3 bottom-3 z-[6000] mx-auto flex max-w-lg flex-wrap items-center gap-3 p-3 text-sm">
+      <span>Part of Trackly couldn’t load. Check your connection and reload when you’re ready.</span>
+      <button type="button" class="ui-primary" @click="reloadCurrentBuild">Reload Trackly</button>
+    </div>
     <template v-if="featureFlags.isLoaded">
       <div v-if="featureFlags.error" role="alert" class="ui-surface fixed inset-x-3 top-3 z-[5000] mx-auto flex max-w-lg flex-wrap items-center justify-between gap-3 p-3 text-sm">
         <span class="min-w-32 flex-1">{{ featureFlags.error }}</span>
@@ -35,6 +39,7 @@
 </template>
 
 <script setup>
+import { buildUpdateAvailable, reloadCurrentBuild } from './utils/buildRecovery';
 import { onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import ConfirmDialogProvider from "./components/ConfirmDialogProvider.vue";

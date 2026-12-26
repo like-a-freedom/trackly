@@ -9,12 +9,10 @@
 		default {http.request.scheme}
 		https https
 	}
-	# use real domain in production
-	tls internal
 
 	# Security headers - centralized at reverse proxy level
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://*.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self'; font-src 'self' https://unpkg.com"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://*.openstreetmap.org https://*.tile.openstreetmap.org; connect-src 'self'; font-src 'self' https://unpkg.com"
 		X-Frame-Options "DENY"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
@@ -46,9 +44,9 @@
 		reverse_proxy backend:8080
 	}
 
-	# Metrics endpoint (no /api prefix)
+	# Metrics are scraped on the internal backend address.
 	handle /metrics {
-		reverse_proxy backend:8080
+		respond 404
 	}
 
 	handle /sitemap.xml {
@@ -64,8 +62,17 @@ Sitemap: {site_scheme}://{http.request.hostport}/sitemap.xml
 " 200
 	}
 
+	# Missing build assets must never receive the HTML application shell.
+	@buildAssets path /assets/* /wasm/* /graphs/*
+	handle @buildAssets {
+		root * /usr/share/caddy
+		file_server
+	}
+
 	# Serve frontend static files
 	handle {
+		# Revalidate the shell without overriding OAuth no-store.
+		header ?Cache-Control "no-cache"
 		root * /usr/share/caddy
 		file_server
 		try_files {path} /index.html

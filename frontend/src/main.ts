@@ -8,6 +8,13 @@ import { createHead } from '@vueuse/head';
 import App from './App.vue';
 import router from './router';
 import { tooltip } from './directives/tooltip';
+import { buildUpdateAvailable, handleBuildLoadError } from './utils/buildRecovery';
+
+router.onError(handleBuildLoadError);
+window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    buildUpdateAvailable.value = true;
+});
 
 const head = createHead();
 const pinia = createPinia();
