@@ -142,9 +142,9 @@ Shared spacing follows the small steps documented in the frontmatter. Components
 
 [The editor](.impeccable/surfaces/track-editor.md) opens directly on the map. Back, editable title, status, history and Save stay available. Activity and drawing method sit on the map. The route summary opens a linked elevation profile below it. On a map canvas at least 1060px wide the collapsed summary floats at the lower left and tools align to the lower right.
 
-Points, Details and Tools share one optional left pane, 318–374px wide. Below 760px the header occupies its own row and the pane opens below the map, up to 50dvh or 460px. On short phones up to 520px tall it opens beside the map. On phones the pane and expanded profile are mutually exclusive. Preserve map attribution and keep the drawing controls reachable. The activity and method selectors use native controls at every width.
+Points, Details and Tools share one optional left pane, 318–374px wide on desktop. Below 760px the header occupies its own row and the pane usually opens below the map, up to 50dvh or 460px. When height falls to 520px or less, widths from 560px to 759px use a narrower side pane. Below 560px wide at that height, an open pane takes the available space so inputs remain usable with the keyboard open. On phones the pane and expanded profile are mutually exclusive. Preserve map attribution and keep the drawing controls reachable. The activity and method selectors use native controls at every width.
 
-Track details use a full-width bottom panel on every screen, capped at half the viewport height with independently scrolling content. The map retains the full viewport width when details are expanded or collapsed. The title and actions share a row when space permits and wrap on narrow screens; long titles must not push actions outside the panel. This differs from the editor task pane.
+Track details use a full-width bottom panel with independently scrolling content. Allow half the viewport height with a minimum of 200px when expanded. The map retains the full viewport width. The title and actions share a row when space permits and wrap on narrow screens. Keep the action buttons visible even for long names. At 900px and above the summary sits beside the profile. On phones put distance and duration before the chart and secondary metrics below it.
 
 The home map uses 44px tools with an 8px gap and a 16px edge inset, reduced to 12px on narrow screens or coarse pointers. Include safe-area insets. Keep hints clear of nearby buttons. Filters and import preserve access to the zoom column and use one scroll region each, a sticky heading and a bottom shadow while more content is available.
 
@@ -176,7 +176,7 @@ Task tabs divide available pane width equally. A blue bottom rule, blue text and
 
 ### Chips / Containers
 
-Existing top-bar metrics use pale blue rounded pills on desktop and transparent compact text on narrower screens. They summarize data without acting as navigation. The task pane uses a white background, a thin dividing border and internally scrollable content; it is a working region rather than a decorative card.
+The editor summary groups distance, estimated time and ascent with a separate control for the elevation profile. Keep values with their units and give the control room even for four-digit climbs. The task pane uses a white background, a thin dividing border and internally scrollable content.
 
 ## Do's and Don'ts
 
