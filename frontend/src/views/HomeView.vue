@@ -4,6 +4,9 @@
       v-if="mapReadyToShow"
       key="home-map"
       :polylines="polylines"
+      :tracks-error="tracksError"
+      :tracks-loading="tracksLoading"
+      @retry-tracks="retryTracks"
       :zoom="zoom"
       :center="center"
       :marker-lat-lng="markerLatLng"
@@ -257,6 +260,8 @@ const uploadFormExpanded = computed({
 });
 const {
   polylines,
+  tracksError,
+  tracksLoading,
   fetchTracksInBounds,
   fetchHeatmapInBounds,
   clearHeatmap,
@@ -467,6 +472,11 @@ watch(
   },
   { deep: true }
 );
+
+function retryTracks() {
+  const area = toBounds(bounds.value);
+  if (area) fetchTracksInBounds(area, { ...buildTrackOptions(), forceRefresh: true });
+}
 
 function onMapReady(e) {
   const map = e.target || e;

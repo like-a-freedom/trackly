@@ -37,6 +37,9 @@
       <TrackFilterControl
         v-if="!props.selectedTrackDetail"
         class="map-filter-control"
+        :tracks-error="props.tracksError"
+        :tracks-loading="props.tracksLoading"
+        @retry-tracks="emit('retry-tracks')"
         :categories="allCategories"
         :open="props.filtersOpen"
         :create-enabled="props.createEnabled"
@@ -232,6 +235,8 @@ const props = defineProps({
   filtersOpen: { type: Boolean, default: undefined },
   createEnabled: Boolean,
   polylines: Array,
+  tracksError: String,
+  tracksLoading: Boolean,
   zoom: Number,
   center: Array,
   bounds: Array,
@@ -258,6 +263,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits([
+  "retry-tracks",
   "mapReady",
   "trackClick",
   "trackMouseOver",

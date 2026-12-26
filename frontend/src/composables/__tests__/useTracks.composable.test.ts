@@ -157,8 +157,16 @@ describe('useTracks composable', () => {
             const { fetchTracksInBounds, polylines, error } = useTracks();
             await fetchTracksInBounds(mockBounds);
 
-            expect(error.value).toBe('Failed to fetch tracks');
+            expect(error.value).toBe('Failed to fetch tracks (/api/tracks, HTTP 500)');
             expect(polylines.value).toEqual([]);
+        });
+
+        it('reports an HTML fallback without showing the response body', async () => {
+            fetchMock.mockResolvedValueOnce(new Response('<html>private content</html>', { status: 200 }));
+            const { fetchTracksInBounds, tracksError, tracksLoading } = useTracks();
+            await fetchTracksInBounds({ sw: [50, 10], ne: [51, 11] });
+            expect(tracksError.value).toBe('Invalid response from /api/tracks (HTTP 200)');
+            expect(tracksLoading.value).toBe(false);
         });
 
         it('should handle network error', async () => {

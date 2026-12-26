@@ -1,4 +1,4 @@
-import { computed, type ComputedRef } from 'vue';
+import { computed, ref, type ComputedRef } from 'vue';
 import { useTracksStore } from '../stores/tracks';
 import { useSearchStore } from '../stores/search';
 import { useAuthStore } from '../stores/auth';
@@ -156,6 +156,8 @@ export function useTracks() {
 
     // Per-instance controllers — each component calling useTracks() gets its own,
     // preventing cross-component abort interference.
+    const tracksError = ref<string | null>(null);
+    const tracksLoading = ref(true);
     let currentController: AbortController | null = null;
     let heatmapController: AbortController | null = null;
 
@@ -167,7 +169,9 @@ export function useTracks() {
     async function fetchTracksInBounds(bounds: Bounds, options: FetchTracksOptions = {}): Promise<void> {
         store.error = null;
         if (!bounds) return;
-        if (currentController) currentController.abort();
+        currentController?.abort();
+        tracksError.value = null;
+        tracksLoading.value = false;
 
         const [swLat, swLng] = bounds.sw;
         const [neLat, neLng] = bounds.ne;
@@ -189,28 +193,34 @@ export function useTracks() {
         filterParams.set('zoom', String(zoom));
         filterParams.set('mode', mode);
 
+        const controller = new AbortController();
+        currentController = controller;
+        tracksLoading.value = true;
         try {
-            currentController = new AbortController();
             const response = await http(`/api/tracks?${filterParams.toString()}`, {
-                signal: currentController.signal,
+                signal: controller.signal,
                 headers: sessionHeaders(sessionId),
             });
-            if (!response.ok) throw new Error('Failed to fetch tracks');
-            const data = await response.json();
+            if (!response.ok) throw new Error(`Failed to fetch tracks (/api/tracks, HTTP ${response.status})`);
+            const data = await response.json().catch(() => null);
+            if (controller.signal.aborted) return;
             if (data?.type === 'FeatureCollection' && Array.isArray(data.features)) {
                 setCachedTracks(cacheKey, data as GeoJSON.FeatureCollection);
                 store.updatePolylines(data as GeoJSON.FeatureCollection);
             } else {
-                store.polylines = [];
-                store.tracksCollection = { type: 'FeatureCollection', features: [] };
+                throw new Error(`Invalid response from /api/tracks (HTTP ${response.status})`);
             }
         } catch (e: unknown) {
-            if (e instanceof Error && e.name === 'AbortError') return;
+            if (controller.signal.aborted || (e instanceof Error && e.name === 'AbortError')) return;
             store.error = e instanceof Error ? e.message : 'Unknown error fetching tracks';
+            tracksError.value = store.error;
             store.polylines = [];
             store.tracksCollection = { type: 'FeatureCollection', features: [] };
         } finally {
-            currentController = null;
+            if (currentController === controller) {
+                currentController = null;
+                tracksLoading.value = false;
+            }
         }
     }
 
@@ -381,6 +391,8 @@ export function useTracks() {
         tracksCollection,
         heatmapPoints,
         error,
+        tracksError,
+        tracksLoading,
         fetchTracksInBounds,
         fetchHeatmapInBounds,
         clearHeatmap: () => { store.heatmapPoints = []; },

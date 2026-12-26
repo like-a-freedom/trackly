@@ -274,6 +274,16 @@ describe('TrackFilterControl', () => {
             expect(wrapper.text()).toContain('No tracks here yet');
         });
 
+        it('offers retry instead of import after a proxy failure', async () => {
+            wrapper = mount(TrackFilterControl, {
+                props: createDefaultProps({ hasTracksInViewport: false, categories: [], globalCategories: [], tracksError: 'HTTP 404' }),
+            });
+            expect(wrapper.text()).not.toContain('No tracks here yet');
+            expect(wrapper.text()).toContain('HTTP 404');
+            await wrapper.get('[data-testid="retry-tracks"]').trigger('click');
+            expect(wrapper.emitted('retry-tracks')).toHaveLength(1);
+        });
+
         it('shows filters when hasTracksInViewport is true', () => {
             wrapper = mount(TrackFilterControl, {
                 props: createDefaultProps({

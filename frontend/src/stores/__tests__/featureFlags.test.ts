@@ -67,6 +67,7 @@ describe('useFeatureFlagsStore', () => {
     globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
     const store = useFeatureFlagsStore();
     await store.fetchFlags();
+    expect(store.error).toContain('/api/feature-flags, HTTP 500');
     expect(store.isAuthEnabled).toBe(false);
     expect(store.isEditorEnabled).toBe(false);
     expect(store.isLoaded).toBe(true);

@@ -155,6 +155,10 @@
           </div>
         </div>
         <!-- Show filters when there are tracks in the area -->
+        <div v-if="tracksError" role="alert" class="px-4 py-3 text-sm">
+          <p class="break-words">{{ tracksError }}</p>
+          <button type="button" class="ui-secondary mt-2 min-h-11 px-3" data-testid="retry-tracks" @click="emit('retry-tracks')">Retry loading tracks</button>
+        </div>
         <template v-if="hasTracksInArea">
           <!-- My tracks checkbox is always shown -->
           <div class="filter-section my-tracks-section">
@@ -278,7 +282,7 @@
 
           <!-- Show message when My tracks is active but no tracks found -->
           <div
-            v-else-if="showMyTracks"
+            v-else-if="showMyTracks && !tracksError && !tracksLoading"
             class="no-tracks-placeholder"
           >
             <div class="placeholder-icon"
@@ -308,9 +312,9 @@
           </div>
         </template>
 
-        <!-- Show placeholder when no tracks in area -->
+        <p v-else-if="tracksLoading" role="status" class="p-4 text-sm">Loading tracks…</p>
         <div
-          v-else
+          v-else-if="!tracksError && !tracksLoading"
           class="no-tracks-placeholder"
         >
           <div class="placeholder-icon"
@@ -354,6 +358,8 @@ import { useUnitsStore } from '../stores/units.js';
 import { capitalize } from '../utils/string';
 
 const props = defineProps({
+  tracksError: String,
+  tracksLoading: Boolean,
   open: { type: Boolean, default: undefined },
   createEnabled: Boolean,
   categories: Array, // All available categories (viewport-based)
@@ -375,7 +381,7 @@ const props = defineProps({
   hasSlopeData: Boolean, // Whether any tracks in viewport have slope data
 });
 
-const emit = defineEmits(['update:filter', 'update:open', 'open-upload', 'create-route']);
+const emit = defineEmits(['retry-tracks', 'update:filter', 'update:open', 'open-upload', 'create-route']);
 
 // Debounced emit function to prevent excessive filter updates
 const debouncedEmitFilter = useAdvancedDebounce((filterState) => {

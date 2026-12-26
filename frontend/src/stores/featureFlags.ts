@@ -22,8 +22,10 @@ export const useFeatureFlagsStore = defineStore('featureFlags', () => {
 
     async function loadFlags(): Promise<void> {
         isLoading.value = true;
+        let status: number | undefined;
         try {
             const res = await http('/api/feature-flags');
+            status = res.status;
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (typeof data?.auth !== 'boolean' || typeof data?.editor !== 'boolean') throw new Error('Invalid feature flags');
@@ -31,10 +33,10 @@ export const useFeatureFlagsStore = defineStore('featureFlags', () => {
             editor.value = data.editor;
             error.value = null;
         } catch (e) {
-            console.warn('[FeatureFlags] Failed to fetch:', e);
+            console.warn('[FeatureFlags] /api/feature-flags failed', status, e instanceof Error ? e.name : 'Unknown');
             auth.value = false;
             editor.value = false;
-            error.value = 'Some features are unavailable because app settings could not load. Retry to restore them.';
+            error.value = `Some features are unavailable because app settings could not load (/api/feature-flags${status ? ', HTTP ' + status : ''}). Retry to restore them.`;
         } finally {
             isLoaded.value = true;
             isLoading.value = false;
