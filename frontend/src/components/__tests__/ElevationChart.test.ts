@@ -1522,6 +1522,7 @@ describe('ElevationChart', () => {
             });
 
             expect(wrapper.vm.chartOptions.scales.x.title.text).toBe('Distance (km)');
+            expect(wrapper.vm.chartOptions.scales.x.bounds).toBe('data');
 
             await wrapper.setProps({ distanceUnit: 'mi' });
             expect(wrapper.vm.chartOptions.scales.x.title.text).toBe('Distance (mi)');

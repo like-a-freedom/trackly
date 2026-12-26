@@ -83,6 +83,23 @@ describe('viewport request ownership', () => {
         expect(map.polylines.value).toEqual([]);
     });
 
+    it('keeps detail failures local and offers retry only for a failed load', async () => {
+        const view = useTracks();
+        const stale = deferResponse();
+        const previous = view.fetchTrackDetail('previous');
+        for (const [status, retry] of [[200, true], [503, true], [404, false], [403, false]] as const) {
+            request.mockResolvedValueOnce(Response.json(null, { status }));
+            await view.fetchTrackDetail('next');
+            expect(view.detailLoadFailed.value).toBe(retry);
+        }
+        stale({}, 503);
+        await previous;
+        expect(view.detailLoadFailed.value).toBe(false);
+        request.mockRejectedValueOnce(new Error('offline'));
+        await view.fetchTrackDetail('next');
+        expect(view.detailLoadFailed.value).toBe(true);
+    });
+
     it('abort of a discarded detail cannot raise a map error on the next screen', async () => {
         const scope = effectScope();
         const view = scope.run(useTracks)!;

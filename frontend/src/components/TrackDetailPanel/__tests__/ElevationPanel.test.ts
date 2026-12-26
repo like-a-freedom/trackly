@@ -147,6 +147,7 @@ describe('ElevationPanel', () => {
         const wrapper = mount(ElevationPanel, { props });
         expect(wrapper.find('.chart-toggles').exists()).toBe(false);
         expect(wrapper.get('[data-testid="profile-totals"]').text()).toContain('+200 m');
+        expect(wrapper.get('[data-testid="profile-totals"]').text()).not.toContain('km');
     });
 });
 

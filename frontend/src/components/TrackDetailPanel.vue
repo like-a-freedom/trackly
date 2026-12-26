@@ -16,7 +16,7 @@
     <!-- Panel Controls "Tab" - only when collapsed -->
     <div v-show="isCollapsed" class="panel-controls-tab">
       <button
-        class="collapse-toggle-btn ui-control"
+        class="collapse-toggle-btn ui-control" data-hint-placement="below"
         v-tooltip="'Expand panel'"
         aria-label="Expand panel"
         @click="toggleCollapse"
@@ -124,7 +124,7 @@
                 <button
                   class="share-track-btn ui-control"
                   :disabled="copyingLink"
-                  v-tooltip="copyingLink ? 'Copying...' : 'Copy shareable link'"
+                  v-tooltip="privateTrack ? 'Private track. Copying the link won’t grant access.' : copyingLink ? 'Copying...' : 'Copy shareable link'"
                   aria-label="Share track"
                   @click="shareTrack"
                 >
@@ -177,7 +177,7 @@
               </div>
               <div class="action-group panel-actions" aria-label="Panel layout controls">
                 <button
-                  class="collapse-toggle-btn ui-control"
+                  class="collapse-toggle-btn ui-control" data-hint-placement="sheet"
                   v-tooltip="'Collapse panel'"
                   aria-label="Collapse panel"
                   @click="toggleCollapse"
@@ -217,7 +217,7 @@
                 </button>
               </div>
             </div>
-            <div v-show="showMoreActions" ref="secondaryActions" id="secondary-track-actions" class="secondary-track-actions flex w-full flex-wrap items-center gap-2 rounded-control border border-line bg-canvas p-2" role="group" aria-label="Additional track actions" @keydown.esc.capture.stop.prevent="closeMoreActions">
+            <div v-show="showMoreActions" ref="secondaryActions" id="secondary-track-actions" data-hint-placement="sheet" class="secondary-track-actions box-border flex w-full flex-wrap items-center gap-2 rounded-control border border-line bg-canvas p-2" role="group" aria-label="Additional track actions" @keydown.esc.capture.stop.prevent="closeMoreActions">
               <DistanceMarkersButton :enabled="distanceMarkersEnabled" :persisted="preferencePersisted" @toggle="handleDistanceMarkersToggle" />
               <button
                   class="export-gpx-btn ui-control"
@@ -273,131 +273,132 @@
                 </button>
               <p v-if="exportError" role="alert" class="m-0 basis-full text-sm text-danger">{{ exportError }}</p>
             </div>
-            <span role="status" class="sr-only">{{ linkCopied ? "Track link copied" : "" }}</span>
+            <p v-if="privateTrack" class="m-0 basis-full text-sm text-muted" role="status">
+              <template v-if="linkCopied">Link copied. The track is still private.</template>
+              <template v-else><strong>Private</strong> · A link won’t grant access.</template>
+            </p>
+            <span v-else role="status" class="sr-only">{{ linkCopied ? "Track link copied" : "" }}</span>
           </div>
 
           <p v-if="shareError" role="alert" class="my-2 text-sm text-danger">{{ shareError }}</p>
-          <!-- Description Edit Mode -->
-          <div
-            v-if="isEditingDescription"
-            class="description-edit-block"
-            @mousedown.stop
-            @mouseup.stop
-            @click.stop
-            @dblclick.stop
-            @selectstart.stop
-            @dragstart.prevent
-          >
-            <textarea
-              ref="descriptionTextarea"
-              v-model="editedDescription"
-              :readonly="savingDescription"
-              :aria-busy="savingDescription"
-              class="edit-description-input ui-field"
-              aria-label="Track description"
-              placeholder="Add a description for this track..."
-              @keydown.ctrl.enter="saveDescription"
-              @keydown.esc.stop="cancelEditDescription"
-              @mousedown.stop
-              @mouseup.stop
-              @click.stop
-              @dblclick.stop
-              @selectstart.stop
-              @dragstart.prevent
-            />
-            <div
-              class="edit-description-actions"
-              @mousedown.stop
-              @mouseup.stop
-              @click.stop
-              @dblclick.stop
-              @selectstart.stop
-              @dragstart.prevent
-            >
-              <TrackActionButton action="save" :loading="savingDescription"
-                :disabled="savingDescription"
-                class="save-btn"
-                @click="saveDescription"
-              >
-
-                {{ savingDescription ? "Saving..." : "Save" }}
-              </TrackActionButton>
-              <TrackActionButton action="cancel"
-                :disabled="savingDescription"
-                class="cancel-btn"
-                @click="cancelEditDescription"
-              >
-
-                Cancel
-              </TrackActionButton>
-            </div>
-            <div v-if="descriptionError" class="edit-description-error">
-              {{ descriptionError }}
-            </div>
-          </div>
-
-          <!-- Description Display Mode -->
-          <div
-            v-else-if="track.description"
-            class="track-description-block"
-            :class="{ editable: isOwner }"
-          >
-            <div class="description-content">
-              <p
-                v-if="track.description"
-                class="track-description-text"
-                v-html="processedDescription"
+          <div class="track-overview">
+            <div class="overview-stats">
+              <StatisticsPanel
+                :track="track"
+                :is-owner="isOwner"
+                :speed-unit="speedUnit"
+                :formatted-distance="formattedDistance"
+                :formatted-duration="formattedDuration"
+                :formatted-moving-avg-speed="formattedMovingAvgSpeed"
+                :formatted-moving-avg-pace="formattedMovingAvgPace"
+                @speed-unit-change="setSpeedUnit"
               />
-
             </div>
-            <TrackActionButton ref="editDescriptionButton" action="edit" :label="track.description ? 'Edit description' : 'Add description'"
-              v-if="isOwner"
-              class="edit-description-btn"
-              :hint="
-                track.description ? 'Edit description' : 'Add description'
-              "
-              @click.stop="startEditDescription"
-            >
+            <ElevationPanel
+              :track="track"
+              :is-owner="isOwner"
+              :coordinate-data="coordinateData"
+              :parsed-time-data="parsedTimeData"
+              :chart-mode="chartMode"
+              :chart-update-key="chartUpdateKey"
+              :distance-unit="distanceUnit"
+              :is-polling-for-elevation="isPollingForElevation"
+              :enriching-elevation="enrichingElevation"
+              @force-enrich-elevation="forceEnrichElevation"
+              @stop-elevation-polling="stopElevationPolling"
+              @chart-mode-change="chartMode = $event"
+              @chart-point-hover="(payload) => emit('chart-point-hover', payload)"
+              @chart-point-leave="(payload) => emit('chart-point-leave', payload)"
+              @chart-point-click="(payload) => emit('chart-point-click', payload)"
+            />
+            <div v-if="track.description || isOwner" class="track-note">
+              <!-- Description Edit Mode -->
+              <div
+                v-if="isEditingDescription"
+                class="description-edit-block"
+                @mousedown.stop
+                @mouseup.stop
+                @click.stop
+                @dblclick.stop
+                @selectstart.stop
+                @dragstart.prevent
+              >
+                <textarea
+                  ref="descriptionTextarea"
+                  v-model="editedDescription"
+                  :readonly="savingDescription"
+                  :aria-busy="savingDescription"
+                  class="edit-description-input ui-field"
+                  aria-label="Track description"
+                  placeholder="Add a description for this track..."
+                  @keydown.ctrl.enter="saveDescription"
+                  @keydown.esc.stop="cancelEditDescription"
+                  @mousedown.stop
+                  @mouseup.stop
+                  @click.stop
+                  @dblclick.stop
+                  @selectstart.stop
+                  @dragstart.prevent
+                />
+                <div
+                  class="edit-description-actions"
+                  @mousedown.stop
+                  @mouseup.stop
+                  @click.stop
+                  @dblclick.stop
+                  @selectstart.stop
+                  @dragstart.prevent
+                >
+                  <TrackActionButton action="save" :loading="savingDescription"
+                    :disabled="savingDescription"
+                    class="save-btn"
+                    @click="saveDescription"
+                  >
 
-            </TrackActionButton>
+                    {{ savingDescription ? "Saving..." : "Save" }}
+                  </TrackActionButton>
+                  <TrackActionButton action="cancel"
+                    :disabled="savingDescription"
+                    class="cancel-btn"
+                    @click="cancelEditDescription"
+                  >
+
+                    Cancel
+                  </TrackActionButton>
+                </div>
+                <div v-if="descriptionError" class="edit-description-error">
+                  {{ descriptionError }}
+                </div>
+              </div>
+
+              <!-- Description Display Mode -->
+              <div
+                v-else-if="track.description"
+                class="track-description-block"
+                :class="{ editable: isOwner }"
+              >
+                <div class="description-content">
+                  <p
+                    v-if="track.description"
+                    class="track-description-text"
+                    v-html="processedDescription"
+                  />
+
+                </div>
+                <TrackActionButton ref="editDescriptionButton" action="edit" :label="track.description ? 'Edit description' : 'Add description'"
+                  v-if="isOwner"
+                  class="edit-description-btn" data-hint-placement="below"
+                  :hint="
+                    track.description ? 'Edit description' : 'Add description'
+                  "
+                  @click.stop="startEditDescription"
+                >
+
+                </TrackActionButton>
+              </div>
+              <button ref="editDescriptionButton" v-if="isOwner && !track.description && !isEditingDescription" type="button" class="mb-2 min-h-11 border-0 bg-transparent px-0 text-sm text-action underline underline-offset-2" aria-label="Add description" @click="startEditDescription">Add description</button>
+            </div>
           </div>
-        <!-- Basic Track Info, Map Overlays, Statistics (extracted to StatisticsPanel) -->
-        <StatisticsPanel
-          :track="track"
-          :is-owner="isOwner"
-          :speed-unit="speedUnit"
-          :formatted-distance="formattedDistance"
-          :formatted-duration="formattedDuration"
-          :formatted-moving-avg-speed="formattedMovingAvgSpeed"
-          :formatted-moving-avg-pace="formattedMovingAvgPace"
-          @speed-unit-change="setSpeedUnit"
-        />
-
-        <!-- Elevation Stats with Chart (extracted to ElevationPanel) -->
-        <ElevationPanel
-          :formatted-distance="formattedDistance"
-          :formatted-duration="formattedDuration"
-          :track="track"
-          :is-owner="isOwner"
-          :coordinate-data="coordinateData"
-          :parsed-time-data="parsedTimeData"
-          :chart-mode="chartMode"
-          :chart-update-key="chartUpdateKey"
-          :distance-unit="distanceUnit"
-          :is-polling-for-elevation="isPollingForElevation"
-          :enriching-elevation="enrichingElevation"
-          @force-enrich-elevation="forceEnrichElevation"
-          @stop-elevation-polling="stopElevationPolling"
-          @chart-mode-change="chartMode = $event"
-          @chart-point-hover="(payload) => emit('chart-point-hover', payload)"
-          @chart-point-leave="(payload) => emit('chart-point-leave', payload)"
-          @chart-point-click="(payload) => emit('chart-point-click', payload)"
-        />
-
-
-
-
-          <button ref="editDescriptionButton" v-if="isOwner && !track.description && !isEditingDescription" type="button" class="mb-2 min-h-11 border-0 bg-transparent px-0 text-sm text-action underline underline-offset-2" aria-label="Add description" @click="startEditDescription">Add description</button>
         </div>
 
         <!-- Categories (extracted to CategoriesPanel component) -->
@@ -671,7 +672,8 @@ function measureTitle() {
   if (!titleOverflows.value) titleExpanded.value = false;
 }
 
-useResizeObserver(titleText, measureTitle);
+// Turning a clipped title into an expander changes its own available width.
+useResizeObserver(titleText, () => requestAnimationFrame(measureTitle));
 watch(() => props.track?.name, () => {
   titleExpanded.value = false;
   measureTitle();
@@ -679,6 +681,7 @@ watch(() => props.track?.name, () => {
 const editDescriptionButton = ref(null);
 
 const track = ref(props.track);
+const privateTrack = computed(() => track.value?.is_public === false);
 let actionGeneration = 0;
 let panelActive = true;
 let closeTimer = null;
@@ -1940,6 +1943,7 @@ defineExpose({
 
 <style scoped>
 .track-detail-flyout {
+  anchor-name: --track-sheet;
   position: fixed;
   inset-inline-start: 0;
   inset-inline-end: 0;
@@ -1956,7 +1960,7 @@ defineExpose({
   max-width: 100%;
   margin: 0;
   min-height: 200px;
-  max-height: 50vh;
+  max-height: 50dvh;
   display: flex;
   flex-direction: column;
   color: var(--color-ink);
@@ -2376,18 +2380,6 @@ defineExpose({
   margin: 0 0 16px;
   position: relative;
 }
-
-.track-description-block.editable {
-  cursor: pointer;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .track-description-block.editable:hover {
-    background: var(--color-canvas);
-
-  }
-}
-
 .description-content {
   flex: 1;
   min-inline-size: 0;
@@ -3124,6 +3116,38 @@ button.track-title:hover { color: var(--color-action); }
 .track-name-block .header-actions .panel-actions { flex-shrink: 0; gap: 0; }
 .track-name-block { gap: 6px; }
 .track-header { margin-block-end: 8px; }
+.track-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.track-overview :deep(.section-header) {
+  min-height: 48px;
+  margin-block-end: 8px;
+}
+.track-overview :deep(.section-header h3) { margin: 0; }
+.track-overview :deep(.stats-section) {
+  padding-block-end: 0;
+  border: 0;
+}
+.track-overview > *, .track-note { min-width: 0; }
+.track-note { max-inline-size: 70ch; }
+@media (min-width: 900px) {
+  .track-overview:has(.profile-section) {
+    grid-template-columns: minmax(285px, 30%) minmax(0, 1fr);
+    gap: 0 24px;
+    grid-template-rows: auto 1fr;
+    border-block-start: 1px solid var(--color-line);
+    padding-block-start: 8px;
+  }
+  .track-overview .profile-section {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    padding-inline-start: 24px;
+    border-inline-start: 1px solid var(--color-line);
+  }
+  .track-overview:not(:has(.profile-section)) { max-width: 44rem; }
+}
 :deep(.basic-info-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 :deep(.stats-section) { margin-block-end: 12px; padding-block-end: 12px; }
 :deep(.stats-section .stat-item) { padding: 8px; }
@@ -3133,6 +3157,10 @@ button.track-title:hover { color: var(--color-action); }
 }
 
 @media (max-width: 700px) {
+  .track-overview { display: flex; flex-direction: column; align-items: stretch; }
+  .overview-stats { display: contents; }
+  .track-overview :deep(.basic-section .section-header) { margin-block-end: 0; }
+  .overview-stats :deep(.stats-section:nth-child(2)), .track-note { order: 1; }
   .track-name-block .title-with-edit { padding-inline-end: 44px; }
   .track-name-block .header-actions { flex-wrap: nowrap; }
   .track-name-block .close-button { position: absolute; inset-block-start: 0; inset-inline-end: 0; }

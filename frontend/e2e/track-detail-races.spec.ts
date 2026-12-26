@@ -148,15 +148,16 @@ test('saving from the editor replaces the cached track detail on return', async 
 test('deleting from the account also invalidates a previously opened track', async ({ page, baseURL }) => {
     let deleted = false;
     const track = detail(firstId, 'River route');
-    await installFixture(page, baseURL!, route => deleted
-        ? route.fulfill({ status: 404, json: {} })
-        : route.fulfill({ json: track }));
+    let detailRequests = 0;
+    await installFixture(page, baseURL!, route => {
+        detailRequests++;
+        return deleted ? route.fulfill({ status: 404, json: {} }) : route.fulfill({ json: track });
+    });
     await page.route('**/api/feature-flags', route => route.fulfill({ json: { auth: true, editor: true } }));
-    let authenticated = false;
+    let resume!: () => void;
+    const restoring = new Promise<void>(resolve => { resume = resolve; });
     await page.route('**/api/auth/refresh', async route => {
-        // The public card can already be visible when session restoration finishes.
-        await page.locator('.track-detail-flyout').waitFor();
-        authenticated = true;
+        await restoring;
         await route.fulfill({ json: {
             access_token: 'fixture.' + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url') + '.fixture',
         } });
@@ -169,9 +170,16 @@ test('deleting from the account also invalidates a previously opened track', asy
         deleted = true;
         return route.fulfill({ json: { deleted: [firstId], count: 1 } });
     });
+    const start = page.waitForRequest('**/api/auth/refresh');
     await page.goto('/track/' + firstId);
+    await start;
+    try {
+        await expect(page.getByRole('status', { name: 'Loading Trackly' })).toBeVisible({ timeout: 1500 });
+        expect(detailRequests).toBe(0);
+    } finally { resume(); }
     await expect(page.getByRole('heading', { name: track.name, exact: true })).toBeVisible();
-    await expect.poll(() => authenticated).toBe(true);
+    await expect(page.locator('.leaflet-container')).toHaveCount(1);
+    expect(detailRequests).toBe(1);
     await navigate(page, '/account');
     const select = page.getByRole('checkbox', { name: 'Select River route' });
     await select.check();

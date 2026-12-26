@@ -54,7 +54,7 @@ test.describe("Track View — Loading & Rendering", () => {
     );
   });
 
-  test("navigates back to home from error state via Go to Home button", async ({
+  test("navigates back to home from error state via Back to map", async ({
     page,
   }: {
     page: Page;

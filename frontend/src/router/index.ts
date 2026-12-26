@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import type { RouteRecordRaw, RouteLocationNormalized } from 'vue-router';
 import HomeView from '../views/HomeView.vue';
 import TrackView from '../views/TrackView.vue';
+import UnavailablePage from '../components/UnavailablePage.vue';
 import { useFeatureFlagsStore } from '../stores/featureFlags';
 
 // SOTA: Define route meta as a shared interface
@@ -57,6 +58,12 @@ const routes: RouteRecordRaw[] = [
     name: 'AuthGoogleCallback',
     component: AuthCallbackView,
     meta: { feature: 'auth' } satisfies RouteMeta
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: UnavailablePage,
+    props: { title: 'Page not found', description: 'Check the link or return to the map to find a track.' }
   }
 ];
 

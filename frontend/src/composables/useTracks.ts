@@ -175,6 +175,7 @@ export function useTracks() {
         store.heatmapPoints = [];
     }
 
+    const detailLoadFailed = ref(false);
     let detailController: AbortController | null = null;
 
     function cancelTrackDetail() {
@@ -346,10 +347,12 @@ export function useTracks() {
     async function fetchTrackDetail(id: string, zoom: number | null = null, mode: string = 'detail'): Promise<unknown> {
         store.error = null;
         cancelTrackDetail();
+        detailLoadFailed.value = false;
         if (!id) return null;
         const viewer = currentViewerIdentity();
         const controller = new AbortController();
         detailController = controller;
+        let status: number | undefined;
         try {
             let endpoint = `/api/tracks/${id}`;
             const params = new URLSearchParams();
@@ -362,12 +365,17 @@ export function useTracks() {
 
             // Session header lets the backend attribute the view heartbeat.
             const response = await http(endpoint, { headers: sessionHeaders(getSessionId()), signal: controller.signal });
+            status = response.status;
             if (!response.ok) throw new Error(`Failed to fetch track detail: ${response.status}`);
             const data = await response.json();
             if (controller.signal.aborted || viewer !== currentViewerIdentity()) return null;
-            return store.processTrackData(data);
+            const track = store.processTrackData(data);
+            detailLoadFailed.value = !track;
+            return track;
         } catch (e: unknown) {
             if (controller.signal.aborted || viewer !== currentViewerIdentity()) return null;
+            // Invalid links and private tracks should not disclose whether the track exists.
+            detailLoadFailed.value = ![400, 401, 403, 404, 410].includes(status ?? 0);
             store.error = e instanceof Error ? e.message : 'Unknown error fetching track detail';
             return null;
         } finally {
@@ -447,6 +455,7 @@ export function useTracks() {
         uploadTrack,
         checkTrackDuplicate,
         fetchTrackDetail,
+        detailLoadFailed,
         cancelTrackDetail,
         processTrackData: (d: Parameters<typeof store.processTrackData>[0]) => store.processTrackData(d),
         updateTrackInPolylines: (id: string, u: Record<string, unknown>) => store.updateTrackInPolylines(id, u),

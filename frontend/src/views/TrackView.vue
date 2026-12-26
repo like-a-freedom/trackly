@@ -111,7 +111,7 @@
       <p v-if="selectedPlace.description" class="mb-0 mt-2 break-words text-sm">{{ selectedPlace.description }}</p>
     </aside>
     <TrackDetailPanel
-      v-if="track"
+      v-if="track && trackBounds"
       v-show="!selectedPlace"
       :track="track"
       :is-owner="isOwner"
@@ -128,15 +128,18 @@
       @chart-point-leave="handleChartPointLeave"
       @chart-point-click="handleChartPointClick"
     />
-    <div v-if="track && polylines.length === 0" class="error-message">
-      <h2>Loading track data...</h2>
-      <p>Processing track geometry, please wait...</p>
-    </div>
-    <div v-if="!track && !loading" class="error-message">
-      <h2>Track not found</h2>
-      <p>The track you're looking for doesn't exist or has been removed.</p>
-      <button class="btn-home ui-primary" @click="goHome">Go to Home</button>
-    </div>
+    <UnavailablePage
+      v-if="!trackBounds"
+      :title="loadFailed ? 'Couldn’t load track' : 'Track not found'"
+      :description="loadFailed
+        ? 'Try loading the route again or return to the map.'
+        : 'Check the link. The track may be private or have been removed.'"
+    >
+      <button v-if="loadFailed" type="button" class="ui-primary" @click="fetchTrack()">Try again</button>
+      <button type="button" class="btn-home" :class="loadFailed ? 'ui-secondary' : 'ui-primary'" @click="goHome">
+        Back to map
+      </button>
+    </UnavailablePage>
   </div>
   <div v-else class="loading-container" role="status" aria-live="polite">
     <span class="app-loading-spinner" aria-hidden="true"></span>
@@ -147,6 +150,7 @@
 <!-- eslint-disable vue/block-lang -->
 <script setup lang="ts">
 // @ts-nocheck - Complex Vue component instance types and Leaflet integration
+import UnavailablePage from '../components/UnavailablePage.vue';
 import { useMapDisplayStore } from '../stores/mapDisplay';
 import { LCircleMarker, LPolyline, LTooltip } from "@vue-leaflet/vue-leaflet";
 import {
@@ -315,7 +319,8 @@ const headConfig = computed(() => {
 useHead(headConfig);
 
 // Use tracks composable
-const { fetchTrackDetail, cancelTrackDetail, currentViewerIdentity } = useTracks();
+const { fetchTrackDetail, cancelTrackDetail, currentViewerIdentity, detailLoadFailed } = useTracks();
+const loadFailed = computed(() => detailLoadFailed?.value || Boolean(track.value && !trackBounds.value));
 
 // Use POIs composable
 const { pois, fetchTrackPois, clearPois } = usePois();
@@ -365,6 +370,7 @@ async function loadTrack(id, generation) {
           track.value.path
         ) {
           track.value.latlngs = track.value.path;
+          track.value.segments = [track.value.path];
         }
 
         // Head/meta will be updated by watcher - removed from async function
@@ -970,7 +976,7 @@ defineExpose({
 <style scoped>
 .app-container {
   position: relative;
-  height: 100vh;
+  height: 100dvh;
   width: 100vw;
   overflow: clip;
   /* Optimize rendering performance */
@@ -984,7 +990,7 @@ defineExpose({
   gap: 12px;
   justify-content: center;
   align-items: center;
-  height: 100vh;
+  height: 100dvh;
   width: 100vw;
   background: var(--color-canvas);
 }
@@ -992,28 +998,6 @@ defineExpose({
 .track-loading-label {
   font-size: 1rem;
   color: var(--color-muted);
-}
-
-.error-message {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  height: 100vh;
-  width: 100vw;
-  background: var(--color-canvas);
-  text-align: center;
-  padding: 20px;
-}
-
-.error-message h2 {
-  color: var(--color-ink);
-  margin-block-end: 10px;
-}
-
-.error-message p {
-  color: var(--color-muted);
-  margin-block-end: 20px;
 }
 
 </style>

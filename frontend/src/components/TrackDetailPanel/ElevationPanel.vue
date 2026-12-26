@@ -13,8 +13,6 @@ const props = defineProps({
     parsedTimeData: { type: Array, default: () => [] },
     chartMode: { type: String, default: 'elevation' },
     chartUpdateKey: { type: Number, default: 0 },
-    formattedDistance: { type: String, default: '' },
-    formattedDuration: { type: String, default: '' },
     distanceUnit: { type: String, default: 'km' },
     isPollingForElevation: { type: Boolean, default: false },
     enrichingElevation: { type: Boolean, default: false },
@@ -104,17 +102,17 @@ function handleChartModeChange(mode) {
 
 <template>
     <!-- Elevation Stats with Chart -->
-    <div v-if="hasElevationOrHeartRateData" class="stats-section">
+    <div v-if="hasElevationOrHeartRateData" class="stats-section profile-section">
         <div class="section-header">
             <h3>{{ series.length > 1 ? 'Track profile' : (series[0]?.label || 'Elevation') }}</h3>
-            <button v-if="hasAnyChartData" type="button" class="ui-control px-2 text-sm font-medium text-action"
+            <button v-if="hasAnyChartData" type="button" class="ui-control ms-auto px-2 text-sm font-medium text-action"
                 :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? 'Hide profile' : 'Show profile' }}</button>
             <div class="header-actions">
                 <!-- Force Update Elevation Button -->
                 <TrackActionButton
                     v-if="isOwner && hasElevationData"
                     action="refresh"
-                    class="force-update-btn"
+                    class="force-update-btn" data-hint-placement="sheet"
                     label="Recalculate elevation"
                     :loading="enrichingElevation"
                     hint="Force update elevation data from external service"
@@ -158,10 +156,8 @@ function handleChartModeChange(mode) {
 
         <!-- Elevation Chart -->
         <div v-if="hasAnyChartData" v-show="expanded" class="chart-section">
-            <div class="mb-1 flex flex-wrap gap-x-3 text-sm font-medium tabular-nums text-ink" data-testid="profile-totals" aria-label="Track totals">
-                <span v-if="formattedDistance">{{ formattedDistance }}</span>
-                <span v-if="hasMetric(gainMeters)">+{{ Math.round(gainMeters) }} m</span>
-                <span v-if="formattedDuration && formattedDuration !== 'N/A'">{{ formattedDuration }}</span>
+            <div v-if="hasMetric(gainMeters)" class="mb-1 text-sm tabular-nums text-muted" data-testid="profile-totals">
+                Ascent <strong class="text-ink">+{{ Math.round(gainMeters) }} m</strong>
             </div>
             <ElevationChart
                 :key="`chart-${track.id}-${track.elevation_enriched_at || track.updated_at || 'default'}-${chartMode}-${chartUpdateKey}`"
@@ -236,9 +232,10 @@ function handleChartModeChange(mode) {
 </template>
 
 <style scoped>
-.section-header { flex-wrap: wrap; gap: 12px; }
+.section-header { flex-wrap: wrap; gap: 4px; }
 .section-header h3 { margin: 0; }
 .header-actions:empty { display: none; }
+.chart-section { margin-block-end: 12px; }
 .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-inline-size: 0; max-inline-size: 100%; }
 .chart-toggles { flex-wrap: wrap; min-inline-size: 0; }
 </style>

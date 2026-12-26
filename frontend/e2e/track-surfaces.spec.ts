@@ -9,7 +9,7 @@ const track = {
     description: 'Along the river, across the forest and back to the village.',
     categories: ['walking'],
     length_km: 2.5,
-    duration_seconds: 1800,
+    duration_seconds: 4810,
     elevation_gain: 120,
     elevation_loss: 100,
     elevation_min: 100,
@@ -77,6 +77,28 @@ for (const viewport of [
             await installFixture(page, baseURL!, owner);
             await page.goto('/track/' + id);
             const panel = page.locator('.track-detail-flyout');
+            if (viewport.height > 400) {
+                await expect(panel.locator('.basic-info-grid')).toBeInViewport({ ratio: 1 });
+                if (viewport.width <= 390) {
+                    const stats = panel.locator('.basic-info-grid');
+                    const duration = stats.locator('.stat-value').last();
+                    const units = panel.getByRole('group', { name: 'Distance unit' });
+                    await expect(duration).toHaveText('1h 20m 10s');
+                    expect(await duration.evaluate(element => {
+                        const text = document.createRange();
+                        text.selectNodeContents(element);
+                        return text.getClientRects().length;
+                    })).toBe(1);
+                    const statBox = (await stats.boundingBox())!;
+                    const unitBox = (await units.boundingBox())!;
+                    expect(Math.abs(statBox.y + statBox.height / 2 - unitBox.y - unitBox.height / 2)).toBeLessThan(1);
+                }
+                if (viewport.width >= 390) {
+                    await expect(panel.locator('.elevation-chart-container canvas')).toBeInViewport({
+                        ratio: viewport.width >= 960 ? 0.99 : 0.25,
+                    });
+                }
+            }
             await expect(panel.getByRole('heading', { name: longName, exact: true })).toBeVisible();
             await page.screenshot({ path: info.outputPath('overview.png'), animations: 'disabled' });
             const surface = await panel.evaluate((el) => {
@@ -95,7 +117,9 @@ for (const viewport of [
             const more = panel.getByRole('button', { name: 'More track actions', exact: true });
             await more.click();
             await revealTarget(panel.getByRole('button', { name: 'Export GPX', exact: true }));
-            await revealTarget(panel.getByRole('button', { name: 'Distance markers', exact: true }));
+            const markers = panel.getByRole('button', { name: 'Distance markers', exact: true });
+            await revealTarget(markers);
+            await expect(markers).toContainText('Distance markers');
             if (owner) await revealTarget(panel.getByRole('button', { name: 'Delete track', exact: true }));
             await more.press('Escape');
             await expect(more).toBeFocused();
@@ -176,8 +200,11 @@ for (const viewport of [
             await page.screenshot({ path: info.outputPath('loading.png'), animations: 'disabled' });
             release();
             await expect(page.getByRole('heading', { name: 'Track not found', exact: true })).toBeVisible();
-            const recover = page.getByRole('button', { name: 'Go to Home', exact: true });
+            const recover = page.getByRole('button', { name: 'Back to map', exact: true });
             await revealTarget(recover);
+            const action = await recover.boundingBox();
+            expect(action!.x + action!.width / 2).toBeCloseTo(viewport.width / 2, 0);
+            await expect(page.locator('.error-message p')).toBeInViewport({ ratio: 1 });
             await expect(recover).toHaveClass(/ui-primary/);
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
                 viewport.width,
@@ -264,4 +291,80 @@ test('guests can read the entire title on touch and toggle it with the keyboard'
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await page.setViewportSize({ width: 1750, height: 800 });
     await expect(heading.getByRole('button')).toHaveCount(0);
+});
+
+test('temporary failures can be retried without losing the track link or exposing the response', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await installFixture(page, baseURL!, false);
+    await page.route('**/api/tracks/' + id + '?**', route =>
+        route.fulfill({ status: 503, body: 'private upstream error' }), { times: 1 });
+    await page.goto('/track/' + id);
+    await expect(page.getByRole('heading', { name: 'Couldn’t load track' })).toBeVisible();
+    await expect(page.getByText('Track not found')).toHaveCount(0);
+    await expect(page.getByText('private upstream error')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: longName })).toBeVisible();
+    await expect(page).toHaveURL(new URL('/track/' + id, baseURL).href);
+});
+
+test('long titles settle without a resize loop on a phone', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await installFixture(page, baseURL!, true);
+    const errors: string[] = [];
+    await page.addInitScript(() => window.addEventListener('error', event => {
+        if (event.message.includes('ResizeObserver')) console.error(event.message);
+    }));
+    page.on('console', event => {
+        if (event.type() === 'error' && event.text().includes('ResizeObserver')) errors.push(event.text());
+    });
+    await page.goto('/track/' + id);
+    const title = page.getByRole('heading', { name: longName, exact: true }).getByRole('button');
+    await expect(title).toHaveAttribute('aria-expanded', 'false');
+    await title.click();
+    await expect(title).toHaveAttribute('aria-expanded', 'true');
+    expect(errors).toEqual([]);
+});
+
+test('panel hints stay clear of unit and profile controls on phones', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installFixture(page, baseURL!, true);
+    await page.goto('/track/' + id);
+    const panel = page.locator('.track-detail-flyout');
+    await panel.getByRole('button', { name: 'More track actions' }).click();
+    for (const name of ['Distance markers', 'Export GPX', 'Collapse panel', 'Recalculate elevation']) {
+        await panel.getByRole('button', { name }).focus();
+        const hint = page.getByRole('tooltip');
+        await expect(hint).toBeInViewport({ ratio: 0.99 });
+        const rect = (await hint.boundingBox())!;
+        expect(rect.y + rect.height).toBeLessThanOrEqual((await panel.boundingBox())!.y);
+    }
+});
+
+test('an unknown link provides a way back to the map', async ({ page, baseURL }) => {
+    await installFixture(page, baseURL!, false);
+    await page.goto('/unknown-link');
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    await page.getByRole('link', { name: 'Back to map' }).click();
+    await expect(page.locator('.search-button')).toBeVisible();
+});
+
+test('private link warns its owner before and after copying without changing access', async ({ page, baseURL }) => {
+    await installFixture(page, baseURL!, true);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } }));
+    await page.route('**/api/tracks/' + id + '?**', r => r.fulfill({ json: { ...track, is_owner: true, is_public: false } }));
+    await page.goto('/track/' + id);
+    const share = page.getByRole('button', { name: 'Share track' });
+    await expect(share).toHaveAccessibleDescription(/Private.*access/);
+    await expect(page.getByText('Private', { exact: true })).toBeInViewport();
+    await share.click();
+    await expect(page.getByText('Link copied. The track is still private.')).toBeInViewport();
+});
+
+test('missing geometry never leaves a permanent loading state', async ({ page, baseURL }) => {
+    await installFixture(page, baseURL!, true);
+    await page.route('**/api/tracks/' + id + '?**', r => r.fulfill({ json: { ...track, geom_geojson: null } }));
+    await page.goto('/track/' + id);
+    await expect(page.getByRole('heading', { name: 'Couldn’t load track' })).toBeVisible();
+    await expect(page.locator('.track-detail-flyout')).toHaveCount(0);
 });

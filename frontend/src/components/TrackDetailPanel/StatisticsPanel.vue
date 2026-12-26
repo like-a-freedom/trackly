@@ -29,9 +29,9 @@ function handleSpeedUnitChange(unit: string) {
 
 <template>
     <!-- Basic Track Info -->
-    <div class="stats-section">
+    <div class="stats-section basic-section">
         <div class="section-header">
-            <h3>Basic info</h3>
+            <h3 class="max-[700px]:sr-only">Basic info</h3>
             <div class="header-actions">
                 <div class="unit-toggles" role="group" aria-label="Distance unit">
                     <button
@@ -130,3 +130,23 @@ function handleSpeedUnitChange(unit: string) {
         </div>
     </div>
 </template>
+
+<style scoped>
+@media (max-width: 700px) {
+    .basic-section {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .basic-section .section-header { order: 1; }
+    .basic-section .basic-info-grid { flex: 1; gap: 6px; }
+    .basic-section .stat-value { overflow-wrap: anywhere; }
+    .basic-section .stat-item:only-child { grid-column: 1 / -1; }
+}
+@media (max-width: 359px) {
+    .basic-section .unit-toggle { padding-inline: 5px; }
+    .basic-section .basic-info-grid { grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr); }
+    .basic-section .basic-info-grid .stat-item { padding-inline: 5px; }
+    .basic-info-grid .stat-item .stat-value { font-size: var(--text-sm); }
+}
+</style>

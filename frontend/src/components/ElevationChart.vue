@@ -654,6 +654,7 @@ watch([
     scales: {
       x: {
         type: 'linear',
+        bounds: 'data',
         ticks: {maxTicksLimit:5,callback: (km: number) => Number((km*(props.distanceUnit === 'mi' ? 0.621371 : 1)).toFixed(2))},
         title: {
           display: true,

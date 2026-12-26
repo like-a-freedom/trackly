@@ -11,10 +11,12 @@ const hint = computed(() => props.persisted
   <button v-tooltip="hint" type="button" class="distance-markers-btn ui-control"
     aria-label="Distance markers" :aria-pressed="enabled" @click="emit('toggle', !enabled)">
     <Ruler :size="16" aria-hidden="true" />
+    Distance markers
+    <span class="font-semibold">{{ enabled ? 'On' : 'Off' }}</span>
   </button>
 </template>
 <style scoped>
-.distance-markers-btn { min-inline-size: 44px; min-block-size: 44px; }
+.distance-markers-btn { width: auto; gap: 6px; padding-inline: 8px; min-inline-size: 44px; min-block-size: 44px; }
 .distance-markers-btn[aria-pressed="true"] {
   color: var(--color-action);
   background: color-mix(in oklch, var(--color-action) 10%, transparent);
