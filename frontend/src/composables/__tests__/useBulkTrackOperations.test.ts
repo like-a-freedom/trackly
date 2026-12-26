@@ -90,3 +90,20 @@ it('invalidates only confirmed deletions in the cached map and track cards', asy
     expect(selectedIds.value).toEqual(['two']);
   } finally { off(); }
 });
+
+it('explains mixed visibility changes and publishes nothing when confirmation is cancelled', async () => {
+    vi.mocked(http).mockClear();
+    const selectedIds = ref(['public', 'private']);
+    const confirm = vi.fn().mockResolvedValue(false);
+    const operations = useBulkTrackOperations({
+        tracks: ref([{ id: 'public', name: 'River', is_public: true }, { id: 'private', name: 'Forest', is_public: false }]),
+        selectedIds, allVisibleSelected: ref(true), someSelected: ref(true), removeTracks: vi.fn(), confirm,
+    });
+    await operations.bulkToggleVisibility();
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+        message: '1 track will become public and 1 track will become private. Public tracks are visible to anyone.',
+        items: ['Forest → Public', 'River → Private'],
+    }));
+    expect(http).not.toHaveBeenCalled();
+    expect(selectedIds.value).toEqual(['public', 'private']);
+});

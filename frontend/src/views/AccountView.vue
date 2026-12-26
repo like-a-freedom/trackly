@@ -33,7 +33,7 @@
           <img
             v-if="user?.avatar_url"
             :src="user.avatar_url"
-            :alt="user.name || 'User avatar'"
+            :alt="user.nickname || user.name || 'User avatar'"
             referrerpolicy="no-referrer"
           >
           <svg
@@ -48,7 +48,7 @@
             />
           </svg>
         </div>
-        <span class="header-user-name">{{ user?.name || "User" }}</span>
+        <span class="header-user-name">{{ user?.nickname || user?.name || "User" }}</span>
       </div>
 
       <div v-if="user" class="header-actions" @keydown.esc.stop.prevent="handleCloseSettings"
@@ -197,7 +197,7 @@
                 :aria-invalid="!!nicknameEdit.error.value"
                 :aria-describedby="nicknameEdit.error.value ? 'nickname-error' : 'nickname-hint'"
                 placeholder="Enter a nickname..."
-                maxlength="50"
+                maxlength="30"
                 :disabled="nicknameEdit.saving.value"
                 @keyup.enter="nicknameEdit.save"
               >
@@ -241,8 +241,8 @@
       <p>Loading account...</p>
     </div>
 
-    <section v-else-if="!user" class="mx-auto flex max-w-md flex-col items-center gap-4 px-6 py-12 text-center">
-      <h2 class="text-xl font-semibold">Sign in to view your tracks</h2>
+    <section v-else-if="!user" class="account-signin">
+      <h2>Sign in to view your tracks</h2>
       <p class="text-balance">Access your saved collection and account settings.</p>
       <LoginButton show-label />
     </section>
@@ -256,7 +256,9 @@
       <section class="account-section tracks-section ui-surface">
         <div class="section-header">
           <h2>My Tracks</h2>
-          <span class="track-count">{{ search.filteredTracks.value.length }} shown · {{ trackList.tracks.value.length }} loaded</span>
+          <span v-if="!trackList.loading.value && !trackList.error.value" class="track-count">
+            <template v-if="search.query.value.trim()">{{ search.filteredTracks.value.length }} of </template>{{ trackList.tracks.value.length }} {{ trackList.tracks.value.length === 1 ? 'track' : 'tracks' }}<template v-if="trackList.hasMore.value"> loaded</template>
+          </span>
         </div>
 
         <!-- Search and Bulk Actions Bar -->
@@ -264,12 +266,6 @@
           v-if="trackList.tracks.value.length > 0"
           class="tracks-toolbar"
         >
-          <div id="account-search-scope" class="text-sm text-muted" role="status">
-            <p class="m-0">{{ trackList.hasMore.value ? `Searching ${trackList.tracks.value.length} loaded tracks.` : `Searching all ${trackList.tracks.value.length} tracks.` }} Selection applies to shown tracks.</p>
-            <p v-if="trackList.hasMore.value" class="m-0">{{ remainingTracks }} {{ remainingTracks === 1 ? 'track' : 'tracks' }} not loaded yet.</p>
-          </div>
-          <button v-if="trackList.hasMore.value && search.query.value.trim()" type="button" class="ui-secondary" :disabled="trackList.loading.value" @click="trackList.loadMore">Load more tracks to search</button>
-          <p v-if="bulkOps.error.value" class="text-sm text-danger" role="alert">{{ bulkOps.error.value }}</p>
           <div class="search-box">
             <svg
               width="16"
@@ -290,7 +286,7 @@
               v-model="search.query.value"
               type="text"
               aria-label="Search tracks"
-              aria-describedby="account-search-scope"
+              :aria-describedby="trackList.hasMore.value || search.query.value.trim() ? 'account-search-scope' : undefined"
               placeholder="Search tracks..."
               class="search-input"
             >
@@ -299,6 +295,7 @@
             <label class="select-all-label">
               <input
                 type="checkbox"
+                aria-label="Select shown tracks"
                 :checked="allVisibleSelected"
                 :indeterminate="someSelected && !allVisibleSelected"
                 @change="bulkOps.toggleSelectAll"
@@ -308,6 +305,7 @@
             <button
               v-if="selectedTrackIds.length > 0"
               class="btn-bulk ui-secondary"
+              :aria-label="`Toggle visibility (${selectedTrackIds.length})`"
               :disabled="bulkOps.bulkOperating.value"
               @click="bulkOps.bulkToggleVisibility"
             >
@@ -326,7 +324,7 @@
                   r="3"
                 />
               </svg>
-              Toggle visibility ({{ selectedTrackIds.length }})
+              <span class="bulk-label-desktop">Toggle visibility</span><span class="bulk-label-mobile">Visibility</span> ({{ selectedTrackIds.length }})
             </button>
             <button
               v-if="selectedTrackIds.length > 0"
@@ -350,6 +348,12 @@
               Delete ({{ selectedTrackIds.length }})
             </button>
           </div>
+          <div v-if="trackList.hasMore.value || search.query.value.trim()" id="account-search-scope" class="search-scope text-sm text-muted" role="status">
+            <p class="m-0">{{ trackList.hasMore.value ? `Searching ${trackList.tracks.value.length} loaded tracks.` : `Searching all ${trackList.tracks.value.length} tracks.` }}</p>
+            <p v-if="trackList.hasMore.value" class="m-0">{{ remainingTracks }} {{ remainingTracks === 1 ? 'track' : 'tracks' }} not loaded yet.</p>
+          </div>
+          <button v-if="trackList.hasMore.value && search.query.value.trim()" type="button" class="search-more ui-secondary" :disabled="trackList.loading.value" @click="trackList.loadMore">Load more tracks to search</button>
+          <p v-if="bulkOps.error.value" class="bulk-error text-sm text-danger" role="alert">{{ bulkOps.error.value }}</p>
         </div>
 
         <div
@@ -430,9 +434,9 @@
                 >
               </label>
               <a class="track-info min-w-0 text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-action" :href="`/track/${track.id}`">
-                <h4 class="track-name" :title="track.name || undefined">
+                <h3 class="track-name" :title="track.name || undefined">
                   {{ track.name || "Unnamed Track" }}
-                </h4>
+                </h3>
                 <div class="track-meta">
                   <span v-if="hasMetric(track.length_km)" class="track-stat">
                     <svg
@@ -463,6 +467,7 @@
                     </svg>
                     {{ Math.round(track.elevation_gain) }} m
                   </span>
+                  <span class="mobile-visibility">{{ track.is_public ? "Public" : "Private" }}</span>
                   <span class="track-date">{{
                     formatDate(track.created_at)
                   }}</span>
@@ -474,7 +479,7 @@
                 :disabled="togglingVisibility === track.id"
                 v-tooltip="track.is_public ? 'Make private' : 'Make public'"
                 :aria-label="`${track.is_public ? 'Make private' : 'Make public'}: ${track.name || 'Unnamed Track'}`"
-                @click.stop="handleToggleVisibility(track)"
+                @click.stop="handleToggleVisibility(track, $event)"
               >
                 <svg
                   v-if="togglingVisibility === track.id"
@@ -535,6 +540,10 @@
                 </template>
                 <span>{{ track.is_public ? "Public" : "Private" }}</span>
               </button>
+              <div v-if="trackList.visibilityError?.value?.trackId === track.id" class="track-visibility-error" role="alert" tabindex="-1">
+                <span>{{ trackList.visibilityError.value.message }}</span>
+                <button class="ui-secondary" :disabled="togglingVisibility === track.id" @click="handleToggleVisibility(track, $event)">Retry visibility change</button>
+              </div>
             </div>
           </div>
         </div>
@@ -553,7 +562,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, nextTick, onMounted } from "vue";
 import { Settings } from "lucide-vue-next";
 import { useRouter } from "vue-router";
 import { hasMetric } from "../domain/metricAvailability";
@@ -647,13 +656,20 @@ function formatDate(dateStr) {
   });
 }
 
-async function handleToggleVisibility(track) {
+async function handleToggleVisibility(track, event) {
+  const row = event?.currentTarget?.closest('.track-card');
   togglingVisibility.value = track.id;
   try {
     await trackList.toggleVisibility(track.id, !track.is_public);
   } finally {
     togglingVisibility.value = null;
   }
+  if (trackList.visibilityError?.value?.trackId !== track.id) return;
+  await nextTick();
+  if (!row?.isConnected) return;
+  const failure = row.querySelector('.track-visibility-error');
+  failure?.focus({ preventScroll: true });
+  failure?.scrollIntoView?.({ block: 'nearest' });
 }
 
 async function handleLogout() {
@@ -715,7 +731,9 @@ onMounted(async () => {
 
 <style scoped>
 .account-page {
-  min-height: 100vh;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--color-canvas);
 }
 
@@ -993,6 +1011,31 @@ onMounted(async () => {
   color: var(--color-muted);
 }
 
+.account-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  max-width: 448px;
+  margin: 0 auto;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.account-signin h2 {
+  margin: 0;
+  font-size: 1.40625rem;
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+.account-signin p {
+  margin: 0;
+  max-width: 32ch;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
 .loading-container {
   display: flex;
   flex-direction: column;
@@ -1064,21 +1107,30 @@ onMounted(async () => {
 .track-count {
   font-size: 0.875rem;
   color: var(--color-muted);
-  background: var(--color-canvas);
-  padding: 4px 10px;
-  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Tracks Section */
 .tracks-toolbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 16px 24px;
   border-block-end: 1px solid var(--color-line);
-  background: var(--color-canvas);
-  flex-wrap: wrap;
+  background: var(--color-surface);
+}
+
+.search-scope,
+.search-more,
+.bulk-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.search-more {
+  justify-self: start;
 }
 
 .search-box {
@@ -1089,7 +1141,7 @@ onMounted(async () => {
   min-width: min(200px, 100%);
   min-height: 44px;
   box-sizing: border-box;
-  max-width: 300px;
+  max-width: 400px;
   padding: 8px 12px;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
@@ -1111,6 +1163,10 @@ onMounted(async () => {
   background: transparent;
   color: var(--color-ink);
   font-size: 1rem; /* 16px: iOS Safari zooms below this */
+}
+
+.search-input:focus-visible {
+  outline: none;
 }
 
 .search-input::placeholder {
@@ -1211,8 +1267,7 @@ onMounted(async () => {
 }
 
 .tracks-list-container {
-  max-height: calc(100vh - 280px);
-  overflow-y: auto;
+  overflow: visible;
 }
 
 .tracks-list {
@@ -1221,11 +1276,28 @@ onMounted(async () => {
 
 .track-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 16px 24px;
   border-block-end: 1px solid var(--color-line);
   transition: background-color 0.15s var(--ease-out, ease-out);
+}
+
+.track-visibility-error {
+  scroll-margin-block: 96px 16px;
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--color-danger);
+  font-size: 0.875rem;
+}
+
+.mobile-visibility,
+.bulk-label-mobile {
+  display: none;
 }
 
 .track-card:last-child {
@@ -1273,7 +1345,7 @@ onMounted(async () => {
   text-overflow: ellipsis;
 }
 
-.track-card.selected .track-name, .track-info:focus-visible .track-name {
+.track-card.selected .track-name {
   display: block;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1293,6 +1365,7 @@ onMounted(async () => {
   align-items: center;
   gap: 4px;
   font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
   color: var(--color-muted);
 }
 
@@ -1433,7 +1506,7 @@ onMounted(async () => {
 
   .tracks-toolbar {
     padding: 12px 16px;
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
     gap: 12px;
   }
@@ -1443,15 +1516,37 @@ onMounted(async () => {
   }
 
   .toolbar-actions {
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 8px;
   }
 
-  .tracks-list-container {
-    max-height: calc(100vh - 240px);
+  .select-all-label {
+    min-width: 44px;
+  }
+
+  .toolbar-actions:has(.btn-bulk) .select-all-label span,
+  .btn-bulk svg,
+  .bulk-label-desktop {
+    display: none;
+  }
+
+  .bulk-label-mobile {
+    display: inline;
+  }
+
+  .mobile-visibility {
+    display: inline;
+    font-size: 0.8125rem;
+    color: var(--color-muted);
+  }
+
+  .btn-bulk {
+    gap: 4px;
+    padding-inline: 8px;
   }
 
   .track-card {
-    padding: 12px 20px;
+    padding: 16px;
   }
 
   .track-name {

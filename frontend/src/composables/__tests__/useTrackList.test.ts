@@ -30,3 +30,19 @@ describe('useTrackList search scope', () => {
         expect(list.hasMore.value).toBe(false);
     });
 });
+
+it('keeps a visibility failure local to its row and clears it after retry', async () => {
+    vi.mocked(http).mockReset();
+    const list = useTrackList();
+    const item = { id: 'one', name: 'River', is_public: false };
+    list.tracks.value = [item as never];
+    vi.mocked(http).mockResolvedValueOnce(new Response('', { status: 503 }));
+    await list.toggleVisibility('one', true);
+    expect(list.error.value).toBeNull();
+    expect(list.tracks.value).toHaveLength(1);
+    expect(list.visibilityError.value).toEqual({ trackId: 'one', message: 'Could not change visibility. Please retry.' });
+    vi.mocked(http).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await list.toggleVisibility('one', true);
+    expect(list.visibilityError.value).toBeNull();
+    expect(list.tracks.value[0].is_public).toBe(true);
+});

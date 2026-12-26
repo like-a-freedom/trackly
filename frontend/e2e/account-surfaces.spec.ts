@@ -81,6 +81,7 @@ for (const width of [320, 390, 844, 1280]) {
         await page.getByRole('button', { name: 'Close nickname editor', exact: true }).press('Tab');
         await expect(page.getByLabel('Nickname', { exact: true })).toBeFocused();
         await expect(page.locator('#nickname-hint')).toContainText('3-30 characters');
+        await expect(page.getByLabel('Nickname', { exact: true })).toHaveAttribute('maxlength', '30');
         await page.getByLabel('Nickname', { exact: true }).fill('a');
         await page.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(page.getByRole('alert')).toContainText('3-30 characters');
@@ -100,11 +101,11 @@ for (const width of [320, 390, 844, 1280]) {
             '/auth/callback?error=access_denied&error_description=' +
                 encodeURIComponent('Sign in was cancelled. You can return to the map and try again.'),
         );
-        await expect(page.getByRole('alert')).toContainText('Sign in failed');
-        await revealTarget(page.getByRole('button', { name: 'Return to Home', exact: true }));
+        await expect(page.getByRole('status')).toContainText('Sign-in cancelled');
+        await revealTarget(page.getByRole('button', { name: 'Back to map', exact: true }));
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         await page.screenshot({ path: info.outputPath(`callback-${width}.png`), animations: 'disabled' });
-        await page.getByRole('button', { name: 'Return to Home', exact: true }).click();
+        await page.getByRole('button', { name: 'Back to map', exact: true }).click();
         await expect(page).toHaveURL('/');
     });
 }
@@ -179,9 +180,11 @@ test('collection loading and retry retain their roles and empty upload path', as
     });
     await page.goto('/account');
     await expect(page.getByRole('status')).toContainText('Loading tracks');
+    await expect(page.locator('.track-count')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('account-loading.png'), animations: 'disabled' });
     complete();
     await expect(page.getByRole('alert')).toContainText('Could not load your tracks');
+    await expect(page.locator('.track-count')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('account-error.png'), animations: 'disabled' });
     fail = false;
     await page.getByRole('button', { name: 'Retry loading tracks', exact: true }).click();
@@ -332,20 +335,26 @@ test('linking guest tracks can be retried without replaying the Google code', as
 });
 
 test('two tabs serialize refresh before the browser rotates a shared cookie', async ({ context, page }) => {
-    const second = await context.newPage();
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
     const requests: string[] = [];
-    for (const [label, tab] of [['first', page], ['second', second]] as const) {
-        tab.on('request', request => {
-            if (request.url().endsWith('/api/auth/refresh')) requests.push(label);
-        });
-        await tab.route('**/api/feature-flags', route => route.fulfill({ json: { auth: true, editor: true } }));
-        await tab.route('**/api/auth/refresh', async route => {
-            await pending;
-            await route.fulfill({ status: 204 });
-        });
-    }
+    // Keep the delayed response inside the browser. WebKit can bypass network
+    // interception in a second tab while the first tab's route is pending.
+    await context.exposeBinding('waitForRefresh', async ({ page: source }) => {
+        requests.push(source === page ? 'first' : 'second');
+        await pending;
+    });
+    await context.addInitScript(() => {
+        const send = window.fetch;
+        window.fetch = async (input, init) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.href);
+            if (url.pathname === '/api/feature-flags') return Response.json({ auth: true, editor: true });
+            if (url.pathname !== '/api/auth/refresh') return send(input, init);
+            await (window as Window & { waitForRefresh(): Promise<void> }).waitForRefresh();
+            return new Response(null, { status: 204 });
+        };
+    });
+    const second = await context.newPage();
     try {
         await page.goto('/account');
         await expect.poll(() => requests).toEqual(['first']);
@@ -362,3 +371,133 @@ test('two tabs serialize refresh before the browser rotates a shared cookie', as
     await expect(second.getByRole('heading', { name: 'Sign in to view your tracks' })).toBeVisible();
     await second.close();
 });
+
+for (const width of [320, 844]) {
+    test(`signed-out invitation has a compact readable rhythm at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: width === 844 ? 320 : 568 });
+        await page.route('**/api/auth/refresh', route => route.fulfill({ status: 401, json: { error: 'No session' } }));
+        await page.goto('/account');
+        const heading = page.getByRole('heading', { name: 'Sign in to view your tracks' });
+        await expect(heading).toBeVisible();
+        const title = await heading.boundingBox();
+        const description = await page.getByText('Access your saved collection and account settings.').boundingBox();
+        const action = await page.getByRole('button', { name: 'Sign in with Google', exact: true }).boundingBox();
+        expect(description!.y - title!.y - title!.height).toBeLessThanOrEqual(20);
+        expect(action!.y - description!.y - description!.height).toBeLessThanOrEqual(24);
+        expect(action!.y + action!.height).toBeLessThanOrEqual(width === 844 ? 320 : 568);
+    });
+}
+
+test('account collection keeps count concise and updates the saved nickname immediately', async ({ page }) => {
+    await page.route('**/api/auth/me/nickname', route => route.fulfill({ status: 204 }));
+    await page.goto('/account');
+    await expect(page.locator('.track-count')).toHaveText('2 tracks');
+    await expect(page.locator('#account-search-scope')).toHaveCount(0);
+    await page.getByRole('textbox', { name: 'Search tracks' }).fill('Evening');
+    await expect(page.locator('.track-count')).toHaveText('1 of 2 tracks');
+    await expect(page.getByRole('textbox', { name: 'Search tracks' })).toHaveAccessibleDescription('Searching all 2 tracks.');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit Nickname', exact: true }).click();
+    await page.getByLabel('Nickname', { exact: true }).fill('Trail_runner');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit nickname' })).toBeHidden();
+    await expect(page.locator('.header-user-name')).toHaveText('Trail_runner');
+    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+});
+
+test('paginated account search keeps its loaded scope and the remaining tracks reachable', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.route('**/api/account/tracks?**', route => {
+        const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+        return route.fulfill({ json: { tracks: offset ? [{ ...tracks[1], id: 'later', name: 'Later track' }] : tracks, total: 3 } });
+    });
+    await page.goto('/account');
+    await expect(page.locator('.track-count')).toHaveText('2 tracks loaded');
+    const search = page.getByRole('textbox', { name: 'Search tracks' });
+    await search.fill('Later');
+    await expect(search).toHaveAccessibleDescription('Searching 2 loaded tracks. 1 track not loaded yet.');
+    await expect(page.getByText('No loaded tracks match your search', { exact: true })).toBeVisible();
+    const more = page.getByRole('button', { name: 'Load more tracks to search', exact: true });
+    const scope = await page.locator('#account-search-scope').boundingBox();
+    const field = await search.boundingBox();
+    expect(scope!.y).toBeGreaterThan(field!.y + field!.height);
+    await revealTarget(more);
+    await more.click();
+    await expect(page.getByRole('link', { name: /Later track/ })).toBeVisible();
+    await expect(page.locator('.track-count')).toHaveText('1 of 3 tracks');
+    await expect(search).toHaveAccessibleDescription('Searching all 3 tracks.');
+    await expect(more).toHaveCount(0);
+});
+
+for (const width of [320, 390]) {
+    test(`account selection keeps rows steady and visibility states readable at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto('/account');
+        const row = page.locator('.track-card').last();
+        await expect(row.locator('.mobile-visibility')).toBeVisible();
+        await expect(row.locator('.mobile-visibility')).toHaveText('Private');
+        const before = await row.boundingBox();
+        await row.locator('.track-info').focus();
+        expect((await row.boundingBox())!.height).toBeCloseTo(before!.height);
+        await row.getByRole('checkbox').check();
+        expect((await row.boundingBox())!.y).toBeCloseTo(before!.y);
+        await expect(row.getByRole('heading', { level: 3 })).toHaveText('Evening ride');
+    });
+}
+
+test('visibility failure stays beside the track and retries the visibility action', async ({ page }) => {
+    let attempts = 0;
+    await page.route('**/api/tracks/*/visibility', route => ++attempts === 1
+        ? route.fulfill({ status: 503 }) : route.fulfill({ status: 204 }));
+    await page.goto('/account');
+    const row = page.locator('.track-card').first();
+    await row.getByRole('button', { name: /Make private:/ }).click();
+    await expect(page.locator('.track-card')).toHaveCount(2);
+    await expect(row.getByRole('alert')).toContainText('Could not change visibility');
+    await row.getByRole('button', { name: 'Retry visibility change', exact: true }).click();
+    await expect(row.getByRole('alert')).toHaveCount(0);
+    await expect(row.getByRole('button', { name: /Make public:/ })).toBeVisible();
+    expect(attempts).toBe(2);
+});
+
+test('mixed visibility explains publication before changing any track', async ({ page }) => {
+    let writes = 0;
+    await page.route('**/api/account/tracks/bulk/visibility', route => {
+        writes++;
+        return route.fulfill({ json: { updated: tracks.map(track => ({ ...track, is_public: !track.is_public })) } });
+    });
+    await page.goto('/account');
+    await page.getByRole('checkbox', { name: 'Select shown tracks', exact: true }).check();
+    await page.getByRole('button', { name: 'Toggle visibility (2)', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Change track visibility?' });
+    await expect(dialog).toContainText('1 track will become public and 1 track will become private.');
+    expect(writes).toBe(0);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(writes).toBe(0);
+    await page.getByRole('button', { name: 'Toggle visibility (2)', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Change visibility', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Make public: ' + tracks[0].name })).toBeVisible();
+    expect(writes).toBe(1);
+});
+
+for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 568 }]) {
+    test(`a failed visibility change reveals its explanation and retry at ${viewport.width}px`, async ({ page }, info) => {
+        await page.setViewportSize(viewport);
+        let attempts = 0;
+        await page.route('**/api/tracks/*/visibility', route => ++attempts === 1
+            ? route.fulfill({ status: 503 }) : route.fulfill({ status: 204 }));
+        await page.goto('/account');
+        const row = page.locator('.track-card').last();
+        await row.getByRole('button', { name: /Make public:/ }).click();
+        const failure = row.getByRole('alert');
+        await expect(failure).toContainText('Could not change visibility. Please retry.');
+        await expect(failure).toBeInViewport({ ratio: 1 });
+        await expect(failure).toBeFocused();
+        const retry = row.getByRole('button', { name: 'Retry visibility change', exact: true });
+        await expect(retry).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: info.outputPath('account-feedback.png'), animations: 'disabled' });
+        await retry.click();
+        await expect(failure).toHaveCount(0);
+        expect(attempts).toBe(2);
+    });
+}

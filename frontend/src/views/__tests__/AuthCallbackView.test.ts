@@ -48,6 +48,8 @@ describe('AuthCallbackView', () => {
         const wrapper = mount(AuthCallbackView);
         await flushPromises();
         expect(wrapper.text()).toContain('Sign in was cancelled');
+        expect(wrapper.find('[role="status"]').text()).toContain('Sign-in cancelled');
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false);
         expect(wrapper.text()).not.toContain('AUTH42');
     });
 

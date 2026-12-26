@@ -91,11 +91,12 @@ describe('AccountView', () => {
         mockPush.mockReset();
         mockReplace.mockReset();
         mockConfirmFn.mockReset();
+        mockHttp.mockReset();
 
         // Default mock for http - returns tracks on first call
         vi.mocked(mockHttp).mockResolvedValue({
             ok: true,
-            json: () => Promise.resolve({ tracks: mockTracks, total: mockTracks.length }),
+            json: () => Promise.resolve({ tracks: structuredClone(mockTracks), total: mockTracks.length }),
         });
         mockConfirmFn = vi.fn();
 
@@ -212,14 +213,14 @@ describe('AccountView', () => {
             const wrapper = mount(AccountView);
             await flushPromises();
 
-            expect(wrapper.find('.track-count').text()).toBe('3 shown · 3 loaded');
+            expect(wrapper.find('.track-count').text()).toBe('3 tracks');
             expect(wrapper.findAll('.track-card')).toHaveLength(3);
 
             const searchInput = wrapper.find('.search-input');
             await searchInput.setValue('Run');
             await nextTick();
 
-            expect(wrapper.find('.track-count').text()).toBe('1 shown · 3 loaded');
+            expect(wrapper.find('.track-count').text()).toBe('1 of 3 tracks');
             expect(wrapper.findAll('.track-card')).toHaveLength(1);
             expect(wrapper.find('.track-name').text()).toBe('Morning Run');
         });
@@ -317,11 +318,13 @@ describe('AccountView', () => {
     });
 
     describe('Bulk Operations', () => {
-        it('calls bulk visibility API when toggle visibility button clicked', async () => {
+        it('confirms the mixed visibility outcome before sending the selected ids', async () => {
+            let resolveConfirmation;
+            mockConfirmFn.mockImplementation(() => new Promise(resolve => { resolveConfirmation = resolve; }));
             mockHttp.mockClear();
             mockHttp.mockResolvedValueOnce({
                 ok: true,
-                json: () => Promise.resolve({ tracks: mockTracks }),
+                json: () => Promise.resolve({ tracks: structuredClone(mockTracks), total: mockTracks.length }),
             }).mockResolvedValueOnce({
                 ok: true,
                 json: () =>
@@ -341,17 +344,29 @@ describe('AccountView', () => {
             await selectAll.setChecked(true);
             await nextTick();
 
-            // Click bulk toggle visibility
-            const bulkToggleBtn = wrapper.findAll('.btn-bulk').find((b) => b.text().includes('Toggle visibility'));
+            // No write is allowed while publication confirmation is pending.
+            const bulkToggleBtn = wrapper.findAll('.btn-bulk').find((b) => b.attributes('aria-label') === 'Toggle visibility (3)');
             await bulkToggleBtn.trigger('click');
+            await flushPromises();
+            expect(mockConfirmFn).toHaveBeenCalledExactlyOnceWith({
+                title: 'Change track visibility?',
+                message: '1 track will become public and 2 tracks will become private. Public tracks are visible to anyone.',
+                items: ['Evening Walk → Public', 'Morning Run → Private', 'Mountain Hike → Private'],
+                confirmText: 'Change visibility',
+            });
+            expect(mockHttp).toHaveBeenCalledTimes(1);
+            resolveConfirmation(true);
             await flushPromises();
 
             expect(mockHttp).toHaveBeenCalledWith(
                 '/api/account/tracks/bulk/visibility',
                 expect.objectContaining({
                     method: 'PATCH',
+                    body: JSON.stringify({ track_ids: ['track-1', 'track-2', 'track-3'] }),
                 })
             );
+            expect(wrapper.find('.bulk-error').text()).toContain('Some tracks could not be changed');
+            expect(wrapper.findAll('.track-checkbox input').map(input => input.element.checked)).toEqual([false, false, true]);
         });
 
         it('calls bulk delete API when delete button clicked after confirmation', async () => {
@@ -359,7 +374,7 @@ describe('AccountView', () => {
             mockHttp.mockClear();
             mockHttp.mockResolvedValueOnce({
                 ok: true,
-                json: () => Promise.resolve({ tracks: mockTracks }),
+                json: () => Promise.resolve({ tracks: structuredClone(mockTracks), total: mockTracks.length }),
             }).mockResolvedValueOnce({
                 ok: true,
                 json: () => Promise.resolve({ deleted: ['track-1', 'track-2'] }),
@@ -398,7 +413,7 @@ describe('AccountView', () => {
             mockHttp.mockClear();
             mockHttp.mockResolvedValueOnce({
                 ok: true,
-                json: () => Promise.resolve({ tracks: mockTracks }),
+                json: () => Promise.resolve({ tracks: structuredClone(mockTracks), total: mockTracks.length }),
             });
 
             const wrapper = mount(AccountView);
@@ -602,7 +617,7 @@ describe('AccountView', () => {
             vi.mocked(mockHttp).mockClear();
             vi.mocked(mockHttp).mockResolvedValue({
                 ok: true,
-                json: () => Promise.resolve({ tracks: mockTracks, total: mockTracks.length }),
+                json: () => Promise.resolve({ tracks: structuredClone(mockTracks), total: mockTracks.length }),
             });
 
             const wrapper = mount(AccountView, {
@@ -646,7 +661,7 @@ describe('AccountView', () => {
                 if (call === 1) {
                     return Promise.resolve({
                         ok: true,
-                        json: () => Promise.resolve({ tracks: mockTracks, total: mockTracks.length }),
+                        json: () => Promise.resolve({ tracks: structuredClone(mockTracks), total: mockTracks.length }),
                     });
                 }
                 return new Promise((resolve) => { resolveHttp = resolve; });
@@ -952,7 +967,7 @@ describe('AccountView', () => {
         it('handles visibility toggle error gracefully', async () => {
             vi.mocked(mockHttp).mockResolvedValue({
                 ok: true,
-                json: () => Promise.resolve({ tracks: mockTracks }),
+                json: () => Promise.resolve({ tracks: structuredClone(mockTracks), total: mockTracks.length }),
             });
 
             const wrapper = mount(AccountView);
@@ -977,7 +992,7 @@ describe('AccountView', () => {
 
             const trackCount = wrapper.find('.track-count');
             expect(trackCount.exists()).toBe(true);
-            expect(trackCount.text()).toBe('3 shown · 3 loaded');
+            expect(trackCount.text()).toBe('3 tracks');
             expect(wrapper.findAll('.track-card')).toHaveLength(3);
         });
 
@@ -990,7 +1005,7 @@ describe('AccountView', () => {
             await nextTick();
 
             const trackCount = wrapper.find('.track-count');
-            expect(trackCount.text()).toBe('1 shown · 3 loaded');
+            expect(trackCount.text()).toBe('1 of 3 tracks');
             expect(wrapper.findAll('.track-card')).toHaveLength(1);
             expect(wrapper.find('.track-name').text()).toBe('Mountain Hike');
         });
@@ -1007,7 +1022,7 @@ describe('AccountView', () => {
                 if (call === 1) {
                     return Promise.resolve({
                         ok: true,
-                        json: () => Promise.resolve({ tracks: mockTracks, total: mockTracks.length }),
+                        json: () => Promise.resolve({ tracks: structuredClone(mockTracks), total: mockTracks.length }),
                     });
                 }
                 return new Promise((resolve) => { resolveBulk = resolve; });
@@ -1056,12 +1071,20 @@ describe('AccountView', () => {
     });
 
     describe('Header Display', () => {
-        it('displays user name in header', async () => {
+        it('displays the chosen nickname in the header', async () => {
             const wrapper = mount(AccountView);
             await flushPromises();
 
             const userName = wrapper.find('.header-user-name');
-            expect(userName.text()).toBe('Test User');
+            expect(userName.text()).toBe('testuser');
+        });
+
+        it('falls back to the provider name when no nickname is set', async () => {
+            mockAuthState.user.nickname = null;
+            const wrapper = mount(AccountView);
+            await flushPromises();
+            expect(wrapper.find('.header-user-name').text()).toBe('Test User');
+            expect(wrapper.find('.header-avatar img').attributes('alt')).toBe('Test User');
         });
 
         it('displays user avatar when available', async () => {

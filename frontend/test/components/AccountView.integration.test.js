@@ -74,6 +74,7 @@ describe('AccountView Integration', () => {
         vi.clearAllMocks();
         mockPush.mockReset();
         mockReplace.mockReset();
+        mockHttp.mockReset();
         mockConfirmState.response = true;
 
         // Default mock for http - returns tracks
@@ -135,7 +136,8 @@ describe('AccountView Integration', () => {
             const wrapper = mount(AccountView);
             await flushPromises();
 
-            expect(wrapper.find('.header-user-name').text()).toBe('Integration User');
+            expect(wrapper.find('.header-user-name').text()).toBe('integrationuser');
+            expect(wrapper.find('.header-avatar img').attributes('alt')).toBe('integrationuser');
         });
     });
 
@@ -290,15 +292,25 @@ describe('AccountView Integration', () => {
 
             // Component should still be functional and surface the failure
             expect(wrapper.find('.account-page').exists()).toBe(true);
-            const errorState = wrapper.find('.tracks-empty[role="alert"]');
+            const errorState = wrapper.find('.track-card .track-visibility-error[role="alert"]');
             expect(errorState.exists()).toBe(true);
             expect(errorState.text()).toContain('Could not change visibility. Please retry.');
 
-            // Retry restores the list, and the toggle is not stuck in the disabled state
+            expect(wrapper.findAll('.track-card')).toHaveLength(1);
+            expect(wrapper.find('.tracks-empty[role="alert"]').exists()).toBe(false);
+            expect(errorState.find('button').text()).toBe('Retry visibility change');
+
+            // Retry repeats only the failed mutation, preserving the displayed collection.
             await errorState.find('button').trigger('click');
             await flushPromises();
             expect(wrapper.findAll('.track-card').length).toBe(1);
             expect(wrapper.find('.visibility-toggle').attributes('disabled')).toBeUndefined();
+            expect(wrapper.find('.track-visibility-error').exists()).toBe(false);
+            expect(wrapper.find('.visibility-toggle').attributes('aria-label')).toBe('Make public: Track 1');
+            expect(mockHttp).toHaveBeenLastCalledWith('/api/tracks/track-1/visibility', expect.objectContaining({
+                method: 'PATCH', body: JSON.stringify({ is_public: false }),
+            }));
+            expect(mockHttp.mock.calls.filter(([url]) => url.startsWith('/api/account/tracks?'))).toHaveLength(1);
         });
 
         it('handles bulk operation partial failure', async () => {

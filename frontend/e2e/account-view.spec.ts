@@ -38,22 +38,14 @@ test.describe('Account View Features', () => {
             await expect(header).toHaveText('My Tracks');
         });
 
-        test('track list is scrollable with max-height', async ({ page }) => {
-            const container = page.locator('.tracks-list-container');
-
-            await expect(container).toBeVisible();
-
-            // Check that container has overflow-y: auto
-            const overflowY = await container.evaluate((el) =>
-                window.getComputedStyle(el).overflowY
-            );
-            expect(overflowY).toBe('auto');
-
-            // Check max-height is set
-            const maxHeight = await container.evaluate((el) =>
-                window.getComputedStyle(el).maxHeight
-            );
-            expect(maxHeight).not.toBe('none');
+        test('the last track is reachable by scrolling the account on a short screen', async ({ page }) => {
+            await page.setViewportSize({ width: 844, height: 320 });
+            const lastTrack = page.getByRole('link', { name: /Evening ride/ });
+            await expect(lastTrack).not.toBeInViewport({ ratio: 1 });
+            await page.mouse.move(400, 245);
+            await page.mouse.wheel(0, 600);
+            await expect(lastTrack).toBeInViewport({ ratio: 1 });
+            await lastTrack.click({ trial: true });
         });
     });
 
@@ -168,16 +160,15 @@ test.describe('Account View Features', () => {
             await expect(distanceStat).toHaveText('5.4 km');
         });
     });
+});
 
-    test.describe('Empty State', () => {
-        test('shows empty state message when no tracks', async ({ page }) => {
-            await page.route('**/api/account/tracks?**', route => route.fulfill({ json: { tracks: [], total: 0 } }));
-            await page.reload();
-            await expect(page.getByText("You don't have any tracks yet", { exact: true })).toBeVisible();
-            await expect(page.locator('.track-card')).toHaveCount(0);
-            await expect(page.getByRole('button', { name: 'Upload a track', exact: true })).toBeVisible();
-        });
-    });
+test('empty accounts offer import on first load', async ({ page }) => {
+    await mockAccount(page);
+    await page.route('**/api/account/tracks?**', route => route.fulfill({ json: { tracks: [], total: 0 } }));
+    await page.goto('/account');
+    await expect(page.getByText("You don't have any tracks yet", { exact: true })).toBeVisible();
+    await expect(page.locator('.track-card')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Upload a track', exact: true })).toBeVisible();
 });
 
 test.describe('Account View Mobile', () => {
@@ -200,13 +191,11 @@ test.describe('Account View Mobile', () => {
         expect(display).toBe('none');
     });
 
-    test('toolbar is stacked vertically on mobile', async ({ page }) => {
-        const toolbar = page.locator('.tracks-toolbar');
-
-        const flexDirection = await toolbar.evaluate((el) =>
-            window.getComputedStyle(el).flexDirection
-        );
-        expect(flexDirection).toBe('column');
+    test('mobile bulk actions sit below search and stay inside the screen', async ({ page }) => {
+        const input = (await page.locator('.search-input').boundingBox())!;
+        const actions = (await page.locator('.toolbar-actions').boundingBox())!;
+        expect(actions.y).toBeGreaterThan(input.y + input.height);
+        expect(actions.x + actions.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     });
 });
 
@@ -309,7 +298,7 @@ test.describe('Account View - Nickname Editing', () => {
         await page.locator('.menu-item').filter({ hasText: 'Edit Nickname' }).click();
 
         const input = page.locator('#nickname-input');
-        await expect(input).toHaveAttribute('maxlength', '50');
+        await expect(input).toHaveAttribute('maxlength', '30');
         await expect(input).toHaveAttribute('placeholder', 'Enter a nickname...');
     });
 
@@ -423,17 +412,17 @@ test.describe('Account View - Track Count Display', () => {
         await expect(trackCount).toBeVisible();
 
         const text = await trackCount.textContent();
-        expect(text).toBe('2 shown · 2 loaded');
+        expect(text).toBe('2 tracks');
     });
 
     test('track count updates when filtering', async ({ page }) => {
         const searchInput = page.locator('.search-input');
 
-        await expect(page.locator('.track-count')).toHaveText('2 shown · 2 loaded');
+        await expect(page.locator('.track-count')).toHaveText('2 tracks');
         await searchInput.fill('Morning');
-        await expect(page.locator('.track-count')).toHaveText('1 shown · 2 loaded');
+        await expect(page.locator('.track-count')).toHaveText('1 of 2 tracks');
         await searchInput.fill('NonExistentTrack');
-        await expect(page.locator('.track-count')).toHaveText('0 shown · 2 loaded');
+        await expect(page.locator('.track-count')).toHaveText('0 of 2 tracks');
     });
 });
 

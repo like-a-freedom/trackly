@@ -24,6 +24,7 @@ interface TrackListState {
   tracks: Ref<TrackItem[]>;
   loading: Ref<boolean>;
   error: Ref<string | null>;
+  visibilityError: Ref<{ trackId: string; message: string } | null>;
   hasMore: Ref<boolean>;
   total: Ref<number>;
   offset: Ref<number>;
@@ -39,6 +40,7 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
   const tracks = ref<TrackItem[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
+  const visibilityError = ref<{ trackId: string; message: string } | null>(null);
   const hasMore = ref(false);
   const total = ref(0);
   const offset = ref(0);
@@ -100,6 +102,7 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
   }
 
   async function toggleVisibility(trackId: string, isPublic: boolean): Promise<void> {
+    visibilityError.value = null;
     try {
       const response = await http(`/api/tracks/${trackId}/visibility`, {
         method: 'PATCH',
@@ -115,7 +118,7 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
       }
     } catch (error) {
       console.error('Failed to toggle visibility:', error);
-      loadError('Could not change visibility. Please retry.');
+      visibilityError.value = { trackId, message: 'Could not change visibility. Please retry.' };
     }
   }
 
@@ -132,6 +135,7 @@ export function useTrackList(options: UseTrackListOptions = {}): TrackListState 
     tracks,
     loading,
     error,
+    visibilityError,
     hasMore,
     total,
     offset,

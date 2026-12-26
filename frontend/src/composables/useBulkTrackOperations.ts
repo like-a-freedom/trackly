@@ -69,6 +69,19 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
     bulkOperating.value = true;
     error.value = null;
     try {
+      const selected = new Set(operationIds);
+      const selectedTracks = tracks.value.filter(track => selected.has(track.id));
+      const becomingPublic = selectedTracks.filter(track => !track.is_public);
+      const becomingPrivate = selectedTracks.filter(track => track.is_public);
+      if (becomingPublic.length && becomingPrivate.length) {
+        const confirmed = await confirm({
+          title: 'Change track visibility?',
+          message: `${becomingPublic.length} track${becomingPublic.length === 1 ? '' : 's'} will become public and ${becomingPrivate.length} track${becomingPrivate.length === 1 ? '' : 's'} will become private. Public tracks are visible to anyone.`,
+          items: [...becomingPublic.map(track => `${track.name || 'Unnamed Track'} → Public`), ...becomingPrivate.map(track => `${track.name || 'Unnamed Track'} → Private`)],
+          confirmText: 'Change visibility',
+        });
+        if (!confirmed) return;
+      }
       const response = await http('/api/account/tracks/bulk/visibility', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },

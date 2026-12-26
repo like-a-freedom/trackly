@@ -13,7 +13,7 @@
       <!-- Error state -->
       <div
         v-else-if="error"
-        class="callback-error" role="alert"
+        class="callback-error" :class="{ 'callback-cancelled': isCancelled }" :role="isCancelled ? 'status' : 'alert'"
       >
         <div class="error-icon">
           <svg
@@ -43,7 +43,7 @@
             />
           </svg>
         </div>
-        <h2>Sign in failed</h2>
+        <h2>{{ isCancelled ? "Sign-in cancelled" : "Sign in failed" }}</h2>
         <p class="error-message text-balance">
           {{ error }}
         </p>
@@ -51,7 +51,7 @@
           class="btn-primary ui-primary"
           @click="goHome"
         >
-          Return to Home
+          Back to map
         </button>
       </div>
 
@@ -88,7 +88,7 @@
 
 <!-- eslint-disable vue/block-lang -->
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import { clearOAuthState } from "../auth/oauth-client";
 import { useRouter, useRoute } from "vue-router";
 import { useAuth } from "../composables/useAuth";
@@ -104,6 +104,7 @@ const { handleCallback, migrateSessionTracks } = useAuth();
 const { showConfirm } = useConfirm();
 
 const isLoading = ref(true);
+const isCancelled = computed(() => route.query.error === "access_denied");
 const error = ref<string | null>(null);
 const statusMessage = ref("Signed in successfully!");
 const secondaryMessage = ref("Redirecting...");
@@ -277,6 +278,10 @@ onMounted(() => {
   color: var(--color-danger);
 }
 
+.callback-cancelled .error-icon {
+  color: var(--color-muted);
+}
+
 .success-icon {
   color: var(--color-success);
 }
@@ -296,12 +301,8 @@ p {
 }
 
 .error-message {
-  background: color-mix(in oklch, var(--color-danger) 6%, var(--color-surface));
-  border: 1px solid var(--color-danger);
-  border-radius: 8px;
-  padding: 12px 16px;
-  color: var(--color-danger);
-  font-size: 0.875rem;
+  max-width: 34ch;
+  font-size: 0.9375rem;
 }
 
 .redirect-message {
@@ -318,7 +319,7 @@ p {
 /* Mobile responsiveness */
 @media (max-width: 500px) {
   .auth-callback-card {
-    padding: 32px 24px;
+    padding: 28px 24px;
   }
 }
 </style>

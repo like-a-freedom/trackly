@@ -69,7 +69,7 @@ describe('AccountView bulk selection scope', () => {
 
         await searchInput(wrapper).setValue('Alpha');
         await nextTick();
-        expect(bulkButtons(wrapper)[0].text()).toContain('Toggle visibility (1)');
+        expect(bulkButtons(wrapper)[0].attributes('aria-label')).toBe('Toggle visibility (1)');
 
         await searchInput(wrapper).setValue('NoSuchTrack');
         await nextTick();
