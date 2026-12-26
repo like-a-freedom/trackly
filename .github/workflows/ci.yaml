@@ -206,7 +206,8 @@ jobs:
           if [ "${E2E_FULL:-false}" = true ]; then
             bun run test:e2e
           else
-            bun run test:e2e -- e2e/upload-hash-exist.spec.ts e2e/search-escape.spec.ts e2e/tracks-proxy.spec.ts
+            bun run test:e2e -- e2e/upload-hash-exist.spec.ts e2e/search-escape.spec.ts e2e/tracks-proxy.spec.ts \
+              e2e/map-races.spec.ts e2e/track-detail-races.spec.ts
           fi
       - name: Stop backend
         if: always()

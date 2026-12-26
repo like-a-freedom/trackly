@@ -13,7 +13,9 @@ test('every pull request runs browser smoke tests and the label selects the full
     const fixture = mkdtempSync(join(tmpdir(), 'trackly-e2e-selection-'));
     try {
         writeFileSync(join(fixture, 'bun'), '#!/bin/sh\nprintf "%s\\n" "$*"\n', { mode: 0o755 });
-        for (const [full, expected] of [['false', 'run test:e2e -- e2e/upload-hash-exist.spec.ts e2e/search-escape.spec.ts e2e/tracks-proxy.spec.ts'], ['true', 'run test:e2e']] as const) {
+        const smoke = 'run test:e2e -- e2e/upload-hash-exist.spec.ts e2e/search-escape.spec.ts e2e/tracks-proxy.spec.ts ' +
+            'e2e/map-races.spec.ts e2e/track-detail-races.spec.ts';
+        for (const [full, expected] of [['false', smoke], ['true', 'run test:e2e']] as const) {
             const result = Bun.spawnSync(['sh', '-c', command!], { cwd: fixture, env: { ...process.env, PATH: `${fixture}:${process.env.PATH}`, E2E_FULL: full } });
             expect(result.exitCode).toBe(0);
             expect(result.stdout.toString().trim()).toBe(expected);
