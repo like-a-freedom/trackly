@@ -76,5 +76,9 @@
   },
   "trustedDependencies": [
     "agent-browser"
-  ]
+  ],
+  "patchedDependencies": {
+    "@vue-leaflet/vue-leaflet@0.10.1": "patches/@vue-leaflet%2Fvue-leaflet@0.10.1.patch",
+    "leaflet@1.9.4": "patches/leaflet@1.9.4.patch"
+  }
 }

@@ -16,6 +16,7 @@ WORKDIR /app
 # Copy the manifest and lockfile first so dependency installation is cached and
 # reproducible: `bun install --frozen-lockfile` fails the build if they drift.
 COPY package.json bun.lock ./
+COPY patches/ ./patches/
 RUN bun install --frozen-lockfile
 COPY . .
 COPY --from=routing-builder /routing-output /app/public/wasm

@@ -62,6 +62,10 @@
   "trustedDependencies": [
     "agent-browser",
   ],
+  "patchedDependencies": {
+    "leaflet@1.9.4": "patches/leaflet@1.9.4.patch",
+    "@vue-leaflet/vue-leaflet@0.10.1": "patches/@vue-leaflet%2Fvue-leaflet@0.10.1.patch",
+  },
   "packages": {
     "@agent-browser/cli-darwin-arm64": ["@agent-browser/cli-darwin-arm64@0.45.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-aXZ6WQx0vTf+vnxytm1B7ycprkcJ82NA8PzCXj9XisvhTeD0OqlJGMeKxgXXtEdZWY1/CI0oEUbMotcX4p2mfg=="],
 

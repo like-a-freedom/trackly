@@ -1,0 +1,2 @@
+# Preserve the line endings, indentation and blank context lines of upstream sources.
+*.patch -text whitespace=-space-before-tab,-blank-at-eol,-blank-at-eof,cr-at-eol

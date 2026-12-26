@@ -1,0 +1,21 @@
+diff --git a/dist/leaflet-src.js b/dist/leaflet-src.js
+index 90f6db30412aa1219cba21fccd00644b994a51c8..d247f8fc5d6e4652a82983c6dbeb455fadf43713 100644
+--- a/dist/leaflet-src.js
++++ b/dist/leaflet-src.js
+@@ -4828,7 +4828,7 @@
+   	},
+ 
+   	_onZoomTransitionEnd: function () {
+-  		if (!this._animatingZoom) { return; }
++  		if (!this._animatingZoom || !this._mapPane) { return; }
+ 
+   		if (this._mapPane) {
+   			removeClass(this._mapPane, 'leaflet-zoom-anim');
+@@ -12657,6 +12657,7 @@
+   			layer = this._layers[id];
+   			layer._update();
+   		}
++  		cancelAnimFrame(this._redrawRequest);
+   		this._redraw();
+   	},
+ 

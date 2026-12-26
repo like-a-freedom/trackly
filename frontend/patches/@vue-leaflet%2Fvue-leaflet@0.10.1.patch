@@ -1,0 +1,13 @@
+diff --git a/dist/vue-leaflet.es.js b/dist/vue-leaflet.es.js
+index 272b69150afa4bc915b1823d8fb2c8a34586c51f..5928ee84b663f81753cec5fc7b61f6f023921716 100644
+--- a/dist/vue-leaflet.es.js
++++ b/dist/vue-leaflet.es.js
+@@ -1145,7 +1145,7 @@ function rt(e, o, t) {
+   };
+   return w.cancel = function(v) {
+     r !== void 0 && clearTimeout(r), d.forEach(function(z) {
+-      return (0, z.reject)(v);
++      return (0, z.resolve)(v);
+     }), d = [];
+   }, w;
+ }
