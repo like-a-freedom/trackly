@@ -673,11 +673,8 @@ pub async fn migrate_session_tracks(
         ))
     })?;
 
-    // Migrate tracks
-    let tracks_migrated = db::migrate_session_tracks(&pool, auth_user.user_id, session_id).await?;
-
-    // Migrate POIs
-    let pois_migrated = db::migrate_session_pois(&pool, auth_user.user_id, session_id).await?;
+    let (tracks_migrated, pois_migrated) =
+        db::migrate_session_data(&pool, auth_user.user_id, session_id).await?;
 
     metrics::record_auth_session_migration("success");
 

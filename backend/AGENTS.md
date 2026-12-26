@@ -2,7 +2,7 @@
 
 Read the [root instructions](../AGENTS.md), [track contracts](../docs/specs/tracks.md), [authentication](../docs/specs/auth.md) and [operations](../docs/specs/operations.md) for the affected behavior. [main.rs](src/main.rs) registers the HTTP routes.
 
-- Use parameterized SQLx queries. Add schema changes as new migrations under [migrations](migrations/). The server applies embedded migrations on startup.
+- Use parameterized SQLx queries. Add schema changes as new migrations under [migrations](migrations/). Production Compose requires an explicit `backend --migrate` and verifies the schema on startup. Development applies pending migrations automatically.
 - Check authenticated ownership before guest session ownership. Keep private records out of public results, duplicate disclosures and exports.
 - Preserve the user-first lock order across session creation, refresh rotation, revocation and account deletion. Keep provider bodies, secret tokens, raw session identifiers and coordinates out of logs.
 - Run database tests on a migrated, isolated PostGIS database. Tests in [tests](tests/) include concurrency and privacy regressions.

@@ -19,6 +19,21 @@ static GLOBAL: MiMalloc = MiMalloc;
 
 #[tokio::main]
 async fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(argument) = arguments.iter().find(|argument| {
+        !matches!(
+            argument.as_str(),
+            "--health-check" | "--check-migrations" | "--migrate"
+        )
+    }) {
+        eprintln!("Unknown argument: {argument}");
+        std::process::exit(1);
+    }
+    if arguments.len() > 1 {
+        eprintln!("Use only one command flag");
+        std::process::exit(1);
+    }
+    let command = arguments.first().map(String::as_str);
     // Load environment variables from `.env` during local development
     // dotenvy will silently ignore if no .env file exists.
     dotenvy::dotenv().ok();
@@ -27,7 +42,7 @@ async fn main() {
     // this branch the flag was ignored and the probe booted a second full
     // server, which then failed to bind :8080 and reported the container
     // unhealthy even though the real server was serving fine.
-    if std::env::args().any(|a| a == "--health-check") {
+    if command == Some("--health-check") {
         std::process::exit(run_health_check().await);
     }
 
@@ -56,26 +71,34 @@ async fn main() {
             .expect("DB connect"),
     );
 
+    let policy = backend::migration_guard::MigrationMode::parse(
+        std::env::var("TRACKLY_MIGRATION_MODE").ok().as_deref(),
+    )
+    .unwrap_or_else(|error| {
+        eprintln!("{error}");
+        std::process::exit(1);
+    });
+    let check_only = command == Some("--check-migrations");
+    let migrate_only = command == Some("--migrate");
+    let result = if check_only {
+        backend::migration_guard::check(&pool, false).await
+    } else if migrate_only || policy == backend::migration_guard::MigrationMode::Auto {
+        backend::migration_guard::apply(&pool).await
+    } else {
+        backend::migration_guard::check(&pool, true).await
+    };
+    if let Err(error) = result {
+        eprintln!("Migration compatibility check failed: {error}");
+        std::process::exit(1);
+    }
+    if check_only || migrate_only {
+        println!("migration compatibility check passed");
+        return;
+    }
+    info!("database migrations finished");
     metrics::set_db_pool(Arc::clone(&pool), max_connections as i64);
     metrics::initialize_metrics_baseline();
-
     services::enrichment_queue::init_enrichment_queue(Arc::clone(&pool));
-
-    // Run migrations automatically on startup
-    info!(
-        stage = "migrations",
-        action = "start",
-        "running database migrations"
-    );
-    sqlx::migrate!("./migrations")
-        .run(&*pool)
-        .await
-        .expect("Failed to run migrations");
-    info!(
-        stage = "migrations",
-        action = "complete",
-        "database migrations finished"
-    );
 
     // CORS configuration
     let cors_allowed_origins = std::env::var("CORS_ALLOWED_ORIGINS")
@@ -310,102 +333,56 @@ async fn main() {
     }
 }
 
-/// Probe used by the container healthcheck.
-///
-/// It verifies that the database is actually reachable and answerable rather
-/// than merely that the process is alive, and it does so without binding the
-/// HTTP port. Prints a short line for the Docker log and returns a process
-/// exit code.
+/// Probe the HTTP listener that starts only after successful migration checks.
 async fn run_health_check() -> i32 {
-    let Ok(db_url) = std::env::var("DATABASE_URL") else {
-        eprintln!("health: DATABASE_URL is not set");
-        return 1;
+    let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
+    let host = match host.as_str() {
+        "0.0.0.0" => "127.0.0.1",
+        "::" | "[::]" => "[::1]",
+        value => value,
     };
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
+    let url = format!("http://{host}:{port}/health");
+    if probe_health(&url).await { 0 } else { 1 }
+}
 
-    let timeout = std::time::Duration::from_secs(5);
-
-    let probe = async {
-        let pool = PgPoolOptions::new()
-            .max_connections(1)
-            .acquire_timeout(timeout)
-            .connect(&db_url)
-            .await?;
-        let name: String = sqlx::query_scalar("SELECT current_database()")
-            .fetch_one(&pool)
-            .await?;
-        Ok::<_, sqlx::Error>(name)
+async fn probe_health(url: &str) -> bool {
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+    else {
+        return false;
     };
-
-    match tokio::time::timeout(timeout, probe).await {
-        Ok(Ok(name)) => {
-            println!("health: ok (database {name})");
-            0
+    match client.get(url).send().await {
+        Ok(response) if response.status().is_success() => {
+            response.text().await.is_ok_and(|body| body == "ok")
         }
-        Ok(Err(e)) => {
-            // Keep the driver's message: it is written to the container log,
-            // not to a user-facing surface, and it names the real cause.
-            eprintln!("health: database query failed: {e}");
-            1
-        }
-        Err(_) => {
-            eprintln!("health: database query timed out after {timeout:?}");
-            1
-        }
+        _ => false,
     }
 }
 
 #[cfg(test)]
 mod health_check_tests {
     use super::*;
-
     #[tokio::test]
-    async fn missing_database_url_fails_fast() {
-        // Guards the branch that must never fall through to a success exit:
-        // an unset DATABASE_URL has to be a failure, not a healthy probe.
-        let previous = std::env::var("DATABASE_URL").ok();
-        // SAFETY: single-threaded test process; the variable is restored below.
-        unsafe { std::env::remove_var("DATABASE_URL") };
-
-        let code = run_health_check().await;
-
-        if let Some(value) = previous {
-            // SAFETY: see above.
-            unsafe { std::env::set_var("DATABASE_URL", value) };
-        }
-        assert_eq!(
-            code, 1,
-            "a probe without DATABASE_URL must report unhealthy"
-        );
+    async fn absent_listener_is_unhealthy() {
+        assert!(!probe_health("http://127.0.0.1:1/health").await);
     }
-
     #[tokio::test]
-    async fn unreachable_database_reports_failure() {
-        // Port 1 on loopback refuses connections, so the probe must fail
-        // rather than hang or exit zero.
-        let code = with_database_url(
-            "postgres://trackly:trackly@127.0.0.1:1/trackly",
-            run_health_check(),
-        )
-        .await;
-        assert_eq!(code, 1, "an unreachable database must report unhealthy");
-    }
-
-    /// Run `fut` with DATABASE_URL temporarily set to `url`.
-    async fn with_database_url<F: Future<Output = i32>>(url: &str, fut: F) -> i32 {
-        let previous = std::env::var("DATABASE_URL").ok();
-        // SAFETY: single-threaded test process; restored immediately after.
-        unsafe { std::env::set_var("DATABASE_URL", url) };
-        let code = fut.await;
-        match previous {
-            Some(value) => {
-                // SAFETY: see above.
-                unsafe { std::env::set_var("DATABASE_URL", value) };
-            }
-            None => {
-                // SAFETY: see above.
-                unsafe { std::env::remove_var("DATABASE_URL") };
-            }
-        }
-        code
+    async fn running_http_process_is_healthy() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route("/health", get(|| async { "ok" })),
+            )
+            .await
+            .unwrap();
+        });
+        assert!(probe_health(&format!("http://{addr}/health")).await);
+        task.abort();
     }
 }

@@ -1,0 +1,30 @@
+openapi: 3.1.0
+info:
+  title: Trackly deployment checks
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      operationId: checkReadiness
+      responses:
+        '200':
+          description: The HTTP server is listening and the application pool can query PostgreSQL.
+          content:
+            text/plain:
+              schema: { type: string, const: ok }
+        '503':
+          description: Database query failed or exceeded two seconds.
+  /api/feature-flags:
+    get:
+      operationId: getFeatureFlags
+      responses:
+        '200':
+          description: Effective server settings for the current deployment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [auth, editor]
+                properties:
+                  auth: { type: boolean }
+                  editor: { type: boolean }

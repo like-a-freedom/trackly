@@ -233,73 +233,37 @@ pub async fn update_user_name(pool: &Arc<PgPool>, user_id: Uuid, name: &str) -> 
 
     Ok(user)
 }
-/// Associate existing anonymous tracks with a user.
-///
-/// This is used after OAuth login to claim tracks that were created
-/// with a session_id but no user_id.
-///
-/// Implements FR-TRACK-001: Session track migration
-pub async fn migrate_session_tracks(
+
+/// Associate guest tracks and places atomically, retaining ownership on retry.
+pub async fn migrate_session_data(
     pool: &Arc<PgPool>,
     user_id: Uuid,
     session_id: Uuid,
-) -> Result<u64> {
-    // Update tracks that have this session_id but no user_id
-    let result = sqlx::query(
-        r#"
-        UPDATE tracks
-        SET user_id = $1, updated_at = NOW()
-        WHERE session_id = $2 AND user_id IS NULL
-        "#,
+) -> Result<(u64, u64)> {
+    let mut transaction = pool.begin().await?;
+    crate::auth::refresh::lock_user(&mut transaction, user_id).await?;
+    let tracks = sqlx::query(
+        "UPDATE tracks SET user_id = $1, updated_at = NOW()
+         WHERE session_id = $2 AND user_id IS NULL",
     )
     .bind(user_id)
     .bind(session_id)
-    .execute(&**pool)
-    .await?;
-
-    let migrated = result.rows_affected();
-
-    if migrated > 0 {
-        tracing::info!(
-            user_id = %user_id,
-            tracks_migrated = migrated,
-            "Session tracks migrated to user account"
-        );
-    }
-
-    Ok(migrated)
-}
-
-/// Migrate POIs from session to user account.
-pub async fn migrate_session_pois(
-    pool: &Arc<PgPool>,
-    user_id: Uuid,
-    session_id: Uuid,
-) -> Result<u64> {
-    let result = sqlx::query(
-        r#"
-        UPDATE pois
-        SET user_id = $1, updated_at = NOW()
-        WHERE session_id = $2 AND user_id IS NULL
-        "#,
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+    let pois = sqlx::query(
+        "UPDATE pois SET user_id = $1, updated_at = NOW()
+         WHERE session_id = $2 AND user_id IS NULL",
     )
     .bind(user_id)
     .bind(session_id)
-    .execute(&**pool)
-    .await?;
-
-    let migrated = result.rows_affected();
-
-    if migrated > 0 {
-        tracing::info!(
-            user_id = %user_id,
-            pois_migrated = migrated,
-            "Session POIs migrated to user account"
-        );
-    }
-
-    Ok(migrated)
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+    transaction.commit().await?;
+    Ok((tracks, pois))
 }
+
 /// Delete a user account and all associated data.
 ///
 /// Implements FR-DELETE-001: Account Deletion Flow

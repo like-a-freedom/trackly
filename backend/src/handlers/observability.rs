@@ -5,7 +5,6 @@ use crate::metrics;
 use crate::models::MapInteractionEvent;
 use axum::{Json, http::StatusCode};
 use serde::Serialize;
-use tracing::debug;
 
 pub async fn record_map_interaction(Json(event): Json<MapInteractionEvent>) -> Result<StatusCode> {
     let action_label = match event.action.as_str() {
@@ -20,9 +19,14 @@ pub async fn record_map_interaction(Json(event): Json<MapInteractionEvent>) -> R
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn health() -> &'static str {
-    debug!(endpoint = "health", "health check");
-    "ok"
+pub async fn health(
+    axum::extract::State(pool): axum::extract::State<std::sync::Arc<sqlx::PgPool>>,
+) -> std::result::Result<&'static str, StatusCode> {
+    let probe = sqlx::query("SELECT 1").execute(&*pool);
+    match tokio::time::timeout(std::time::Duration::from_secs(2), probe).await {
+        Ok(Ok(_)) => Ok("ok"),
+        _ => Err(StatusCode::SERVICE_UNAVAILABLE),
+    }
 }
 
 fn bucket_zoom_level(zoom: Option<f64>) -> &'static str {

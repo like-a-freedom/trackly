@@ -113,7 +113,7 @@ async fn previous_session_cannot_edit_migrated_account_place() {
     )
     .await
     .unwrap();
-    db::migrate_session_pois(&pool, user, session)
+    db::migrate_session_data(&pool, user, session)
         .await
         .unwrap();
     let app = Router::new()
@@ -219,9 +219,7 @@ async fn migrated_editor_request_cannot_be_replayed_by_previous_session() {
         .execute(&*pool)
         .await
         .unwrap();
-    db::migrate_session_tracks(&pool, user, owner)
-        .await
-        .unwrap();
+    db::migrate_session_data(&pool, user, owner).await.unwrap();
     let result = backend::services::track_editor::create_track(
         &pool,
         serde_json::from_value(request).unwrap(),
@@ -239,4 +237,86 @@ async fn migrated_editor_request_cannot_be_replayed_by_previous_session() {
         .await
         .unwrap();
     assert!(result.is_err(), "previous session replay must be denied");
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated PostGIS"]
+async fn session_migration_rolls_back_tracks_if_places_fail() {
+    let pool = Arc::new(
+        PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap(),
+    );
+    let session = Uuid::new_v4();
+    let user = Uuid::new_v4();
+    let track = Uuid::new_v4();
+    sqlx::query("INSERT INTO sessions(id) VALUES($1)")
+        .bind(session)
+        .execute(&*pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO users(user_id,google_sub,email) VALUES($1,$2,$2)")
+        .bind(user)
+        .bind(user.to_string())
+        .execute(&*pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO tracks(id,name,categories,geom,length_km,hash,session_id,is_public) VALUES($1,'atomic',ARRAY['walking'],ST_GeomFromText('MULTILINESTRING((37 55,38 56))',4326),1,$2,$3,false)")
+        .bind(track).bind(track.to_string()).bind(session).execute(&*pool).await.unwrap();
+    let poi = db::create(
+        &pool,
+        &serde_json::from_value(
+            json!({"name":format!("atomic-{user}"),"lat":55,"lon":37,"session_id":session}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    // A check constraint emulates a write failure without changing any production behavior.
+    sqlx::query(
+        "ALTER TABLE pois ADD CONSTRAINT test_migration_failure CHECK (user_id IS NULL) NOT VALID",
+    )
+    .execute(&*pool)
+    .await
+    .unwrap();
+    let result = db::migrate_session_data(&pool, user, session).await;
+    sqlx::query("ALTER TABLE pois DROP CONSTRAINT test_migration_failure")
+        .execute(&*pool)
+        .await
+        .unwrap();
+    assert!(result.is_err());
+    let owner: Option<Uuid> = sqlx::query_scalar("SELECT user_id FROM tracks WHERE id=$1")
+        .bind(track)
+        .fetch_one(&*pool)
+        .await
+        .unwrap();
+    assert_eq!(owner, None);
+    assert_eq!(
+        db::migrate_session_data(&pool, user, session)
+            .await
+            .unwrap(),
+        (1, 1)
+    );
+    assert_eq!(
+        db::migrate_session_data(&pool, user, session)
+            .await
+            .unwrap(),
+        (0, 0)
+    );
+    sqlx::query("DELETE FROM tracks WHERE id=$1")
+        .bind(track)
+        .execute(&*pool)
+        .await
+        .unwrap();
+    db::delete(&pool, poi.id).await.unwrap();
+    sqlx::query("DELETE FROM users WHERE user_id=$1")
+        .bind(user)
+        .execute(&*pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM sessions WHERE id=$1")
+        .bind(session)
+        .execute(&*pool)
+        .await
+        .unwrap();
 }
