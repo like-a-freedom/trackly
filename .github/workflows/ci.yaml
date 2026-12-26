@@ -7,7 +7,7 @@ on:
     branches: [main, master]
     types: [opened, synchronize, reopened, labeled, unlabeled]
   release:
-    types: [created]
+    types: [published]
   workflow_dispatch:
 
 # The repository token is read-only by default; only the image push opts in
@@ -123,7 +123,7 @@ jobs:
       # rebuilt here as well.
       - run: bun install --frozen-lockfile
       - name: Verify E2E build prerequisites
-        run: bun test ../.github/scripts/tests/e2e-workflow.test.ts ../.github/scripts/tests/e2e-fixtures.test.ts ../.github/scripts/tests/proxy-workflow.test.ts
+        run: bun test ../.github/scripts/tests/e2e-workflow.test.ts ../.github/scripts/tests/e2e-fixtures.test.ts ../.github/scripts/tests/proxy-workflow.test.ts ../.github/scripts/tests/release.test.ts
       - run: bun run lint
       - run: bun run build
       - run: bun run check:seo
@@ -131,7 +131,7 @@ jobs:
 
   e2e:
     name: E2E Tests
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -206,7 +206,7 @@ jobs:
           if [ "${E2E_FULL:-false}" = true ]; then
             bun run test:e2e
           else
-            bun run test:e2e -- e2e/upload-hash-exist.spec.ts e2e/search-escape.spec.ts
+            bun run test:e2e -- e2e/upload-hash-exist.spec.ts e2e/search-escape.spec.ts e2e/tracks-proxy.spec.ts
           fi
       - name: Stop backend
         if: always()
@@ -229,9 +229,6 @@ jobs:
     name: Docker images
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
       - name: Verify reverse proxy routing
@@ -240,69 +237,35 @@ jobs:
           bash .github/scripts/tests/compose-auth.test.sh
           bash .github/scripts/tests/compose-proxy-trust.test.sh
           bash .github/scripts/tests/proxy-headers.test.sh
-      # QEMU is only needed for the arm64 leg, which runs on branches and
-      # releases. Pull requests build amd64 alone: same Dockerfiles, same
-      # cache, minutes cheaper.
-      - uses: docker/setup-qemu-action@v4
-        if: github.event_name != 'pull_request'
       - uses: docker/setup-buildx-action@v4
-      - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Backend image metadata
-        id: meta-backend
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/${{ github.repository_owner }}/trackly-backend
-          tags: |
-            type=ref,event=branch
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-      # One build produces both the pull-request smoke check and the published
-      # image; the gha cache carries compiled layers between runs so a rebuild
-      # only redoes what actually changed.
       - name: Build backend image
+        id: backend
         uses: docker/build-push-action@v7
         with:
           context: ./backend
-          file: ./backend/Dockerfile
-          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
-          push: ${{ github.event_name != 'pull_request' }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
-          tags: ${{ steps.meta-backend.outputs.tags }}
-          labels: ${{ steps.meta-backend.outputs.labels }}
-      - name: Frontend image metadata
-        id: meta-frontend
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/${{ github.repository_owner }}/trackly-frontend
-          tags: |
-            type=ref,event=branch
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          platforms: linux/amd64
+          load: true
+          tags: trackly-backend:smoke
       - name: Build frontend image
+        id: frontend
         uses: docker/build-push-action@v7
         with:
           context: ./frontend
-          file: ./frontend/Dockerfile
-          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
-          push: ${{ github.event_name != 'pull_request' }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
-          tags: ${{ steps.meta-frontend.outputs.tags }}
-          labels: ${{ steps.meta-frontend.outputs.labels }}
-      # The images above are built from the same Dockerfiles the Compose files
-      # reference, so resolving the configuration is enough here — a second
-      # `compose build` would only rebuild them.
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          platforms: linux/amd64
+          load: true
+          tags: trackly-frontend:smoke
+      - name: Exercise both API routes through the mounted Caddyfile
+        run: bash .github/scripts/tests/frontend-api.sh trackly-backend:smoke trackly-frontend:smoke
       - name: Validate the development Compose configuration
         run: docker compose -f docker-compose.dev.yaml config --quiet
 
@@ -326,9 +289,70 @@ jobs:
           test "$DATABASE" = success || exit 1
           test "$FRONTEND" = success || exit 1
           test "$DOCKER" = success || exit 1
-          # Browser smoke tests run for every pull request; other events skip them.
+          # Browser smoke tests run for pull requests and releases; other events skip them.
           case "$E2E" in
             success) ;;
-            skipped) test "$EVENT_NAME" != pull_request || exit 1 ;;
+            skipped) test "$EVENT_NAME" != pull_request && test "$EVENT_NAME" != release || exit 1 ;;
             *) exit 1 ;;
           esac
+
+  publish:
+    name: Publish versioned images
+    needs: passed
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io/${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require migration and rollback notes
+        run: python3 .github/scripts/validate-release.py < "$GITHUB_EVENT_PATH"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build backend image
+        id: backend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          platforms: linux/amd64,linux/arm64
+          outputs: type=image,name=${{ env.REGISTRY }}/trackly-backend,push-by-digest=true,name-canonical=true,push=true
+      - name: Build frontend image
+        id: frontend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          platforms: linux/amd64,linux/arm64
+          outputs: type=image,name=${{ env.REGISTRY }}/trackly-frontend,push-by-digest=true,name-canonical=true,push=true
+      - name: Smoke test release digests before assigning version tags
+        env:
+          BACKEND: ${{ steps.backend.outputs.digest }}
+          FRONTEND: ${{ steps.frontend.outputs.digest }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          bash .github/scripts/tests/frontend-api.sh "$REGISTRY/trackly-backend@$BACKEND" "$REGISTRY/trackly-frontend@$FRONTEND"
+          for part in backend frontend; do
+            image="$REGISTRY/trackly-$part"
+            digest="$BACKEND"
+            if [ "$part" = frontend ]; then digest="$FRONTEND"; fi
+            docker buildx imagetools create -t "$image:$version" "$image@$digest"
+            echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
+          done

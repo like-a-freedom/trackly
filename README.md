@@ -11,6 +11,7 @@ Trackly stores GPS tracks and lets people draw, import, inspect and share routes
 | Drawing, routing, hotkeys, drafts and saving | [Editor](docs/specs/editor.md) · [Road graph preparation and attribution](frontend/public/graphs/README.md) |
 | Permissions, import, duplication, measurements and export | [Tracks](docs/specs/tracks.md) · [Detail and categories OpenAPI](docs/api/track-detail.openapi.yaml) |
 | Google OIDC, migration and session rotation | [Authentication](docs/specs/auth.md) · [Login and renewal OpenAPI](docs/api/auth.openapi.yaml) |
+| Breaking changes, Caddy upgrade and rollback | [Release guide](docs/specs/releases.md) |
 | Setup, verification and deployment | [Operations](docs/specs/operations.md) · [Monitoring](observability/README.md) |
 
 Use [AGENTS.md](AGENTS.md) and [backend instructions](backend/AGENTS.md) for development. [ADRs](docs/adr/) record why decisions changed. [Backlog](BACKLOG.md) holds open work. See the [license](LICENSE) and retain the separate OpenStreetMap attribution for routing data.
