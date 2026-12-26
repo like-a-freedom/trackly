@@ -14,7 +14,7 @@ declare module 'leaflet' {
         buildSymbol(point: DecoratorDirectionPoint, latLngs: LatLng[], map: Map, index: number, total: number): Layer;
     }
     interface DecoratorPattern { offset?: number | string; repeat?: number | string; symbol: DecoratorSymbol; }
-    function polylineDecorator(polyline: Polyline, options: { patterns: DecoratorPattern[] }): Layer;
+    function polylineDecorator(polyline: Polyline | LatLngExpression[], options: { patterns: DecoratorPattern[] }): Layer;
 
     namespace Symbol {
         interface ArrowHeadOptions {

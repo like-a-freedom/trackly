@@ -166,6 +166,18 @@ describe('ClusterAdapter', () => {
 
   // ---- cleanup ----
   describe('cleanup', () => {
+    it('lets Leaflet detach its markers without corrupting their map pointers', () => {
+      const group = adapter.initialize();
+      const map = { off: vi.fn() };
+      const marker = { _map: map };
+      vi.spyOn(group, 'getLayers').mockReturnValue([marker]);
+      const remove = vi.spyOn(group, 'remove');
+      adapter.cleanup();
+      expect(remove).toHaveBeenCalledOnce();
+      expect(map.off).not.toHaveBeenCalled();
+      expect(marker._map).toBe(map);
+    });
+
     it('does not throw when no group', () => {
       expect(() => adapter.cleanup()).not.toThrow();
     });

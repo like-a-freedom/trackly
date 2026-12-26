@@ -1,5 +1,6 @@
 <template>
   <header
+    :inert="inert || undefined"
     class="editor-heading pointer-events-none relative flex shrink-0 items-center justify-between gap-2 text-ink"
   >
     <div class="editor-surface pointer-events-auto flex min-w-0 items-center gap-1 p-1">
@@ -160,6 +161,7 @@
   </header>
   <div
     v-if="routingMode === 'auto' && graphError"
+    :inert="inert || undefined"
     class="routing-alert flex flex-wrap items-center justify-center gap-x-3 bg-amber-50 px-3 text-sm text-ink"
     role="alert"
     data-testid="top-bar-status"
@@ -188,6 +190,7 @@ import { ArrowLeft, Check, Ellipsis, Keyboard, Pencil, Redo2, SlidersHorizontal,
 
 withDefaults(
   defineProps<{
+    inert?: boolean;
     trackName?: string;
     suggestedTrackName?: string;
     totalPoints?: number;

@@ -2,7 +2,6 @@
  * Composable that encapsulates all track-filter logic previously inlined in TrackMap.vue.
  */
 import { ref, computed, watch, toValue, type Ref } from "vue";
-import { useAdvancedDebounce } from "./useAdvancedDebounce";
 import { geoJsonFilter as pureGeoJsonFilter, type FilterState, type TrackFeature } from "../utils/trackFilter";
 
 interface Polyline {
@@ -26,13 +25,12 @@ interface UseTrackFiltersProps {
 
 interface UseTrackFiltersDeps {
     isTransitioning?: Ref<boolean>;
-    debouncedFilterUpdate?: () => void;
 }
 
 export function useTrackFilters(
     props: Ref<UseTrackFiltersProps> | UseTrackFiltersProps,
     emit: (event: string, ...args: unknown[]) => void,
-    { isTransitioning, debouncedFilterUpdate }: UseTrackFiltersDeps = {}
+    { isTransitioning }: UseTrackFiltersDeps = {}
 ) {
     // Normalize: works with both a Vue Ref (tests) and a reactive proxy (defineProps)
     const p = (): UseTrackFiltersProps => toValue(props) as UseTrackFiltersProps;
@@ -90,7 +88,7 @@ export function useTrackFilters(
                 });
             }
         },
-        { immediate: true, deep: true }
+        { immediate: true }
     );
 
     // ── Computed ranges (viewport-scoped) ───────────────────────────────────
@@ -310,41 +308,12 @@ export function useTrackFilters(
 
     // ── Filter change handlers ──────────────────────────────────────────────
 
-    const debouncedOnFilterChange = useAdvancedDebounce(
-        (newFilterState: unknown) => {
-            filterState.value = { ...newFilterState as FilterState };
-            if (debouncedFilterUpdate) debouncedFilterUpdate();
-            emit("filter-changed", newFilterState);
-        },
-        150,
-        { leading: false, trailing: true }
-    );
-
     function onFilterChange(newFilterState: FilterState): void {
-        try {
-            if (JSON.stringify(filterState.value) === JSON.stringify(newFilterState)) {
-                return;
-            }
-        } catch (_e) {
-            // If serialization fails, fall back to processing
-        }
-
-        if (import.meta.env.MODE === "test") {
-            filterState.value = { ...newFilterState };
-            if (debouncedFilterUpdate) debouncedFilterUpdate();
-            emit("filter-changed", newFilterState);
-        } else {
-            debouncedOnFilterChange(newFilterState);
-        }
+        // TrackFilterControl coalesces input. Apply the final state without another timer.
+        if (JSON.stringify(filterState.value) === JSON.stringify(newFilterState)) return;
+        filterState.value = { ...newFilterState };
+        emit("filter-changed", newFilterState);
     }
-
-    const batchedFilterUpdate = useAdvancedDebounce(
-        () => {
-            if (debouncedFilterUpdate) debouncedFilterUpdate();
-        },
-        50,
-        { leading: false, trailing: true }
-    );
 
     // ── Watch for changes in track ranges and initialise filter ─────────────
     watch(
@@ -357,14 +326,12 @@ export function useTrackFilters(
             maxSlope,
         ],
         ([minLen, maxLen, minElev, maxElev, minSlopeVal, maxSlopeVal]) => {
-            let hasUpdates = false;
 
             if (
                 filterState.value.lengthRange[0] === 0 &&
                 filterState.value.lengthRange[1] === 0
             ) {
                 filterState.value.lengthRange = [minLen, maxLen];
-                hasUpdates = true;
             }
 
             if (
@@ -372,7 +339,6 @@ export function useTrackFilters(
                 filterState.value.elevationGainRange[1] === 2000
             ) {
                 filterState.value.elevationGainRange = [minElev, maxElev];
-                hasUpdates = true;
             }
 
             if (
@@ -383,12 +349,8 @@ export function useTrackFilters(
                     filterState.value.slopeRange = [0, 20];
                 }
                 filterState.value.slopeRange = [minSlopeVal, maxSlopeVal];
-                hasUpdates = true;
             }
 
-            if (hasUpdates) {
-                batchedFilterUpdate();
-            }
         },
         { immediate: true }
     );
@@ -418,6 +380,5 @@ export function useTrackFilters(
         geoJsonFilter,
         filteredTracks,
         onFilterChange,
-        batchedFilterUpdate,
     };
 }

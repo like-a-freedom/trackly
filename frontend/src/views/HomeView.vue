@@ -9,7 +9,6 @@
       @retry-tracks="retryTracks"
       :zoom="zoom"
       :center="center"
-      :marker-lat-lng="markerLatLng"
       :url="url"
       :attribution="attribution"
       :active-track-id="activeTrackId"
@@ -24,6 +23,7 @@
       @map-ready="onMapReady"
       @update:center="handleCenterUpdate"
       @update:zoom="handleZoomUpdate"
+      @viewport-start="onViewportStart"
       @update:bounds="onBoundsUpdate"
       @track-click="onTrackClick"
       @track-mouse-over="onTrackMouseOver"
@@ -174,7 +174,7 @@ import {
   onBeforeUnmount,
   nextTick,
 } from "vue";
-import { useRouter } from "vue-router";
+import { onBeforeRouteLeave, useRouter } from "vue-router";
 import TrackMap from "../components/TrackMap.vue";
 import TrackTooltip from "../components/TrackTooltip.vue";
 import UploadForm from "../components/UploadForm.vue";
@@ -184,7 +184,7 @@ import SearchButton from "../components/SearchButton.vue";
 import GeolocationButton from "../components/GeolocationButton.vue";
 import MapZoomControl from "../components/MapZoomControl.vue";
 import LoginButton from "../components/LoginButton.vue";
-import { useTracks } from "../composables/useTracks";
+import { resetTracksCaches, useTracks } from "../composables/useTracks";
 import { useToastStore } from "../stores/toast.js";
 import { useSearchStore } from "../stores/search.js";
 import { useMapUrlState } from "../composables/useMapUrlState";
@@ -224,16 +224,11 @@ const initialState = mapUrlState.initializeFromUrl();
 const zoom = shallowRef(initialState.zoom);
 const center = shallowRef(initialState.center);
 
-// Flags to prevent reactive cycles during programmatic updates
-const isUpdatingProgrammatically = ref(false);
-const isUpdatingFromUrl = ref(false);
-const lastUserZoom = ref(null);
-const lastUserCenter = ref(null);
-
-const pendingZoomRestore = ref(null);
-const markerLatLng = ref(center.value);
-const bounds = ref(null);
-const mapInstance = ref(null); // Store map instance for invalidateSize on activation
+const bounds = shallowRef(null);
+const mapInstance = shallowRef(null);
+let active = true;
+let leaving = false;
+let lastHomePath = "";
 
 // Convert Leaflet LatLngBounds to domain Bounds for the useTracks API
 function toBounds(latLngBounds: { getSouthWest: () => { lng: number; lat: number }; getNorthEast: () => { lng: number; lat: number } } | null): Bounds | null {
@@ -264,6 +259,10 @@ const {
   tracksLoading,
   fetchTracksInBounds,
   fetchHeatmapInBounds,
+  cancelViewportRequests,
+  currentViewerIdentity,
+  clearViewport,
+  removeTrack,
   clearHeatmap,
   heatmapPoints,
   uploadTrack,
@@ -288,7 +287,7 @@ const searchQuery = computed({
     get: () => searchStore.searchQuery,
     set: (val) => { searchStore.searchQuery = val; }
 });
-const hasSearchState = () => searchStore.hasSearchState;
+let returnToSearch = false;
 const featureFlags = useFeatureFlagsStore();
 const activeTrackId = ref(null);
 
@@ -344,25 +343,7 @@ function loadMapPosition() {
 }
 
 // Debounced and throttled functions for performance
-// Increased debounce to 500ms to reduce multiple requests as recommended in optimization spec
-const debouncedFetchTracks = useAdvancedDebounce(
-  (bounds, filterState) => {
-    hideTooltip();
-    // Pass current zoom level for backend optimization
-    fetchTracksInBounds(bounds, buildTrackOptions(filterState));
-  },
-  500,
-  { leading: false, trailing: true, maxWait: 1000 }
-);
-
-const debouncedFetchHeatmap = useAdvancedDebounce(
-  (bounds, filterState) => {
-    if (!showHeatmap.value) return;
-    fetchHeatmapInBounds(bounds, buildHeatmapOptions(filterState));
-  },
-  500,
-  { leading: false, trailing: true, maxWait: 1000 }
-);
+const scheduleViewport = useAdvancedDebounce(() => loadViewport(), 500, { maxWait: 1000 });
 
 const throttledTooltipUpdate = useThrottle((event) => {
   updateTooltipPosition(event);
@@ -406,142 +387,132 @@ const mapReadyToShow = computed(() => {
 // Provide toast for child components
 provide("toast", toast);
 
-// Clear tooltip state when component is activated (returning from keep-alive)
-onActivated(() => {
-  // Clear any lingering tooltip state
+function suspendMap() {
+  if (!active) return;
+  active = false;
+  scheduleViewport.cancel();
+  mapUrlState.cancelPendingUpdate();
+  debouncedSavePosition.cancel();
+  cancelViewportRequests();
   hideTooltip();
+  saveMapPosition(center.value, zoom.value);
+}
 
-  // Invalidate map size to fix rendering issues after navigation
-  if (mapInstance.value) {
-    nextTick(() => {
-      mapInstance.value.invalidateSize({ animate: false });
-    });
-  }
-
-  // Check if we need to restore search state (returning from track details)
-  if (hasSearchState()) {
-    openSearch();
-  }
+// The route watcher runs only after a lazy destination finishes loading.
+onBeforeRouteLeave(() => {
+  leaving = true;
+  mapUrlState.cancelPendingUpdate();
+  // A moveend during lazy loading must not start another router.replace.
+  const resume = () => {
+    leaving = false;
+    offNavigation();
+    offError();
+  };
+  const offNavigation = router.afterEach(resume);
+  const offError = router.onError(resume);
 });
 
-// Clear tooltip state when component is deactivated (going to keep-alive)
-onDeactivated(() => {
-  // Clear tooltip state to prevent it from appearing when returning
-  hideTooltip();
-  // Save current map position when component is deactivated (debounced)
-  debouncedSavePosition();
+onDeactivated(suspendMap);
+onActivated(async () => {
+  if (active) return;
+  active = true;
+  const route = router.currentRoute.value;
+  // A gesture just before navigation may be newer than the history entry.
+  if (route.fullPath === lastHomePath) {
+    // Leaflet may finish a flight while KeepAlive has the map off screen.
+    const map = mapInstance.value;
+    if (map) {
+      const current = map.getCenter();
+      center.value = [current.lat, current.lng];
+      zoom.value = map.getZoom();
+    }
+    syncPosition();
+  } else {
+    applyUrlPosition();
+  }
+  if (returnToSearch && searchStore.hasSearchState) openSearch();
+  returnToSearch = false;
+  await nextTick();
+  if (!active || !mapInstance.value) return;
+  mapInstance.value.invalidateSize({ animate: false });
+  bounds.value = mapInstance.value.getBounds();
+  refreshTracks();
 });
 
 watch(error, (val) => {
-  if (val) showToast(val, "error");
+  if (active && val) showToast(val, "error");
 });
 
-// Clear tooltip when navigating away from this route
-watch(
-  () => router.currentRoute.value.path,
-  (newPath) => {
-    if (newPath !== "/") {
-      // Clear tooltip when leaving home page
-      hideTooltip();
-      // Save current map position when leaving home page (debounced)
-      debouncedSavePosition();
-    }
+watch(() => router.currentRoute.value, (route, previous) => {
+  if (previous.path === "/" && route.path !== "/") {
+    lastHomePath = previous.fullPath;
+    suspendMap();
+  } else if (active && route.path === "/") {
+    applyUrlPosition();
   }
-);
+});
 
-// Watch for URL parameter changes to update map state without causing flicker
-watch(
-  () => router.currentRoute.value.query,
-  (newQuery, oldQuery) => {
-    // Only process URL changes if they're different and not from our own updates
-    if (!isUpdatingProgrammatically.value && !isUpdatingFromUrl.value) {
-      const urlState = mapUrlState.parseUrlParams();
+function applyUrlPosition() {
+  mapUrlState.cancelPendingUpdate();
+  const state = mapUrlState.parseUrlParams();
+  if (state.hasValidParams) handleUrlStateChange({ ...state, source: "url" });
+}
 
-      // Only update if there are meaningful changes to prevent oscillation
-      const zoomChanged =
-        urlState.zoom && Math.abs(urlState.zoom - zoom.value) > 0.1;
-      const centerChanged =
-        urlState.center &&
-        (Math.abs(urlState.center[0] - center.value[0]) > 0.0001 ||
-          Math.abs(urlState.center[1] - center.value[1]) > 0.0001);
+watch(currentViewerIdentity, () => {
+  clearViewport();
+  returnToSearch = false;
+  clearSearchState();
+  refreshTracks();
+});
 
-      if (urlState.hasValidParams && (zoomChanged || centerChanged)) {
-        updateMapStateProgrammatically(urlState.zoom, urlState.center);
-      }
-    }
-  },
-  { deep: true }
-);
+function loadViewport(forceRefresh = false) {
+  const area = toBounds(bounds.value);
+  if (!active || !area) return;
+  const options = { ...buildViewportOptions(), forceRefresh };
+  fetchTracksInBounds(area, { ...options, mode: "overview" });
+  if (showHeatmap.value) fetchHeatmapInBounds(area, options);
+  else clearHeatmap();
+}
 
 function retryTracks() {
-  const area = toBounds(bounds.value);
-  if (area) fetchTracksInBounds(area, { ...buildTrackOptions(), forceRefresh: true });
+  scheduleViewport.cancel();
+  loadViewport(true);
 }
 
 function onMapReady(e) {
   const map = e.target || e;
-  mapInstance.value = map; // Save map instance for later use
+  mapInstance.value = map;
+  if (!active) return;
   bounds.value = map.getBounds();
-  const domainBounds = toBounds(bounds.value);
-  if (domainBounds) fetchTracksInBounds(domainBounds, buildTrackOptions());
-  if (showHeatmap.value) {
-    fetchHeatmapInBounds(toBounds(bounds.value), buildHeatmapOptions());
-  }
+  scheduleViewport.cancel();
+  loadViewport();
+}
+
+function onViewportStart() {
+  if (!active) return;
+  scheduleViewport.cancel();
+  cancelViewportRequests();
+  tracksLoading.value = true;
+  hideTooltip();
 }
 
 function onBoundsUpdate(newBounds) {
-  // Skip bounds updates during programmatic changes to prevent excessive API calls
-  if (isUpdatingProgrammatically.value) {
-    return;
-  }
-
-  // Update bounds immediately for visual responsiveness
+  if (!active) return;
   bounds.value = newBounds;
-
-  // Use debounced function for API calls
-  debouncedFetchTracks(toBounds(newBounds), currentFilterState.value);
-  debouncedFetchHeatmap(toBounds(newBounds), currentFilterState.value);
+  cancelViewportRequests();
+  tracksLoading.value = true;
+  hideTooltip();
+  scheduleViewport();
 }
 
-// Called when filters change in TrackMap/TrackFilterControl (bubbled up)
 function onFilterChanged(newFilterState) {
   currentFilterState.value = newFilterState;
   showHeatmap.value = !!newFilterState?.showHeatmap;
-  // Immediately refresh tracks to reflect server-side filters like "My tracks"
-  const domainBounds = toBounds(bounds.value);
-  if (domainBounds) {
-    fetchTracksInBounds(domainBounds, {
-      ...buildTrackOptions(newFilterState),
-      forceRefresh: true,
-    });
-    if (showHeatmap.value) {
-      fetchHeatmapInBounds(domainBounds, {
-        ...buildHeatmapOptions(newFilterState),
-        forceRefresh: true,
-      });
-    } else {
-      clearHeatmap();
-    }
-  }
+  hideTooltip();
+  retryTracks();
 }
 
-function buildTrackOptions(filterState = currentFilterState.value) {
-  if (!filterState) {
-    return { zoom: zoom.value, mode: "overview" };
-  }
-
-  return {
-    zoom: zoom.value,
-    mode: "overview",
-    mine: !!filterState.myTracks,
-    categories: filterState.categories,
-    lengthRange: filterState.rangeFiltersActive?.length === false ? undefined : filterState.lengthRange,
-    elevationGainRange: filterState.rangeFiltersActive?.elevation === false ? undefined : filterState.elevationGainRange,
-    slopeRange: filterState.rangeFiltersActive?.slope === false ? undefined : filterState.slopeRange,
-  };
-}
-
-function buildHeatmapOptions(filterState = currentFilterState.value) {
+function buildViewportOptions(filterState = currentFilterState.value) {
   if (!filterState) {
     return { zoom: zoom.value };
   }
@@ -590,11 +561,7 @@ function onTrackMouseOut(event) {
 
 // Helper function to hide tooltip consistently
 function hideTooltip() {
-  // Cancel any pending debounced operations
-  if (debouncedFetchTracks.pending()) {
-    // Don't cancel track fetching, just clean tooltip
-  }
-
+  throttledTooltipUpdate.cancel();
   tooltip.visible = false;
   tooltip.data = null;
   tooltip.x = 0;
@@ -612,13 +579,9 @@ function updateTooltipPosition(event) {
 }
 
 function refreshTracks() {
-  const domainBounds = toBounds(bounds.value);
-  if (domainBounds) {
-    fetchTracksInBounds(domainBounds, {
-      ...buildTrackOptions(),
-      forceRefresh: true, // Force refresh to bypass cache
-    });
-  }
+  resetTracksCaches();
+  hideTooltip();
+  retryTracks();
 }
 
 async function handleUpload({ file, name, categories }) {
@@ -672,92 +635,24 @@ async function handleDrop(event) {
   uploadForm.value?.handleDrop(event);
 }
 
-// Debounced state update to prevent excessive URL updates and map flicker
-const debouncedStateUpdate = useAdvancedDebounce(
-  (newZoom, newCenter) => {
-    if (!isUpdatingProgrammatically.value) {
-      mapUrlState.updateMapState(newZoom, newCenter);
-      // Save position only once after state is updated
-      debouncedSavePosition();
-    }
-  },
-  300,
-  { leading: false, trailing: true }
-);
+function syncPosition() {
+  if (!leaving) mapUrlState.updateMapState(zoom.value, center.value);
+  debouncedSavePosition();
+}
 
 function handleZoomUpdate(val) {
-  // Only update if valid and not already updating programmatically
-  if (
-    isValidZoom(val) &&
-    !isUpdatingProgrammatically.value &&
-    !isUpdatingFromUrl.value
-  ) {
-    // Prevent oscillation by checking if this is a meaningful change
-    if (
-      lastUserZoom.value !== null &&
-      Math.abs(val - lastUserZoom.value) < 0.1
-    ) {
-      return; // Too small change, likely from oscillation
-    }
-
-    lastUserZoom.value = val;
-    zoom.value = val;
-    // Use debounced update to prevent flicker
-    debouncedStateUpdate(val, center.value);
-  }
+  if (!active || !isValidZoom(val) || val === zoom.value) return;
+  zoom.value = val;
+  syncPosition();
 }
 
 function handleCenterUpdate(val) {
-  // Only update if valid and not already updating programmatically
-  if (
-    isValidLatLng(val) &&
-    !isUpdatingProgrammatically.value &&
-    !isUpdatingFromUrl.value
-  ) {
-    // Prevent oscillation by checking if this is a meaningful change
-    if (
-      lastUserCenter.value !== null &&
-      Math.abs(val[0] - lastUserCenter.value[0]) < 0.0001 &&
-      Math.abs(val[1] - lastUserCenter.value[1]) < 0.0001
-    ) {
-      return; // Too small change, likely from oscillation
-    }
-
-    lastUserCenter.value = [...val];
-    center.value = val;
-    // Use debounced update to prevent flicker
-    debouncedStateUpdate(zoom.value, val);
-  }
+  if (!active || !isValidLatLng(val)) return;
+  if (val[0] === center.value[0] && val[1] === center.value[1]) return;
+  center.value = val;
+  syncPosition();
 }
 
-// Function to update map state programmatically (from URL changes, navigation, etc)
-// without triggering URL updates or causing reactive cycles
-function updateMapStateProgrammatically(newZoom, newCenter) {
-  isUpdatingProgrammatically.value = true;
-  isUpdatingFromUrl.value = true;
-
-  if (isValidZoom(newZoom) && Math.abs(newZoom - zoom.value) > 0.1) {
-    lastUserZoom.value = newZoom;
-    zoom.value = newZoom;
-  }
-
-  if (
-    isValidLatLng(newCenter) &&
-    (Math.abs(newCenter[0] - center.value[0]) > 0.0001 ||
-      Math.abs(newCenter[1] - center.value[1]) > 0.0001)
-  ) {
-    lastUserCenter.value = [...newCenter];
-    center.value = [...newCenter]; // Create new array to trigger reactivity
-  }
-
-  // Reset flags after a delay to allow all updates to complete
-  setTimeout(() => {
-    isUpdatingProgrammatically.value = false;
-    isUpdatingFromUrl.value = false;
-  }, 100);
-}
-
-// Geolocation handling
 function onLocationFound({ latitude, longitude, error }) {
   if (error) {
     showToast(error, "error");
@@ -766,7 +661,10 @@ function onLocationFound({ latitude, longitude, error }) {
 
   if (isValidLatLng([latitude, longitude])) {
     // Center map on user location
-    updateMapStateProgrammatically(15, [latitude, longitude]);
+    if (!active) return;
+    zoom.value = 15;
+    center.value = [latitude, longitude];
+    syncPosition();
     showToast("Location found", "success", 2000);
   }
 }
@@ -787,6 +685,7 @@ async function onTrackSelected(track) {
 
   // One-shot marker so the upcoming track view is attributed to search.
   // Consumed by fetchTrackDetail; a map click clears it via clearSearchState().
+  returnToSearch = true;
   searchStore.markSelectedFromSearch(track.id);
 
   // Navigate to track detail route
@@ -794,18 +693,12 @@ async function onTrackSelected(track) {
   closeSearch();
 }
 
-// Track deletion handling
-function removeTrackLocally(id) {
-  if (!id) return;
-  // Remove matching polylines
-  polylines.value = polylines.value.filter((p) => p.properties?.id !== id);
-}
-
-// Track update handling
+// A save can finish after the map has already been restored from history.
 function handleTrackNameUpdated(event) {
   const { trackId, newName } = event || {};
   if (trackId && newName) {
     updateTrackInPolylines(trackId, { name: newName });
+    refreshTracks();
   }
 }
 
@@ -813,18 +706,15 @@ function handleTrackDescriptionUpdated(event) {
   const { trackId, newDescription } = event || {};
   if (trackId) {
     updateTrackInPolylines(trackId, { description: newDescription });
+    refreshTracks();
   }
 }
 
 function handleTrackDeleted(event) {
   const id = event?.id;
-  removeTrackLocally(id);
-  // Optionally refetch for consistency (cheap because bbox filtered)
+  if (!id) return;
+  removeTrack(id);
   refreshTracks();
-  // Clear any active tooltip related to removed track
-  if (activeTrackId.value === id) {
-    hideTooltip();
-  }
 }
 
 // Save map position before page unload
@@ -845,7 +735,7 @@ function handleUrlStateChange(event) {
 
     if (
       mapUrlState.isValidLatLng(newCenter) &&
-      (newCenter[0] !== center.value[0] || newCenter[1] !== center.value[1])
+      (Math.abs(newCenter[0] - center.value[0]) > 0.000001 || Math.abs(newCenter[1] - center.value[1]) > 0.000001)
     ) {
       center.value = [...newCenter];
     }
@@ -858,21 +748,19 @@ function handleUrlStateChange(event) {
 onMounted(() => {
   events.on("track-deleted", handleTrackDeleted);
   events.on("track-name-updated", handleTrackNameUpdated);
+  events.on("track-categories-updated", refreshTracks);
   events.on("track-description-updated", handleTrackDescriptionUpdated);
   window.addEventListener("beforeunload", handleBeforeUnload);
-
-  // Listen for URL state changes (browser back/forward, direct URL changes)
-  events.on("mapUrlStateChanged", handleUrlStateChange);
 });
 
 onBeforeUnmount(() => {
   events.off("track-deleted", handleTrackDeleted);
   events.off("track-name-updated", handleTrackNameUpdated);
+  events.off("track-categories-updated", refreshTracks);
   events.off("track-description-updated", handleTrackDescriptionUpdated);
   window.removeEventListener("beforeunload", handleBeforeUnload);
-  events.off("mapUrlStateChanged", handleUrlStateChange);
-  // Save final position before unmounting (immediate, no debouncing needed)
-  saveMapPosition(center.value, zoom.value);
+  suspendMap();
+  clearViewport();
 });
 </script>
 

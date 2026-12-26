@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue';
+import { ref, shallowRef, type Ref } from 'vue';
 
 export interface MapObjectResult {
     leafletMap: Ref<unknown>;
@@ -9,8 +9,8 @@ export interface MapObjectResult {
 }
 
 export function useMapObject(): MapObjectResult {
-    const leafletMap = ref(null);
-    const leafletInstance: Ref<unknown> = ref(null);
+    const leafletMap = shallowRef(null);
+    const leafletInstance: Ref<unknown> = shallowRef(null);
     const isUnmounting = ref(false);
 
     function getMapObject(context: string = ''): unknown {

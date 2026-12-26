@@ -394,9 +394,9 @@ let previousMyTracksValue = false;
 // Timeout for clearing pending state
 let pendingClearTimeout = null;
 
-// Also provide immediate emit for tests
+// Restore persisted filters before Leaflet requests the first viewport.
 const rangeFiltersActive = ref({length:false,elevation:false,slope:false});
-const emitFilter = (filterState) => {
+const emitFilter = (filterState, immediate = false) => {
   filterState = {...filterState, rangeFiltersActive:{...rangeFiltersActive.value}};
   // Check if myTracks filter specifically changed (this triggers server refetch)
   const myTracksChanged = filterState.myTracks !== previousMyTracksValue;
@@ -419,11 +419,10 @@ const emitFilter = (filterState) => {
     }, 1000);
   }
 
-  if (import.meta.env.MODE === 'test') {
-    // In test mode, emit immediately without debouncing
+  if (immediate || import.meta.env.MODE === 'test') {
+    debouncedEmitFilter.cancel();
     emit('update:filter', filterState);
   } else {
-    // In production, use debouncing
     debouncedEmitFilter(filterState);
   }
 };
@@ -703,7 +702,7 @@ onMounted(() => {
     slopeRange: slopeRange.value,
     myTracks: showMyTracks.value,
     showHeatmap: showHeatmap.value,
-  });
+  }, true);
 });
 
 watch(isOpen, (val) => {

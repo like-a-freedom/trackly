@@ -5,7 +5,7 @@
     class="fullscreen-map"
     :zoom="effectiveZoom"
     :center="effectiveCenter"
-    :options="{ zoomControl: false, preferCanvas: true }"
+    :options="mapOptions"
     @ready="onMapReady"
     @movestart="onMoveStart"
     @moveend="onMoveEnd"
@@ -13,27 +13,14 @@
     @zoomend="onZoomEnd"
   >
     <l-tile-layer :url="url" :attribution="attribution" />
-    <template
-      v-if="mapIsReady && shouldRenderGeoJson && displayMode === 'tracks'"
-    >
-      <l-geo-json
-        :key="layerKey"
-        :geojson="geojsonData"
-        :options="{ onEachFeature: onEachFeature, filter: geoJsonFilter }"
-        :options-style="geoJsonStyle"
-      />
-    </template>
-    <template
-      v-if="mapIsReady && shouldRenderGeoJson && displayMode === 'detail'"
-    >
-      <l-geo-json
-        :key="`detail-${layerKey}`"
-        :geojson="geojsonData"
-        :options="{ onEachFeature: onEachFeature, filter: geoJsonFilter }"
-        :options-style="geoJsonStyle"
-      />
-    </template>
-    <Teleport to="body">
+    <l-geo-json
+      v-if="shouldRenderGeoJson"
+      :key="layerKey"
+      :geojson="visibleGeoJson"
+      :options="geoJsonOptions"
+      :options-style="lineStyle"
+    />
+    <Teleport to="body" :disabled="!active">
       <TrackFilterControl
         v-if="!props.selectedTrackDetail"
         class="map-filter-control"
@@ -160,16 +147,14 @@ import {
 } from "@vue-leaflet/vue-leaflet";
 import {
   ref,
-  shallowRef,
-  onMounted,
-  onUnmounted,
+  onActivated,
+  onDeactivated,
+  onBeforeUnmount,
   computed,
   watch,
   nextTick,
-  getCurrentInstance,
   provide,
 } from "vue";
-import "leaflet.heat";
 import {
   getDetailPanelFitBoundsOptions,
   POLYLINE_WEIGHT_ACTIVE,
@@ -272,6 +257,7 @@ const emit = defineEmits([
   "update:center",
   "update:zoom",
   "update:bounds",
+  "viewport-start",
   "open-search",
   "filter-changed",
   "update:filtersOpen",
@@ -291,7 +277,9 @@ provide("mapAdapter", leafletAdapter);
 
 const mapBounds = ref(null);
 const mapKey = ref(0);
-const layerKey = ref(0); // For forcing GeoJSON layer re-renders when filter changes
+const mapOptions = { zoomControl: false, preferCanvas: true };
+const active = ref(true);
+const layerKey = ref(0);
 const mapIsReady = ref(false);
 const trackZoomAnimating = ref(false);
 const isTransitioning = ref(false); // Prevents filter changes during detail view transitions
@@ -326,43 +314,6 @@ function updateStableBounds(newBounds) {
   timeouts.boundsUpdateTimeout = setTimeout(() => {
     stableBounds.value = newBounds;
     timeouts.boundsUpdateTimeout = null;
-  }, 200);
-}
-
-// Debounced clustering update function
-// Uses a forward reference to updateClustering from useMapEvents
-let _updateClusteringRef = null;
-
-function debouncedUpdateClustering() {
-  timeouts.clearClusteringUpdateTimeout();
-
-  timeouts.clusteringUpdateTimeout = setTimeout(() => {
-    try {
-      if (_updateClusteringRef) _updateClusteringRef();
-    } catch (error) {
-      console.error("[TrackMap] Error in debounced clustering update:", error);
-    }
-  }, 100);
-}
-
-// Debounced filter update function with reduced re-rendering
-function debouncedFilterUpdate() {
-  timeouts.clearFilterUpdateTimeout();
-
-  timeouts.filterUpdateTimeout = setTimeout(() => {
-    try {
-      // Only force layer key update if we actually need to re-render the layers
-      // This prevents unnecessary re-renders that cause flicker
-      if (
-        !isTransitioning.value &&
-        mapIsReady.value &&
-        !isPanningOrZooming.value
-      ) {
-        layerKey.value += 1;
-      }
-    } catch (error) {
-      console.error("[TrackMap] Error in debounced filter update:", error);
-    }
   }, 200);
 }
 
@@ -421,8 +372,8 @@ const {
   globalMinElevationGain, globalMaxElevationGain, globalMinSlope, globalMaxSlope,
   globalCategories, hasElevationData, hasSlopeData,
   filterState, geoJsonFilter, filteredTracks,
-  onFilterChange, batchedFilterUpdate,
-} = useTrackFilters(props, emit, { isTransitioning, debouncedFilterUpdate });
+  onFilterChange,
+} = useTrackFilters(props, emit, { isTransitioning });
 
 // ── Segment highlight composable ──────────────────────────────────────────
 const {
@@ -449,11 +400,12 @@ const {
   onEachFeature, onGeoJsonClick, onGeoJsonMouseOver, onGeoJsonMouseOut,
   onMoveStart, onMoveEnd, onZoomStart, onZoomEnd,
   handleTrackSelected, handleTrackDeselected,
-  onLocationFound, onClusterClick, onClusterMarkerClick, updateClustering,
-} = useMapEvents({ props, emit, leafletAdapter, clusterAdapter, mapState, mapIsReady, isPanningOrZooming, isZoomAnimating, trackZoomAnimating, isTransitioning, stableBounds, highlightSegmentForMarker, removeMarkerPolyline, showMarkerPolyline, clearSegmentHighlight, performAutoPan, setTrackZoomAnimating, updateStableBounds, debouncedUpdateClustering, clustering, layerKey, getMapObject, displayMode, hoveredSegmentPolyline, isUnmounting, filteredTracks, mapBounds });
+  onLocationFound, onClusterClick, onClusterMarkerClick, updateClustering, cancelPendingEvents,
+} = useMapEvents({ props, emit, leafletAdapter, clusterAdapter, mapState, mapIsReady, isPanningOrZooming, isZoomAnimating, trackZoomAnimating, isTransitioning, stableBounds, highlightSegmentForMarker, removeMarkerPolyline, showMarkerPolyline, clearSegmentHighlight, performAutoPan, setTrackZoomAnimating, updateStableBounds, clustering, getMapObject, displayMode, hoveredSegmentPolyline, isUnmounting, filteredTracks, mapBounds });
 
-// Wire forward reference for debounced clustering updates
-_updateClusteringRef = updateClustering;
+const geoJsonOptions = { onEachFeature };
+// Leaflet's setStyle runs when the function identity changes, not when it reads a Vue prop.
+const lineStyle = computed(() => props.activeTrackId ? (feature) => geoJsonStyle(feature) : geoJsonStyle);
 
 
 function updateHeatmap() {
@@ -466,7 +418,7 @@ function updateHeatmap() {
   );
 }
 
-// Convert polylines to GeoJSON format (no filtering here - use native Leaflet filter)
+// Keep coordinate conversion independent of hover and filter changes.
 const geojsonData = computed(() => {
   if (!props.polylines || !props.polylines.length) {
     return {
@@ -516,7 +468,7 @@ function initializeClustering(map) {
     });
     clusterAdapter.on("mouseover", (e) => {
       const marker = e.layer || e.target;
-      if (marker.trackData && !marker.getAllChildMarkers && !isZoomAnimating.value) {
+      if (marker.trackData && !marker.getAllChildMarkers && !isZoomAnimating.value && filteredTracks.value.includes(marker.trackData)) {
         showMarkerPolyline(marker.trackData, map, marker);
         emit("trackMouseOver", marker.trackData, e.originalEvent || e);
       }
@@ -535,8 +487,7 @@ function initializeClustering(map) {
     // Set initial zoom level for clustering
     clustering.updateZoomLevel(leafletAdapter.getZoom());
 
-    // Perform initial clustering update with delay to ensure map is ready
-    setTimeout(() => { updateClustering(); }, 100);
+    updateClustering();
   } catch (error) {
     console.error("[TrackMap] Error initializing clustering:", error);
   }
@@ -544,11 +495,14 @@ function initializeClustering(map) {
 
 let mapResizeObserver;
 async function onMapReady(e) {
+  if (isUnmounting.value) return;
   try {
     const map = e; // Leaflet map instance
     if (map?.getContainer && typeof ResizeObserver !== 'undefined') {
       mapResizeObserver?.disconnect();
-      mapResizeObserver = new ResizeObserver(() => map.invalidateSize({pan:false}));
+      mapResizeObserver = new ResizeObserver(() => {
+        if (active.value && map.getContainer().isConnected) map.invalidateSize({ pan: false });
+      });
       mapResizeObserver.observe(map.getContainer());
     }
     if (!map || typeof map.getZoom !== "function") {
@@ -580,6 +534,7 @@ async function onMapReady(e) {
             : [preSelection.center.lat, preSelection.center.lng]
         );
         await nextTick();
+        if (isUnmounting.value) return;
         emit("update:zoom", preSelection.zoom);
       } else if (lastKnownGood.center && lastKnownGood.zoom !== undefined) {
         emit(
@@ -589,20 +544,19 @@ async function onMapReady(e) {
             : [lastKnownGood.center.lat, lastKnownGood.center.lng]
         );
         await nextTick();
+        if (isUnmounting.value) return;
         emit("update:zoom", lastKnownGood.zoom);
       }
       mapState.value.pendingRestoreCenterZoom = false;
     }
 
-    // Update current state
-    mapState.value.lastKnownGood.zoom = leafletAdapter.getZoom();
-    mapState.value.lastKnownGood.center = leafletAdapter.getCenter();
-
     // Keep attribution above the detail sheet and clear of the home toolbar.
     leafletAdapter.repositionAttribution(props.selectedTrackDetail ? "topleft" : "bottomleft");
 
-    // Also update preSelection values if no track is selected
+    // Reassigning the detail center would make LMap pan back after fitBounds.
     if (!props.selectedTrackDetail) {
+      mapState.value.lastKnownGood.zoom = leafletAdapter.getZoom();
+      mapState.value.lastKnownGood.center = leafletAdapter.getCenter();
       mapState.value.preSelection.zoom = mapState.value.lastKnownGood.zoom;
       mapState.value.preSelection.center = [
         ...mapState.value.lastKnownGood.center,
@@ -648,7 +602,8 @@ async function onMapReady(e) {
           "bounds:",
           props.bounds
         );
-        fitBoundsWithPadding(props.bounds, options);
+        // A newly mounted map has no previous position to animate from.
+        fitBoundsWithPadding(props.bounds, { ...options, animate: false });
       } catch (error) {
         console.error("[TrackMap] Error applying initial bounds:", error);
       }
@@ -709,79 +664,27 @@ watch(
   }
 );
 
-// Control when L-geo-json component should be rendered to prevent race conditions
-const shouldRenderGeoJson = computed(() => {
-  if (isUnmounting.value || !mapIsReady.value) return false;
+const visibleGeoJson = computed(() => ({
+  type: "FeatureCollection",
+  features: geojsonData.value.features.filter(feature => geoJsonFilter(feature, null)),
+}));
 
-  // Don't render during transitions to prevent unmount/remount race conditions
-  if (isTransitioning.value) return false;
+const shouldRenderGeoJson = computed(() =>
+  mapIsReady.value && !isUnmounting.value && !isTransitioning.value &&
+  displayMode.value !== "cluster" && visibleGeoJson.value.features.length > 0
+);
 
-  // ALWAYS keep tracks visible - don't hide during zoom/pan operations
-  // This prevents the flicker/migration issue
-  return !!(
-    geojsonData.value &&
-    geojsonData.value.features &&
-    geojsonData.value.features.length > 0 &&
-    (displayMode.value === "tracks" || displayMode.value === "detail")
-  );
+watch(filteredTracks, () => {
+  if (displayMode.value !== "cluster") return;
+  if (active.value || !filteredTracks.value.length) updateClustering();
 });
 
-// Watch for changes in filtered tracks to update clustering (debounced)
-watch(
-  () => filteredTracks.value,
-  () => {
-    if (clustering.clusterGroup.value && displayMode.value === "cluster") {
-      timeouts.clearTracksWatchTimeout();
-      timeouts.tracksWatchTimeout = setTimeout(() => {
-        if (!isUnmounting.value && !isPanningOrZooming.value) {
-          updateClustering();
-        }
-      }, 300);
-    }
-  },
-  { deep: true }
-);
+watch(displayMode, () => {
+  removeMarkerPolyline(getMapObject("displayModeChange"));
+  emit("trackMouseOut", {});
+  updateClustering();
+});
 
-// Watch for display mode changes to update clustering
-watch(
-  () => displayMode.value,
-  (newMode, oldMode) => {
-    if (newMode !== oldMode) {
-      // Remove polyline and restore marker if needed
-      const map = getMapObject("displayModeChange");
-      removeMarkerPolyline(map);
-      // Hide tooltip via event
-      const vm = getCurrentInstance();
-      if (vm && vm.emit) {
-        vm.emit("trackMouseOut", {});
-      } else if (emit) {
-        emit("trackMouseOut", {});
-      }
-      // Use debounced clustering update instead of immediate timeout
-      debouncedUpdateClustering();
-    }
-  }
-);
-
-// Watch for clustering configuration changes (less frequent)
-watch(
-  () => clustering.shouldCluster.value,
-  (shouldCluster) => {
-    // Use debounced clustering update for better performance
-    debouncedUpdateClustering();
-  }
-);
-
-// Watch for zoom animation state changes to clean up hover polylines
-watch(
-  () => isZoomAnimating.value,
-  (isAnimating) => {
-    if (isAnimating) {
-      const map = getMapObject("zoomAnimationWatch");
-      removeMarkerPolyline(map);
-    }
-  }
-);
 
 // Watch for bounds prop changes to fit track to bounds
 watch(
@@ -805,22 +708,11 @@ watch(
   { immediate: true }
 );
 
-watch(
-  () => [props.showHeatmap, props.heatmapPoints],
-  () => {
-    updateHeatmap();
-  },
-  { deep: true }
-);
+watch([() => props.showHeatmap, () => props.heatmapPoints], updateHeatmap);
 
 // Cleanup function for component unmounting
 function cleanup() {
   timeouts.clearAll();
-
-  // Clean up debounced filter functions
-  if (batchedFilterUpdate && batchedFilterUpdate.cancel) {
-    batchedFilterUpdate.cancel();
-  }
 
   // Clean up hover polylines
   const map = getMapObject("cleanup");
@@ -829,45 +721,35 @@ function cleanup() {
   }
   removeHeatmapLayer();
 
-  // Clear tracks watch timeout
-  timeouts.clearTracksWatchTimeout();
-
   // Clean up clustering resources
-  if (clustering.clusterGroup.value) {
-    clustering.cleanup();
-  }
+  clustering.cancelBatches();
   clusterAdapter.cleanup();
+  clustering.clusterGroup.value = null;
 }
 
-// Cleanup on unmount
-onUnmounted(() => {
+onDeactivated(() => {
+  active.value = false;
+  cancelPendingEvents();
+  timeouts.clearAll();
+  clustering.cancelBatches();
+  removeMarkerPolyline(getMapObject("cleanup"));
+});
+
+onActivated(() => {
+  if (active.value) return;
+  active.value = true;
+  updateClustering();
+});
+
+onBeforeUnmount(() => {
+  active.value = false;
+  isUnmounting.value = true;
   mapResizeObserver?.disconnect();
-  // Set unmounting flag to prevent further operations
   setUnmounting(true);
-
-  // Force clear zoom animation state to prevent issues
-  isZoomAnimating.value = false;
-
-  const map = getMapObject("cleanup");
-  if (map) {
-    // Stop any ongoing map animations
-    try {
-      leafletAdapter.stop();
-    } catch (error) {
-      console.warn("[TrackMap] Error stopping map animations:", error);
-    }
-
-    removeMarkerPolyline(map);
-  }
-
-  // Unbind the Leaflet adapter
-  leafletAdapter.setMap(null);
-
-  // Clear any pending zoom-related timeouts immediately
-  timeouts.clearAnimationTimeout();
-  timeouts.clearClusteringUpdateTimeout();
-
+  cancelPendingEvents();
+  // LMap removes its own listeners before stopping. map.stop() here emits a new moveend.
   cleanup();
+  leafletAdapter.setMap(null);
 
   // Cleanup E2E hooks
   e2eHooks.cleanup();
@@ -894,7 +776,7 @@ watch(
           // Use a dedicated function to perform auto-pan (test-friendly)
           nextTick(() => {
             try {
-              performAutoPan(newVal.latlng, map);
+              if (active.value && newVal === props.markerLatLng) performAutoPan(newVal.latlng, map);
             } catch (e) {
               // ignore
             }

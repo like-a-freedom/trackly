@@ -3,10 +3,9 @@
  * Enables shareable URLs by syncing zoom/center with query parameters
  */
 
-import { ref, watch, onMounted, onUnmounted, getCurrentInstance, type Ref } from 'vue';
+import { ref, getCurrentScope, onScopeDispose, type Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAdvancedDebounce } from './useAdvancedDebounce';
-import { events } from '../events';
 import type { LatLngTuple } from '@/types';
 
 /**
@@ -38,12 +37,6 @@ interface UrlParams {
     hasValidParams: boolean;
 }
 
-interface MapUrlStateChangedEvent {
-    zoom: number;
-    center: LatLngTuple;
-    source: string;
-}
-
 /**
  * Main composable for map URL state management
  */
@@ -62,10 +55,6 @@ export function useMapUrlState(options: UseMapUrlStateOptions = {}) {
     // Reactive state
     const isUpdatingFromUrl: Ref<boolean> = ref(false);
     const hasUrlParams: Ref<boolean> = ref(false);
-
-    // Track last update to prevent oscillation
-    const lastUpdateTime: Ref<number> = ref(0);
-    const MIN_UPDATE_INTERVAL = 150; // Minimum time between updates in ms
 
     /**
      * Parse URL parameters and validate them
@@ -102,11 +91,11 @@ export function useMapUrlState(options: UseMapUrlStateOptions = {}) {
     /**
      * Update URL with new map state (debounced)
      */
-    const debouncedUpdateUrl = useAdvancedDebounce((zoom: unknown, center: unknown) => {
+    const debouncedUpdateUrl = useAdvancedDebounce(async (zoom: unknown, center: unknown) => {
         const z = zoom as number;
         const c = center as LatLngTuple;
         // Prevent recursive updates
-        if (isUpdatingFromUrl.value) return;
+        if (isUpdatingFromUrl.value || (route.path && route.path !== '/')) return;
 
         try {
             const newQuery = {
@@ -123,7 +112,7 @@ export function useMapUrlState(options: UseMapUrlStateOptions = {}) {
                 currentQuery.lng !== newQuery.lng;
 
             if (hasChanged) {
-                router.replace({
+                await router.replace({
                     query: { ...currentQuery, ...newQuery }
                 });
             }
@@ -163,15 +152,6 @@ export function useMapUrlState(options: UseMapUrlStateOptions = {}) {
      * Batch update both zoom and center to URL
      */
     function updateMapState(zoom: number, center: LatLngTuple): void {
-        const now = Date.now();
-
-        // Prevent too rapid updates that can cause oscillation
-        if (now - lastUpdateTime.value < MIN_UPDATE_INTERVAL) {
-            return;
-        }
-
-        lastUpdateTime.value = now;
-
         if (!isValidZoom(zoom) || !isValidLatLng(center)) {
             return;
         }
@@ -196,6 +176,7 @@ export function useMapUrlState(options: UseMapUrlStateOptions = {}) {
      * Clear URL parameters (reset to base route)
      */
     function clearUrlParams(): void {
+        debouncedUpdateUrl.cancel();
         const { zoom, lat, lng, ...otherQuery } = route.query;
         router.replace({ query: otherQuery });
     }
@@ -207,47 +188,7 @@ export function useMapUrlState(options: UseMapUrlStateOptions = {}) {
         return window.location.href;
     }
 
-    // Watch for route changes to update map state
-    let routeUnwatch: (() => void) | null = null;
-
-    // Register route watcher only when used inside a component setup lifecycle
-    if (getCurrentInstance()) {
-        onMounted(() => {
-            // Set up route watcher with proper cleanup
-            routeUnwatch = watch(
-                () => route.query,
-                (newQuery, oldQuery) => {
-                    // Only react to map-related query changes
-                    const mapQueryChanged =
-                        newQuery.zoom !== oldQuery?.zoom ||
-                        newQuery.lat !== oldQuery?.lat ||
-                        newQuery.lng !== oldQuery?.lng;
-
-                    if (mapQueryChanged && !isUpdatingFromUrl.value) {
-                        // External route change (browser back/forward, direct URL change)
-                        const urlParams = parseUrlParams();
-                        if (urlParams.hasValidParams) {
-                            // Emit event for components to react to URL changes
-                            events.emit('mapUrlStateChanged', {
-                                zoom: urlParams.zoom,
-                                center: urlParams.center,
-                                source: 'url'
-                            });
-                        }
-                    }
-                },
-                { immediate: false }
-            );
-        });
-
-        onUnmounted(() => {
-            // Cleanup
-            if (routeUnwatch) {
-                routeUnwatch();
-            }
-            debouncedUpdateUrl.cancel();
-        });
-    }
+    if (getCurrentScope()) onScopeDispose(debouncedUpdateUrl.cancel);
 
     return {
         // State
@@ -256,6 +197,7 @@ export function useMapUrlState(options: UseMapUrlStateOptions = {}) {
 
         // Methods
         updateMapState,
+        cancelPendingUpdate: debouncedUpdateUrl.cancel,
         updateFromUrl,
         initializeFromUrl,
         clearUrlParams,

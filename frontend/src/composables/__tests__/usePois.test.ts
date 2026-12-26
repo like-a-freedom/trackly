@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { effectScope } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 
 const mockFetch = vi.fn();
@@ -191,4 +192,70 @@ describe('usePois', () => {
             expect(pois.error.value).toBeNull();
         });
     });
+    describe('overlapping requests', () => {
+        function deferred<T>() {
+            let resolve!: (value: T) => void;
+            const promise = new Promise<T>(done => { resolve = done; });
+            return { promise, resolve };
+        }
+        const poi = (id: string): Poi => ({ id, name: id, lat: 50, lng: 30 });
+        it('keeps the newest selection when an older response finishes last', async () => {
+            const first = deferred<Response>();
+            mockFetch.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ ok: true, json: async () => [poi('new')] });
+            const stale = pois.fetchTrackPois('old');
+            await pois.fetchTrackPois('new');
+            first.resolve({ ok: true, json: async () => [poi('old')] } as Response);
+            expect(await stale).toEqual([]);
+            expect(pois.pois.value).toEqual([poi('new')]);
+        });
+
+        it('removes the previous track places while the next selection loads', async () => {
+            pois.pois.value = [poi('old')];
+            mockFetch.mockResolvedValueOnce({ ok: true, json: async () => [poi('new')] });
+            const pending = pois.fetchTrackPois('new');
+            expect(pois.pois.value).toEqual([]);
+            await pending;
+            expect(pois.pois.value).toEqual([poi('new')]);
+        });
+        it('does not finish loading or expose an error from a superseded request', async () => {
+            const first = deferred<Response>();
+            const second = deferred<Response>();
+            mockFetch.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+            const stale = pois.fetchTrackPois('old');
+            const current = pois.fetchPoisInBbox('30,50,31,51');
+            first.resolve({ ok: false, status: 500 } as Response);
+            await stale;
+            expect(pois.loading.value).toBe(true);
+            expect(pois.error.value).toBeNull();
+            second.resolve({ ok: true, json: async () => ({ pois: [poi('new')], total: 1 }) } as Response);
+            await current;
+            expect(pois.pois.value).toEqual([poi('new')]);
+        });
+        it('clear aborts pending requests and prevents late POIs from reappearing', async () => {
+            const response = deferred<Response>();
+            mockFetch.mockReturnValueOnce(response.promise);
+            const pending = pois.fetchTrackPois('old');
+            await vi.waitFor(() => expect(mockFetch).toHaveBeenCalled());
+            const signal = mockFetch.mock.calls[0]?.[1]?.signal as AbortSignal;
+            pois.clearPois();
+            expect(signal?.aborted).toBe(true);
+            expect(pois.loading.value).toBe(false);
+            response.resolve({ ok: true, json: async () => [poi('old')] } as Response);
+            await pending;
+            expect(pois.pois.value).toEqual([]);
+        });
+        it('disposing the owner cancels requests and prevents a late commit', async () => {
+            const scope = effectScope();
+            const owned = scope.run(() => usePois())!;
+            const response = deferred<Response>();
+            mockFetch.mockReturnValueOnce(response.promise);
+            const pending = owned.fetchTrackPois('old');
+            scope.stop();
+            response.resolve({ ok: true, json: async () => [poi('old')] } as Response);
+            await pending;
+            expect(owned.pois.value).toEqual([]);
+            expect(owned.loading.value).toBe(false);
+        });
+    });
+
 });

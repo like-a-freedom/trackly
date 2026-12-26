@@ -329,6 +329,28 @@ describe("useTrackFilters", () => {
 
   // ── onFilterChange ───────────────────────────────────────────────────
   describe("onFilterChange", () => {
+    it("keeps the final filter when a user immediately reverses a change", () => {
+      vi.stubEnv("MODE", "production");
+      try {
+        const { onFilterChange, filterState } = setup();
+        const original = { ...filterState.value };
+        onFilterChange({ ...original, showHeatmap: true });
+        onFilterChange(original);
+        vi.advanceTimersByTime(600);
+        expect(filterState.value.showHeatmap).toBe(false);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("does not traverse every coordinate to update filter ranges", () => {
+      const readPoint = vi.fn(() => [55, 37]);
+      const track = makePoly();
+      Object.defineProperty(track.latlngs, 0, { get: readPoint });
+      expect(setup([track]).maxTrackLength.value).toBe(10);
+      expect(readPoint).not.toHaveBeenCalled();
+    });
+
     it("updates filterState and emits filter-changed in test mode", () => {
       const { onFilterChange, filterState, emitted } = setup();
       const newState = {

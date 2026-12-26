@@ -10,6 +10,7 @@ import { events } from '../../events';
 
 // Mock dependencies
 vi.mock('vue-router', () => ({
+  onBeforeRouteLeave: vi.fn(),
   useRoute: () => ({
     query: {},
     path: '/'
@@ -24,9 +25,13 @@ vi.mock('vue-router', () => ({
 }));
 
 vi.mock('../../composables/useTracks', () => ({
+  resetTracksCaches: vi.fn(),
   useTracks: () => ({
     polylines: { value: [] },
     fetchTracksInBounds: vi.fn(),
+    currentViewerIdentity: () => "guest",
+    cancelViewportRequests: vi.fn(),
+    clearViewport: vi.fn(),
     uploadTrack: vi.fn(),
     error: { value: null },
     updateTrackInPolylines: vi.fn()
@@ -63,7 +68,7 @@ vi.mock('../../composables/useAdvancedDebounce', () => ({
     debouncedFn.flush = vi.fn();
     return debouncedFn;
   },
-  useThrottle: (fn) => vi.fn(fn)
+  useThrottle: (fn) => Object.assign(vi.fn(fn), { cancel: vi.fn() })
 }));
 
 // Mock useMapUrlState
@@ -79,7 +84,7 @@ vi.mock('../../composables/useMapUrlState', () => ({
     parseUrlParams: vi.fn(() => ({ zoom: null, center: null })),
     isValidZoom: vi.fn((z) => z >= 0 && z <= 18),
     isValidLatLng: vi.fn((coords) => Array.isArray(coords) && coords.length === 2),
-    _debouncedUpdateUrl: { cancel: vi.fn() }
+    cancelPendingUpdate: vi.fn()
   })
 }));
 

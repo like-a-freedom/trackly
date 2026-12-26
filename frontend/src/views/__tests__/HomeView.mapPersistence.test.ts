@@ -25,9 +25,13 @@ vi.mock('vue-router', async (importOriginal) => {
 
 // Mock the composables
 vi.mock('../../composables/useTracks', () => ({
+    resetTracksCaches: vi.fn(),
     useTracks: () => ({
         polylines: { value: [] },
         fetchTracksInBounds: vi.fn(),
+        currentViewerIdentity: () => "guest",
+        cancelViewportRequests: vi.fn(),
+        clearViewport: vi.fn(),
         uploadTrack: vi.fn(),
         error: { value: null },
         updateTrackInPolylines: vi.fn()
@@ -59,7 +63,7 @@ vi.mock('../../composables/useAdvancedDebounce', () => ({
         debouncedFn.cancel = vi.fn();
         return debouncedFn;
     },
-    useThrottle: (fn) => vi.fn(fn)
+    useThrottle: (fn) => Object.assign(vi.fn(fn), { cancel: vi.fn() })
 }));
 
 vi.mock('../../utils/session', () => ({

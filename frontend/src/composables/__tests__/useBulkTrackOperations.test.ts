@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { events } from '../../events';
 import { http } from '../../http-instance';
 import { nextTick, ref } from 'vue';
 import { useBulkTrackOperations } from '../useBulkTrackOperations';
@@ -72,4 +73,20 @@ it('sends selected IDs to the current account bulk endpoints',async()=>{
  ids.value=['one']; await ops.bulkDelete();
  expect(http).toHaveBeenCalledWith('/api/account/tracks/bulk',expect.objectContaining({method:'DELETE'}));
  expect(remove).toHaveBeenCalledWith(['one']);
+});
+
+it('invalidates only confirmed deletions in the cached map and track cards', async () => {
+  vi.mocked(http).mockResolvedValue(Response.json({ deleted: ['one'] }));
+  const selectedIds = ref(['one', 'two']);
+  const operations = useBulkTrackOperations({
+    tracks: ref([]), selectedIds, allVisibleSelected: ref(true), someSelected: ref(true),
+    removeTracks: vi.fn(), confirm: vi.fn().mockResolvedValue(true),
+  });
+  const deleted = vi.fn();
+  const off = events.on('track-deleted', deleted);
+  try {
+    await operations.bulkDelete();
+    expect(deleted).toHaveBeenCalledExactlyOnceWith({ id: 'one' });
+    expect(selectedIds.value).toEqual(['two']);
+  } finally { off(); }
 });

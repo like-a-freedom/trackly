@@ -18,9 +18,13 @@ function isShown(element: Element): boolean {
 
 // Mock composables
 vi.mock('../../composables/useTracks', () => ({
+    resetTracksCaches: vi.fn(),
     useTracks: vi.fn(() => ({
         polylines: ref([]),
         fetchTracksInBounds: vi.fn(),
+        currentViewerIdentity: () => "guest",
+        cancelViewportRequests: vi.fn(),
+        clearViewport: vi.fn(),
         uploadTrack: vi.fn().mockResolvedValue({ success: true }),
         error: ref(null)
     }))
@@ -50,6 +54,7 @@ vi.mock('../../utils/session', () => ({
 
 // Mock vue-router
 vi.mock('vue-router', () => ({
+    onBeforeRouteLeave: vi.fn(),
     useRouter: vi.fn(() => ({
         currentRoute: ref({ path: '/' })
     })),

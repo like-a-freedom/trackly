@@ -3,6 +3,8 @@ import { isProxy, ref } from 'vue';
 import type { Feature, LineString } from 'geojson';
 // Exercise native Leaflet lifecycle rather than the global unit-test double.
 vi.unmock('leaflet');
+vi.unmock('leaflet.heat');
+import { HeatLayer } from 'leaflet.heat';
 import L from 'leaflet';
 import { createLeafletAdapter } from '../LeafletAdapter';
 import { useHeatmap } from '../../composables/useHeatmap';
@@ -73,29 +75,23 @@ describe('opaque layer handles with native Leaflet', () => {
     });
 });
 it('updates heatmap points when the maximum weight is unchanged', () => {
-    // jsdom cannot draw canvas: use native Leaflet lifecycle and the heat plugin's
-    // point-update contract, leaving only pixel rendering outside this test.
-    class HeatLayer extends L.Layer {
-        points: Array<[number, number, number]>;
-        constructor(points: Array<[number, number, number]>) { super(); this.points = points; }
-        onAdd(): this { return this; }
-        onRemove(): this { return this; }
-        setLatLngs(points: Array<[number, number, number]>): this { this.points = points; return this; }
-    }
-    let native: HeatLayer | undefined;
-    const heatLeaflet = L as typeof L & { heatLayer?: (points: Array<[number, number, number]>) => HeatLayer };
-    const previous = heatLeaflet.heatLayer;
-    heatLeaflet.heatLayer = points => { native = new HeatLayer(points); return native; };
+    // jsdom lacks canvas drawing, but the plugin and its coordinates must be real.
+    const add = vi.spyOn(HeatLayer.prototype, 'onAdd').mockImplementation(() => {});
+    const remove = vi.spyOn(HeatLayer.prototype, 'onRemove').mockImplementation(() => {});
     try {
         const adapter = createLeafletAdapter();
         adapter.setMap(map);
         const heatmap = useHeatmap(adapter);
         heatmap.updateHeatmapLayer([{ lat: 50, lon: 30, weight: 2 }], true, true, false, () => map);
-        const initialLayer = native;
+        expect(add).toHaveBeenCalledOnce();
+        const layer = add.mock.contexts[0] as HeatLayer;
         heatmap.updateHeatmapLayer([{ lat: 60, lon: 40, weight: 2 }, { lat: 61, lon: 41, weight: 1 }], true, true, false, () => map);
-        expect(native).toBe(initialLayer);
-        expect(native!.points).toEqual([[60, 40, 2], [61, 41, 1]]);
+        expect(add).toHaveBeenCalledOnce();
+        expect(layer.getBounds().toBBoxString()).toBe('40,60,41,61');
         heatmap.removeHeatmapLayer();
-        expect(map.hasLayer(native!)).toBe(false);
-    } finally { heatLeaflet.heatLayer = previous; }
+        expect(remove).toHaveBeenCalledOnce();
+    } finally {
+        add.mockRestore();
+        remove.mockRestore();
+    }
 });

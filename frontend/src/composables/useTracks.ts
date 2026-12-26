@@ -1,4 +1,4 @@
-import { computed, ref, type ComputedRef } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, type ComputedRef } from 'vue';
 import { useTracksStore } from '../stores/tracks';
 import { useSearchStore } from '../stores/search';
 import { useAuthStore } from '../stores/auth';
@@ -23,7 +23,7 @@ interface CachedData<T> {
 const CACHE_TTL = 30000;
 const HEATMAP_CACHE_TTL = 30000;
 
-// Module-level reset for test isolation (clears all instances)
+// Invalidate both datasets after a write or a viewer change.
 let globalBboxCache: LRUCache<CachedData<GeoJSON.FeatureCollection>> | null = null;
 let globalHeatmapCache: LRUCache<CachedData<unknown[]>> | null = null;
 
@@ -161,6 +161,32 @@ export function useTracks() {
     let currentController: AbortController | null = null;
     let heatmapController: AbortController | null = null;
 
+    function cancelViewportRequests() {
+        currentController?.abort();
+        heatmapController?.abort();
+        currentController = null;
+        heatmapController = null;
+        tracksLoading.value = false;
+    }
+
+    function clearHeatmap() {
+        heatmapController?.abort();
+        heatmapController = null;
+        store.heatmapPoints = [];
+    }
+
+    let detailController: AbortController | null = null;
+
+    function cancelTrackDetail() {
+        detailController?.abort();
+        detailController = null;
+    }
+
+    if (getCurrentScope()) {
+        onScopeDispose(cancelViewportRequests);
+        onScopeDispose(cancelTrackDetail);
+    }
+
     const polylines: ComputedRef<Polyline[]> = computed(() => store.polylines);
     const tracksCollection: ComputedRef<GeoJSON.FeatureCollection> = computed(() => store.tracksCollection);
     const heatmapPoints: ComputedRef<unknown[]> = computed(() => store.heatmapPoints);
@@ -170,6 +196,7 @@ export function useTracks() {
         store.error = null;
         if (!bounds) return;
         currentController?.abort();
+        currentController = null;
         tracksError.value = null;
         tracksLoading.value = false;
 
@@ -203,7 +230,7 @@ export function useTracks() {
             });
             if (!response.ok) throw new Error(`Failed to fetch tracks (/api/tracks, HTTP ${response.status})`);
             const data = await response.json().catch(() => null);
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted || viewerIdentity !== currentViewerIdentity()) return;
             if (data?.type === 'FeatureCollection' && Array.isArray(data.features)) {
                 setCachedTracks(cacheKey, data as GeoJSON.FeatureCollection);
                 store.updatePolylines(data as GeoJSON.FeatureCollection);
@@ -211,7 +238,7 @@ export function useTracks() {
                 throw new Error(`Invalid response from /api/tracks (HTTP ${response.status})`);
             }
         } catch (e: unknown) {
-            if (controller.signal.aborted || (e instanceof Error && e.name === 'AbortError')) return;
+            if (controller.signal.aborted || viewerIdentity !== currentViewerIdentity() || (e instanceof Error && e.name === 'AbortError')) return;
             store.error = e instanceof Error ? e.message : 'Unknown error fetching tracks';
             tracksError.value = store.error;
             store.polylines = [];
@@ -227,7 +254,8 @@ export function useTracks() {
     async function fetchHeatmapInBounds(bounds: Bounds, options: FetchTracksOptions = {}): Promise<void> {
         store.error = null;
         if (!bounds) return;
-        if (heatmapController) heatmapController.abort();
+        heatmapController?.abort();
+        heatmapController = null;
 
         const [swLat, swLng] = bounds.sw;
         const [neLat, neLng] = bounds.ne;
@@ -257,14 +285,16 @@ export function useTracks() {
         filterParams.set('bbox', bboxString);
         filterParams.set('zoom', String(zoom));
 
+        const controller = new AbortController();
+        heatmapController = controller;
         try {
-            heatmapController = new AbortController();
             const response = await http(`/api/tracks/heatmap?${filterParams.toString()}`, {
-                signal: heatmapController.signal,
+                signal: controller.signal,
                 headers: sessionHeaders(sessionId),
             });
             if (!response.ok) throw new Error('Failed to fetch heatmap data');
             const data = await response.json();
+            if (controller.signal.aborted || viewerIdentity !== currentViewerIdentity()) return;
             const points = Array.isArray(data) ? data : data?.points;
             if (Array.isArray(points)) {
                 store.heatmapPoints = points;
@@ -273,11 +303,11 @@ export function useTracks() {
                 store.heatmapPoints = [];
             }
         } catch (e: unknown) {
-            if (e instanceof Error && e.name === 'AbortError') return;
+            if (controller.signal.aborted || viewerIdentity !== currentViewerIdentity() || (e instanceof Error && e.name === 'AbortError')) return;
             store.error = e instanceof Error ? e.message : 'Unknown error fetching heatmap data';
             store.heatmapPoints = [];
         } finally {
-            heatmapController = null;
+            if (heatmapController === controller) heatmapController = null;
         }
     }
 
@@ -315,7 +345,11 @@ export function useTracks() {
 
     async function fetchTrackDetail(id: string, zoom: number | null = null, mode: string = 'detail'): Promise<unknown> {
         store.error = null;
+        cancelTrackDetail();
         if (!id) return null;
+        const viewer = currentViewerIdentity();
+        const controller = new AbortController();
+        detailController = controller;
         try {
             let endpoint = `/api/tracks/${id}`;
             const params = new URLSearchParams();
@@ -327,12 +361,17 @@ export function useTracks() {
             endpoint += `?${params.toString()}`;
 
             // Session header lets the backend attribute the view heartbeat.
-            const response = await http(endpoint, { headers: sessionHeaders(getSessionId()) });
+            const response = await http(endpoint, { headers: sessionHeaders(getSessionId()), signal: controller.signal });
             if (!response.ok) throw new Error(`Failed to fetch track detail: ${response.status}`);
-            return store.processTrackData(await response.json());
+            const data = await response.json();
+            if (controller.signal.aborted || viewer !== currentViewerIdentity()) return null;
+            return store.processTrackData(data);
         } catch (e: unknown) {
+            if (controller.signal.aborted || viewer !== currentViewerIdentity()) return null;
             store.error = e instanceof Error ? e.message : 'Unknown error fetching track detail';
             return null;
+        } finally {
+            if (detailController === controller) detailController = null;
         }
     }
 
@@ -395,10 +434,20 @@ export function useTracks() {
         tracksLoading,
         fetchTracksInBounds,
         fetchHeatmapInBounds,
-        clearHeatmap: () => { store.heatmapPoints = []; },
+        cancelViewportRequests,
+        currentViewerIdentity,
+        clearViewport() {
+            cancelViewportRequests();
+            store.updatePolylines({ type: 'FeatureCollection', features: [] });
+            store.heatmapPoints = [];
+            tracksError.value = null;
+        },
+        removeTrack: store.removeTrack,
+        clearHeatmap,
         uploadTrack,
         checkTrackDuplicate,
         fetchTrackDetail,
+        cancelTrackDetail,
         processTrackData: (d: Parameters<typeof store.processTrackData>[0]) => store.processTrackData(d),
         updateTrackInPolylines: (id: string, u: Record<string, unknown>) => store.updateTrackInPolylines(id, u),
         updateTrackCategories,

@@ -1,7 +1,7 @@
 // @ts-nocheck - Test mocks don't need full type fidelity
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount } from '@vue/test-utils';
-import { defineComponent, h, provide, shallowRef } from 'vue';
+import { defineComponent, h, provide, shallowRef, nextTick } from 'vue';
 
 // Mock the leaflet.markercluster plugin (not available in jsdom).
 const mockGroup = { addLayer: vi.fn(), clearLayers: vi.fn(), addLayers: vi.fn() };
@@ -56,4 +56,29 @@ describe('PoiClusterGroup inject race (stage 0.5b)', () => {
     expect(setIntervalSpy).not.toHaveBeenCalled();
     expect(setTimeoutSpy).not.toHaveBeenCalled();
   });
+  it('initializes when the provided map ref becomes ready after mount', async () => {
+    const map = shallowRef(null);
+    const fakeMap = { getZoom: () => 10, addLayer: vi.fn(), removeLayer: vi.fn() };
+    const wrapper = mount(PoiClusterGroup, { props: { pois: [] }, global: { provide: { leafletMap: map } } });
+    map.value = fakeMap;
+    await nextTick();
+    expect(fakeMap.addLayer).toHaveBeenCalledWith(mockGroup);
+    wrapper.unmount();
+    expect(fakeMap.removeLayer).toHaveBeenCalledWith(mockGroup);
+  });
+
+  it('moves the POI group to a replacement map and removes it from its owner', async () => {
+    const first = { getZoom: () => 10, addLayer: vi.fn(), removeLayer: vi.fn() };
+    const second = { getZoom: () => 10, addLayer: vi.fn(), removeLayer: vi.fn() };
+    const map = shallowRef(first);
+    const wrapper = mount(PoiClusterGroup, { props: { pois: [] }, global: { provide: { leafletMap: map } } });
+    expect(first.addLayer).toHaveBeenCalledWith(mockGroup);
+    map.value = second;
+    await nextTick();
+    expect(first.removeLayer).toHaveBeenCalledWith(mockGroup);
+    expect(second.addLayer).toHaveBeenCalledWith(mockGroup);
+    wrapper.unmount();
+    expect(second.removeLayer).toHaveBeenCalledWith(mockGroup);
+  });
+
 });

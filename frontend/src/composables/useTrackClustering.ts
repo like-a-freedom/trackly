@@ -1,4 +1,4 @@
-import { ref, computed, type Ref, type ComputedRef } from 'vue';
+import { ref, shallowRef, computed, type Ref, type ComputedRef } from 'vue';
 import L from 'leaflet';
 import { MarkerClusterGroup, type MarkerCluster, type MarkerClusterGroupOptions } from 'leaflet.markercluster';
 import type { LatLngTuple } from '@/types';
@@ -41,7 +41,15 @@ interface TrackData {
  * Handles conversion of track polylines to cluster markers and cluster management
  */
 export function useTrackClustering() {
-    const clusterGroup: Ref<MarkerClusterGroup | null> = ref(null);
+    const clusterGroup: Ref<MarkerClusterGroup | null> = shallowRef(null);
+    let batchGeneration = 0;
+    let batchFrame: number | null = null;
+
+    function cancelBatches(): void {
+        batchGeneration++;
+        if (batchFrame !== null) cancelAnimationFrame(batchFrame);
+        batchFrame = null;
+    }
     const isClusteringEnabled: Ref<boolean> = ref(true);
     const currentZoomLevel: Ref<number> = ref(10);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -150,6 +158,7 @@ export function useTrackClustering() {
      * Initialize cluster group with configuration and performance optimizations
      */
     function initializeClusterGroup(config: Partial<MarkerClusterGroupOptions> = {}): MarkerClusterGroup {
+        cancelBatches();
         const finalConfig = { ...clusterConfig.value, ...config };
 
         const group = new MarkerClusterGroup({
@@ -193,6 +202,8 @@ export function useTrackClustering() {
         filterFn: ((track: TrackData) => boolean) | null = null,
         strategy: 'center' | 'start' = 'center'
     ): void {
+        cancelBatches();
+        const generation = batchGeneration;
         if (!tracks || !cluster) return;
 
         try {
@@ -214,7 +225,8 @@ export function useTrackClustering() {
 
             // Process batches with requestAnimationFrame for smooth rendering
             function processBatch(batchIndex: number): void {
-                if (batchIndex >= batches.length) return;
+                if (generation !== batchGeneration || batchIndex >= batches.length) return;
+                batchFrame = null;
 
                 const batch = batches[batchIndex];
                 if (!batch) return;
@@ -236,7 +248,7 @@ export function useTrackClustering() {
 
                 // Process next batch
                 if (batchIndex + 1 < batches.length) {
-                    requestAnimationFrame(() => processBatch(batchIndex + 1));
+                    batchFrame = requestAnimationFrame(() => processBatch(batchIndex + 1));
                 }
             }
 
@@ -282,43 +294,12 @@ export function useTrackClustering() {
      * Clean up cluster group
      */
     function cleanup(): void {
-        try {
-            if (clusterGroup.value) {
-                // Remove all zoom animation event listeners first
-                if ((clusterGroup.value as unknown as { _map?: L.Map })._map) {
-                    (clusterGroup.value as unknown as { _map?: L.Map })._map?.off('zoomanim zoomend zoomstart', undefined, clusterGroup.value);
-                }
-
-                // Clear markers with proper event cleanup
-                if (clusterGroup.value.getLayers && clusterGroup.value.getLayers().length > 0) {
-                    const layers = clusterGroup.value.getLayers();
-                    layers.forEach(layer => {
-                        try {
-                            // Remove zoom animation listeners from individual markers
-                            if ((layer as unknown as { _map?: L.Map })._map) {
-                                (layer as unknown as { _map?: L.Map })._map?.off('zoomanim', (layer as unknown as { _animateZoom?: () => void })._animateZoom, layer);
-                                (layer as unknown as { _map?: L.Map | null })._map = null;
-                            }
-                        } catch (err) {
-                            console.warn('[useTrackClustering] Error cleaning up layer:', err);
-                        }
-                    });
-                    clusterGroup.value.clearLayers();
-                }
-
-                // Remove all event listeners from cluster group
-                const groupAsLayerGroup = clusterGroup.value as unknown as L.LayerGroup;
-                if (groupAsLayerGroup.off) {
-                    groupAsLayerGroup.off();
-                }
-
-                clusterGroup.value = null;
-            }
-        } catch (error) {
-            console.error('[useTrackClustering] Error in cleanup:', error);
-            // Force cleanup even on error
-            clusterGroup.value = null;
-        }
+        cancelBatches();
+        const group = clusterGroup.value;
+        clusterGroup.value = null;
+        if (!group) return;
+        group.clearLayers();
+        (group as unknown as L.LayerGroup).off();
     }
 
     return {
@@ -332,6 +313,7 @@ export function useTrackClustering() {
         shouldCluster,
 
         // Methods
+        cancelBatches,
         initializeClusterGroup,
         addTracksToCluster,
         createTrackMarker,

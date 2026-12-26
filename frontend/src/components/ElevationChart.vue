@@ -72,7 +72,7 @@
 <!-- eslint-disable vue/block-lang -->
 <script setup lang="ts">
 // @ts-nocheck - Complex Chart.js types and dynamic data shapes
-import { ref, computed, watch, shallowRef, onMounted, onBeforeUnmount, type PropType } from 'vue';
+import { ref, computed, watch, shallowRef, onMounted, onBeforeUnmount, onDeactivated, type PropType } from 'vue';
 import { formatPace } from '@/utils/format';
 import {sensorValues,paceValues,sampleMeters,profileAxis, cumulativeAscent, slopesAtPositions} from '@/utils/profileAxis';
 import { useRouter } from 'vue-router';
@@ -176,6 +176,24 @@ const router = useRouter();
 const isChartPointFixed = ref(false);
 const lastEmittedPoint = ref(null);
 let hoverRafId = null;
+let hoverTimeoutId: ReturnType<typeof setTimeout> | null = null;
+let pendingHoverPoint = null;
+
+function cancelPendingHover() {
+  if (hoverRafId !== null) cancelAnimationFrame(hoverRafId);
+  if (hoverTimeoutId !== null) clearTimeout(hoverTimeoutId);
+  hoverRafId = null;
+  hoverTimeoutId = null;
+  pendingHoverPoint = null;
+}
+
+function flushPendingHover() {
+  hoverRafId = null;
+  hoverTimeoutId = null;
+  const point = pendingHoverPoint;
+  pendingHoverPoint = null;
+  if (point) emit('chart-point-hover', point);
+}
 
 // Determine if we should use reduced FPS for performance
 const shouldReduceFPS = computed(() => {
@@ -200,23 +218,15 @@ function emitChartPointHover(payload) {
     return;
   }
   
-  // Cancel previous RAF if exists
-  if (hoverRafId) {
-    cancelAnimationFrame(hoverRafId);
-  }
+  pendingHoverPoint = payload;
+  if (hoverRafId !== null || hoverTimeoutId !== null) return;
   
   // Use RAF or fallback throttle based on performance criteria
   if (window.requestAnimationFrame && !shouldReduceFPS.value) {
-    hoverRafId = requestAnimationFrame(() => {
-      emit('chart-point-hover', payload);
-      hoverRafId = null;
-    });
+    hoverRafId = requestAnimationFrame(flushPendingHover);
   } else {
     // Reduced FPS mode - throttle to 33ms (~30 FPS)
-    setTimeout(() => {
-      emit('chart-point-hover', payload);
-      hoverRafId = null;
-    }, 33);
+    hoverTimeoutId = setTimeout(flushPendingHover, 33);
   }
 }
 
@@ -292,6 +302,7 @@ function togglePoint(index: number) {
   const fixed = !isChartPointFixed.value || index !== activeKeyboardIndex.value;
   const point = buildPayloadForIndex(index, fixed);
   if (!point) return;
+  cancelPendingHover();
   activeKeyboardIndex.value = index;
   isChartPointFixed.value = fixed;
   emit('chart-point-click', point);
@@ -368,10 +379,7 @@ function emitChartPointLeave(clearFixed = false) {
   lastEmittedPoint.value = null;
   
   // Cancel any pending RAF
-  if (hoverRafId) {
-    cancelAnimationFrame(hoverRafId);
-    hoverRafId = null;
-  }
+  cancelPendingHover();
   
   // If clearing fixed state, reset it
   if (clearFixed || !isChartPointFixed.value) {
@@ -714,7 +722,9 @@ watch([
   };
 }, { immediate: true });
 
-watch(() => [props.chartMode,props.elevationData,props.coordinateData], () => emitChartPointLeave(true));
+watch(() => [props.chartMode, props.elevationData, props.coordinateData, props.heartRateData,
+  props.temperatureData, props.paceData, props.speedData, props.timeData, props.slopeData, props.totalDistance],
+  () => emitChartPointLeave(true));
 
 function formatDataset(dataset) {
   if (!dataset) return 'Unknown';
@@ -801,12 +811,10 @@ onBeforeUnmount(() => {
   removeAfterEachHook?.();
   removeAfterEachHook = null;
   
-  // Cancel any pending RAF
-  if (hoverRafId) {
-    cancelAnimationFrame(hoverRafId);
-    hoverRafId = null;
-  }
+  emitChartPointLeave(true);
 });
+
+onDeactivated(() => emitChartPointLeave(true));
 
 // Expose internals for deterministic unit testing
 defineExpose({

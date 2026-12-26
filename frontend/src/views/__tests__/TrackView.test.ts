@@ -5,15 +5,6 @@ import type { VueWrapper } from '@vue/test-utils';
 import { nextTick, ref } from 'vue';
 import TrackView from '../TrackView.vue';
 
-// Disable debouncing to simplify timing in tests
-vi.mock('../../composables/useAdvancedDebounce', () => ({
-    useAdvancedDebounce: (fn) => {
-        const debounced = async (...args) => fn(...args);
-        debounced.cancel = () => {};
-        return debounced;
-    }
-}));
-
 // Mock router
 const mockRouter = {
     push: vi.fn().mockResolvedValue(undefined)
@@ -28,6 +19,8 @@ const mockRoute = {
 // Mock composables
 vi.mock('../../composables/useTracks', () => ({
     useTracks: () => ({
+        currentViewerIdentity: () => 'guest',
+        cancelTrackDetail: vi.fn(),
         fetchTrackDetail: vi.fn().mockResolvedValue({
             id: 'test-track-id',
             name: 'Test Track',
@@ -57,6 +50,7 @@ vi.mock('../../composables/useAuth', () => ({
 vi.mock('../../composables/usePois', () => ({
     usePois: () => ({
         pois: { value: [] },
+        clearPois: vi.fn(),
         fetchTrackPois: vi.fn().mockResolvedValue([])
     })
 }));

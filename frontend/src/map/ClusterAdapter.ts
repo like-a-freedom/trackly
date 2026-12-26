@@ -166,29 +166,15 @@ export function createClusterAdapter(config: ClusterConfig = {}): ClusterAdapter
     function cleanup(): void {
         if (!_group) return;
 
-        try {
-            // Remove zoom animation listeners from individual markers first
-            if ('getLayers' in _group && typeof _group.getLayers === 'function') {
-                const layers = _group.getLayers();
-                layers.forEach((layer) => {
-                    try {
-                        if ((layer as unknown as { _map?: L.Map })._map) {
-                            (layer as unknown as { _map?: L.Map })._map?.off('zoomanim', (layer as unknown as { _animateZoom?: () => void })._animateZoom, layer);
-                            (layer as unknown as { _map?: L.Map })._map = undefined;
-                        }
-                    } catch (_) { /* noop */ }
-                });
-                (_group as MarkerClusterGroup).clearLayers();
-            }
-
-            if ('off' in _group && typeof _group.off === 'function') {
-                (_group as unknown as L.LayerGroup).off();
-            }
-
-            (_group as unknown as L.Layer).remove();
-        } catch (_) { /* noop */ }
-
+        const group = _group as L.LayerGroup;
         _group = null;
+        try {
+            group.clearLayers();
+            group.off();
+            group.remove();
+        } catch (error) {
+            console.warn('[ClusterAdapter] Failed to remove cluster group', error);
+        }
     }
 
     // ----- public API -----

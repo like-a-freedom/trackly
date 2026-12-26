@@ -4,6 +4,17 @@ import { mount } from '@vue/test-utils';
 import TrackEditorTopBar from '../editor/TrackEditorTopBar.vue';
 
 describe('TrackEditorTopBar', () => {
+    it('blocks both the toolbar and routing controls until editor loading finishes', async () => {
+        const wrapper = mount(TrackEditorTopBar, {
+            props: { inert: true, routingMode: 'auto', graphError: 'Offline' },
+            global: { stubs: { RouterLink: true } },
+        });
+        expect(wrapper.findAll('[inert]')).toHaveLength(2);
+        await wrapper.setProps({ inert: false });
+        expect(wrapper.findAll('[inert]')).toHaveLength(0);
+        wrapper.unmount();
+    });
+
     it.each([{ savedTrackId:null, isDirty:false },{ savedTrackId:'saved', isDirty:true }])('explains unavailable exports without offering a stale download', async state => {
         const wrapper = mount(TrackEditorTopBar, {props:{...state,totalPoints:3},global:{stubs:{RouterLink:true}}});
         await wrapper.get('[data-testid="top-bar-overflow-toggle"]').trigger('click');

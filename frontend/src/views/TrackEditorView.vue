@@ -317,6 +317,10 @@ const profileExpanded = ref(false);
 const editor = useTrackEditor({ trackId: trackId.value });
 const { showConfirm } = useConfirm();
 async function confirmEditorLeave() {
+  if (editor.saving.value) {
+    showToast("Wait for the current save to finish.", "info");
+    return false;
+  }
   if (!editor.isDirty.value) return true;
   editor.flushDraft?.();
   return showConfirm({

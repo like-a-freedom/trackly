@@ -200,6 +200,7 @@ vi.mock('vue-router', () => {
         meta: {}
     };
     return {
+        onBeforeRouteLeave: vi.fn(),
         useRoute: () => route,
         useRouter: () => ({
             push: mockPush,

@@ -1,5 +1,5 @@
 import { flyToCluster } from "../utils/clusterFlight";
-import { nextTick } from "vue";
+import { getCurrentScope, nextTick, onScopeDispose } from "vue";
 import type { Ref } from "vue";
 import L from "leaflet";
 import { latLngBounds } from "leaflet";
@@ -43,13 +43,12 @@ interface UseMapEventsOptions {
     performAutoPan: (latlng: L.LatLngExpression, map: L.Map | null) => void;
     setTrackZoomAnimating: (value: boolean) => void;
     updateStableBounds: (bounds: L.LatLngBounds) => void;
-    debouncedUpdateClustering: () => void;
     clustering: {
         clusterGroup: Ref<unknown>;
+        cancelBatches: () => void;
         updateZoomLevel: (zoom: number) => void;
         addTracksToCluster: (tracks: unknown[], group: unknown, _null: unknown, strategy: string) => void;
     };
-    layerKey: unknown;
     getMapObject: (ctx?: string) => L.Map | null;
     displayMode: Ref<string>;
     hoveredSegmentPolyline: Ref<L.Polyline | null>;
@@ -77,6 +76,7 @@ interface UseMapEventsReturn {
     onClusterClick: (e: L.LeafletMouseEvent) => void;
     onClusterMarkerClick: (e: L.LeafletMouseEvent) => void;
     updateClustering: () => void;
+    cancelPendingEvents: () => void;
 }
 
 /**
@@ -104,9 +104,7 @@ export function useMapEvents({
     performAutoPan: _performAutoPan,
     setTrackZoomAnimating,
     updateStableBounds,
-    debouncedUpdateClustering: _debouncedUpdateClustering,
     clustering,
-    layerKey: _layerKey,
     getMapObject,
     displayMode,
     hoveredSegmentPolyline,
@@ -118,7 +116,8 @@ export function useMapEvents({
     // Internal timeout management (mirrors the original component-scoped vars)
     // -----------------------------------------------------------------------
     let clusteringUpdateTimeout: ReturnType<typeof setTimeout> | null = null;
-    let mapUpdateTimeout: ReturnType<typeof setTimeout> | null = null;
+    let highlightTimeout: ReturnType<typeof setTimeout> | undefined;
+    let restoreTimeout: ReturnType<typeof setTimeout> | undefined;
 
     function clearClusteringUpdateTimeout(): void {
         if (clusteringUpdateTimeout) {
@@ -127,12 +126,16 @@ export function useMapEvents({
         }
     }
 
-    function clearMapUpdateTimeout(): void {
-        if (mapUpdateTimeout) {
-            clearTimeout(mapUpdateTimeout);
-            mapUpdateTimeout = null;
-        }
+    function cancelPendingEvents(): void {
+        clearClusteringUpdateTimeout();
+        clearTimeout(highlightTimeout);
+        clearTimeout(restoreTimeout);
+        isZoomAnimating.value = false;
+        isPanningOrZooming.value = false;
     }
+
+    if (getCurrentScope()) onScopeDispose(cancelPendingEvents);
+
 
     // -----------------------------------------------------------------------
     // Internal helper – updateInitialMapState
@@ -259,7 +262,9 @@ export function useMapEvents({
     // 3. Move / zoom handlers
     // -----------------------------------------------------------------------
     function onMoveStart(e: L.LeafletEvent): void {
-        // Set panning state to optimize certain operations during pan
+        clearTimeout(highlightTimeout);
+        clearTimeout(restoreTimeout);
+        emit("viewport-start");
         isPanningOrZooming.value = true;
         // Remove hover polylines during move to prevent visual glitches
         const map = e.target as L.Map;
@@ -282,21 +287,23 @@ export function useMapEvents({
         const newCenter: [number, number] = [center_val.lat, center_val.lng];
         if (
             !props.center ||
-            Math.abs(newCenter[0] - props.center[0]) > 0.0001 ||
-            Math.abs(newCenter[1] - props.center[1]) > 0.0001
+            Math.abs(newCenter[0] - props.center[0]) > 0.000001 ||
+            Math.abs(newCenter[1] - props.center[1]) > 0.000001
         ) {
             emit("update:center", newCenter);
         }
 
         emit("update:bounds", mapBoundsLocal);
         updateInitialMapState(e);
-        updateClustering();
+        if (displayMode.value === "cluster") updateClustering();
 
-        // If we have a marker persisted, re-draw the segment highlight after pan ends
-        if (props.markerLatLng) {
-            // Delay slightly to let map repaint
-            setTimeout(() => {
-                highlightSegmentForMarker(props.markerLatLng!);
+        clearTimeout(highlightTimeout);
+        const marker = props.markerLatLng;
+        if (marker?.latlng) {
+            highlightTimeout = setTimeout(() => {
+                if (marker === props.markerLatLng && !isUnmounting.value && !isZoomAnimating.value) {
+                    highlightSegmentForMarker(marker);
+                }
             }, 150);
         }
     }
@@ -315,28 +322,9 @@ export function useMapEvents({
         // Update stable bounds with debouncing to reduce reactive updates
         updateStableBounds(map.getBounds());
 
-        // Debounced update of clustering and animation states
-        clearMapUpdateTimeout();
-        mapUpdateTimeout = setTimeout(() => {
-            try {
-                clustering.updateZoomLevel(currentZoom);
-
-                // Only emit zoom update if it's meaningfully different to prevent oscillation
-                if (Math.abs(currentZoom - (props.zoom ?? 0)) > 0.1) {
-                    emit("update:zoom", currentZoom);
-                }
-
-                // Clear zoom animating state after debounced update
-                isZoomAnimating.value = false;
-                updateClustering();
-            } catch (error) {
-                console.error("[useMapEvents] Error updating clustering zoom level:", error);
-                // Ensure states are cleared even on error
-                isZoomAnimating.value = false;
-            }
-        }, 100); // Slightly increased debounce time to prevent rapid-fire updates
-
-        emit("update:zoom", map.getZoom());
+        clustering.updateZoomLevel(currentZoom);
+        isZoomAnimating.value = false;
+        emit("update:zoom", currentZoom);
         updateInitialMapState(e);
     }
 
@@ -344,6 +332,7 @@ export function useMapEvents({
     // 4. Track selection / deselection
     // -----------------------------------------------------------------------
     async function handleTrackSelected(newDetail: { id: string }): Promise<void> {
+        clearTimeout(restoreTimeout);
         try {
             // If bounds prop is provided, let the bounds watch handle positioning
             // This prevents double-positioning and conflicts
@@ -397,8 +386,7 @@ export function useMapEvents({
                     mapState.value.preSelection.center
                 );
 
-                const ll = selectedPolyline.latlngs;
-                const polyLineBounds = latLngBounds(ll[0], ll[1]);
+                const polyLineBounds = latLngBounds(selectedPolyline.latlngs);
                 map.flyToBounds(polyLineBounds, {
                     ...getDetailPanelFitBoundsOptions(),
                     duration: 1.5,
@@ -422,8 +410,9 @@ export function useMapEvents({
 
                 mapBounds.value = null;
                 await nextTick();
-                const ll2 = selectedPolyline.latlngs;
-                mapBounds.value = latLngBounds(ll2[0], ll2[1]);
+                if (!isUnmounting.value && props.selectedTrackDetail === newDetail) {
+                    mapBounds.value = latLngBounds(selectedPolyline.latlngs);
+                }
             }
         } catch (error) {
             console.error("[useMapEvents] Error in handleTrackSelected:", error, {
@@ -434,6 +423,7 @@ export function useMapEvents({
 
     async function handleTrackDeselected(): Promise<void> {
         try {
+            clearTimeout(restoreTimeout);
             setTrackZoomAnimating(true);
             const map = getMapObject("handleTrackDeselected");
 
@@ -464,9 +454,8 @@ export function useMapEvents({
                 // Clean up hover polylines before starting flyTo
                 removeMarkerPolyline(map);
 
-                setTimeout(() => {
-                    // Double-check if component is still mounted
-                    if (isUnmounting.value) return;
+                restoreTimeout = setTimeout(() => {
+                    if (isUnmounting.value || props.selectedTrackDetail) return;
 
                     try {
                         map.flyTo(center, zoom, {
@@ -574,48 +563,29 @@ export function useMapEvents({
         const marker = (e.layer || e.target) as L.Marker & { trackData?: unknown; getAllChildMarkers?: unknown };
 
         // Check if this is an individual marker (not a cluster)
-        if (marker.trackData && !marker.getAllChildMarkers) {
+        if (marker.trackData && !marker.getAllChildMarkers && filteredTracks.value.includes(marker.trackData)) {
             // Emit track click event with track data
             emit("trackClick", marker.trackData, e);
         }
     }
 
     function updateClustering(): void {
-        if (!clustering.clusterGroup.value || displayMode.value === "detail") {
+        clearClusteringUpdateTimeout();
+        const group = clustering.clusterGroup.value;
+        if (!group || isUnmounting.value) return;
+        if (displayMode.value !== "cluster" || !filteredTracks.value.length) {
+            clustering.cancelBatches();
+            const cluster = group as { getLayers: () => unknown[]; clearLayers: () => void };
+            if (cluster.getLayers().length) cluster.clearLayers();
             return;
         }
 
-        // Clear any pending clustering updates to debounce
-        clearClusteringUpdateTimeout();
-
         clusteringUpdateTimeout = setTimeout(() => {
             clusteringUpdateTimeout = null;
-            // Keep the current layers intact until the camera has settled.
-            if (isPanningOrZooming.value || isZoomAnimating.value || isUnmounting.value) return;
-            try {
-                if (displayMode.value === "cluster") {
-                    // Add filtered tracks to cluster
-                    clustering.addTracksToCluster(
-                        filteredTracks.value,
-                        clustering.clusterGroup.value,
-                        null,
-                        "center" // Use center point strategy
-                    );
-                } else {
-                    // Clear clusters when showing individual tracks
-                    const clusterGroup = clustering.clusterGroup.value as unknown as { getLayers: () => { length: number }; clearLayers: () => void };
-                    if (
-                        clusterGroup.getLayers &&
-                        clusterGroup.getLayers().length > 0
-                    ) {
-                        clusterGroup.clearLayers();
-                    }
-                }
-            } catch (error) {
-                console.error("[useMapEvents] Error updating clustering:", error);
-            }
-            clusteringUpdateTimeout = null;
-        }, 150); // Debounce clustering updates by 150ms
+            if (isPanningOrZooming.value || isZoomAnimating.value || isUnmounting.value ||
+                displayMode.value !== "cluster" || group !== clustering.clusterGroup.value) return;
+            clustering.addTracksToCluster(filteredTracks.value, group, null, "center");
+        }, 150);
     }
 
     // -----------------------------------------------------------------------
@@ -640,5 +610,6 @@ export function useMapEvents({
         onClusterClick,
         onClusterMarkerClick,
         updateClustering,
+        cancelPendingEvents,
     };
 }

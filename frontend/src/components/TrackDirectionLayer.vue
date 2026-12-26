@@ -9,7 +9,7 @@
 
 <!-- eslint-disable vue/block-lang -->
 <script setup lang="ts">
-import { shallowRef, watch, onMounted, onUnmounted, inject, computed } from 'vue';
+import { shallowRef, watch, onMounted, onBeforeUnmount, inject, computed, unref, type MaybeRef } from 'vue';
 import { getArrowRepeatInterval } from '../utils/trackGeometry';
 import type { LatLngTuple } from '@/types';
 import type { DecoratorSymbol } from 'leaflet';
@@ -25,12 +25,18 @@ const props = withDefaults(defineProps<Props>(), {
   color: '#1976d2'
 });
 
-// Try to get map instance from parent
-const leafletMap = inject<{ value: { leafletObject?: L.Map; mapObject?: L.Map } | null }>('leafletMap', { value: null });
-
-// Store decorator reference for cleanup
+type InjectedMap = L.Map | { leafletObject?: L.Map; mapObject?: L.Map };
+const leafletMap = inject<MaybeRef<InjectedMap | null>>('leafletMap', null);
 const decorator = shallowRef<L.LayerGroup | L.Layer | null>(null);
-const polyline = shallowRef<L.Polyline | null>(null);
+let attachedMap: L.Map | null = null;
+let generation = 0;
+
+function getMapObject(): L.Map | null {
+  const map = unref(leafletMap);
+  if (!map) return null;
+  if ('getZoom' in map) return map;
+  return map.leafletObject || map.mapObject || null;
+}
 
 // Compute arrow interval based on zoom
 const arrowInterval = computed(() => getArrowRepeatInterval(props.zoom));
@@ -47,51 +53,43 @@ async function updateDecorator() {
     return;
   }
 
-  // Get the map instance
-  let map = null;
-  if (leafletMap?.value) {
-    map = leafletMap.value.leafletObject || leafletMap.value.mapObject;
-  }
-  
-  if (!map) {
-    // Try to find map from parent component
-    // This is a fallback if inject doesn't work
-    console.warn('[TrackDirectionLayer] Map instance not available via inject');
-    return;
-  }
+  const map = getMapObject();
+  if (!map) return;
+  const version = generation;
 
   try {
     // Dynamically import leaflet and polyline decorator
     const L = await import('leaflet');
+    if (version !== generation) return;
     
     // Try to import polyline decorator, fallback gracefully if not available
     let PolylineDecorator;
     try {
       await import('leaflet-polylinedecorator');
+      if (version !== generation) return;
       PolylineDecorator = L.default?.polylineDecorator || L.polylineDecorator;
-    } catch (e) {
+    } catch {
+      if (version !== generation) return;
       console.warn('[TrackDirectionLayer] leaflet-polylinedecorator not available, using fallback');
       // Use fallback arrow implementation
+      attachedMap = map;
       createFallbackArrows(map, L.default || L);
       return;
     }
 
     if (!PolylineDecorator) {
       console.warn('[TrackDirectionLayer] PolylineDecorator not found');
+      attachedMap = map;
       createFallbackArrows(map, L.default || L);
       return;
     }
 
-    // Create polyline (invisible, just for decoration)
     const LeafletLib = L.default || L;
-    polyline.value = LeafletLib.polyline(props.latlngs, {
-      opacity: 0,
-      weight: 0
-    });
+    attachedMap = map;
 
     // Create decorator with directional chevrons
     // Small white arrow heads pointing in direction of movement
-    decorator.value = PolylineDecorator(polyline.value, {
+    decorator.value = PolylineDecorator(props.latlngs, {
       patterns: [
         {
           offset: 30,
@@ -105,7 +103,9 @@ async function updateDecorator() {
               weight: 2.5,
               opacity: 0.9,
               lineCap: 'round',
-              lineJoin: 'round'
+              lineJoin: 'round',
+              className: 'track-direction-arrow',
+              interactive: false
             }
           }) || createArrowSymbol(LeafletLib)
         }
@@ -184,7 +184,7 @@ function createArrowSvg(rotation: number): string {
 function createArrowSymbol(L: typeof import('leaflet')): DecoratorSymbol {
   // Fallback if L.Symbol is not available
   return {
-    buildSymbol: function(dirPoint, latLngs, map, index, total) {
+    buildSymbol: function(dirPoint) {
       return L.marker(dirPoint.latLng, {
         icon: L.divIcon({
           className: 'direction-chevron',
@@ -200,59 +200,25 @@ function createArrowSymbol(L: typeof import('leaflet')): DecoratorSymbol {
 
 // Remove decorator from map safely
 function removeDecorator() {
+  generation++;
   if (decorator.value) {
     try {
-      // Check if decorator has a valid remove method and map reference
-      if (typeof decorator.value.remove === 'function') {
-        // For layerGroup, use removeFrom if available
-        if (typeof decorator.value.removeFrom === 'function') {
-          const map = leafletMap?.value?.leafletObject || leafletMap?.value?.mapObject;
-          if (map) {
-            decorator.value.removeFrom(map);
-          }
-        } else {
-          decorator.value.remove();
-        }
-      }
+      if (attachedMap) decorator.value.removeFrom(attachedMap);
     } catch (e) {
-      // Silently ignore cleanup errors - expected when navigating away
       console.debug('[TrackDirectionLayer] Cleanup decorator:', e instanceof Error ? e.message : e);
     }
     decorator.value = null;
   }
-  if (polyline.value) {
-    try {
-      if (typeof polyline.value.remove === 'function') {
-        polyline.value.remove();
-      }
-    } catch (e) {
-      // Silently ignore cleanup errors
-      console.debug('[TrackDirectionLayer] Cleanup polyline:', e instanceof Error ? e.message : e);
-    }
-    polyline.value = null;
-  }
+  attachedMap = null;
 }
 
 // Watch for changes and update decorator
-watch(
-  () => [props.latlngs, props.zoom, props.color],
-  () => {
-    updateDecorator();
-  },
-  { deep: true }
-);
+watch([() => props.latlngs, arrowInterval], updateDecorator);
 
-// Setup and cleanup
-onMounted(() => {
-  // Delay to ensure map is ready
-  setTimeout(() => {
-    updateDecorator();
-  }, 100);
-});
-
-onUnmounted(() => {
-  removeDecorator();
-});
+// The injected ref becomes ready after the parent creates its native map.
+watch(getMapObject, updateDecorator);
+onMounted(updateDecorator);
+onBeforeUnmount(removeDecorator);
 </script>
 
 <style>

@@ -49,7 +49,6 @@
           @keydown.enter="onEnter"
           @keydown.down.prevent="moveActive(1)"
           @keydown.up.prevent="moveActive(-1)"
-          @input="onInputChange"
         >
         <button
           v-if="searchQuery"
@@ -227,6 +226,7 @@ const isLoading = ref(false);
 const searchError = ref('');
 let requestVersion = 0;
 let searchController: AbortController | null = null;
+let disposed = false;
 function invalidateSearch() {
   requestVersion++;
   searchController?.abort();
@@ -284,6 +284,7 @@ function trapFocus(event: KeyboardEvent): void {
 // Move the visual selection without moving DOM focus, so the caret in the
 // input stays put while the option row is announced via aria-activedescendant.
 function moveActive(delta: number): void {
+  if (isLoading.value || !props.isVisible) return;
   const count = searchResults.value.length;
   if (count === 0) return;
   const next = activeIndex.value + delta;
@@ -304,10 +305,12 @@ watch(
           document.querySelector<HTMLElement>(".search-button") ?? null;
       }
       activeIndex.value = -1;
+      const version = requestVersion;
       nextTick(() => {
+        if (!props.isVisible || disposed) return;
         searchInput.value?.focus();
         // If we have saved search state, perform search to restore results
-        if (searchQuery.value.trim()) {
+        if (version === requestVersion && searchQuery.value.trim()) {
           performSearch();
         }
       });
@@ -316,6 +319,7 @@ watch(
       isLoading.value = false;
       // Return focus to whatever opened the dialog
       nextTick(() => {
+        if (props.isVisible || disposed) return;
         if (previouslyFocused?.isConnected) {
           previouslyFocused.focus();
         }
@@ -324,6 +328,7 @@ watch(
     }
     // Don't clear search state when closing - preserve it for restoration
   },
+  { immediate: true },
 );
 
 const formatDistance = (km: number): string => {
@@ -338,12 +343,17 @@ const onInputChange = () => {
   searchError.value = '';
   searchResults.value = [];
   activeIndex.value = -1;
-  isLoading.value = Boolean(searchQuery.value.trim());
+  isLoading.value = props.isVisible && Boolean(searchQuery.value.trim());
   if (isLoading.value) searchTimeout.value = setTimeout(performSearch, 300);
 };
 
+watch(searchQuery, (query, previous) => {
+  if (query.trim() !== previous.trim()) onInputChange();
+}, { flush: 'sync' });
+
 // Enter selects the highlighted result if there is one, otherwise it searches.
 const onEnter = (): void => {
+  if (searchController || !props.isVisible) return;
   const track = searchResults.value[activeIndex.value];
   if (track) {
     selectTrack(track);
@@ -353,7 +363,10 @@ const onEnter = (): void => {
 };
 
 const performSearch = async () => {
+  if (!props.isVisible || disposed) return;
   invalidateSearch();
+  searchResults.value = [];
+  activeIndex.value = -1;
   const query = searchQuery.value.trim();
   const version = requestVersion;
   if (!query) { searchResults.value = []; activeIndex.value = -1; isLoading.value = false; return; }
@@ -387,6 +400,8 @@ const handleRetrySearch = async () => {
 };
 
 const selectTrack = (track: Track): void => {
+  if (isLoading.value || !props.isVisible) return;
+  invalidateSearch();
   emit("track-selected", track);
 };
 
@@ -403,10 +418,13 @@ const clearSearch = () => {
 };
 
 const closeSearch = () => {
+  invalidateSearch();
+  isLoading.value = false;
+  activeIndex.value = -1;
   emit("close");
 };
 
-onBeforeUnmount(invalidateSearch);
+onBeforeUnmount(() => { disposed = true; invalidateSearch(); });
 </script>
 
 <style scoped>

@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import type { VueWrapper } from '@vue/test-utils';
 import { defineComponent, h, ref, type Ref } from 'vue';
+import { onBeforeRouteLeave } from 'vue-router';
 import TrackEditorView from '../TrackEditorView.vue';
 
 const mockRouter = {
@@ -428,6 +429,15 @@ describe('TrackEditorView keyboard shortcuts', () => {
         expect(mockEditor.setMode).toHaveBeenNthCalledWith(3, 'fragment');
         expect(mockEditor.setMode).toHaveBeenNthCalledWith(4, 'routing');
         expect(mockEditor.setMode).toHaveBeenNthCalledWith(5, 'trace');
+    });
+
+    it('keeps the editor mounted while its save is in flight', async () => {
+        const guard = vi.mocked(onBeforeRouteLeave).mock.calls.at(-1)[0];
+        mockEditor.saving.value = true;
+        await expect(guard()).resolves.toBe(false);
+        expect(showToast).toHaveBeenCalledWith(expect.stringContaining('save'), 'info');
+        mockEditor.saving.value = false;
+        await expect(guard()).resolves.toBe(true);
     });
 
     it('preserves undo redo and save shortcuts', async () => {

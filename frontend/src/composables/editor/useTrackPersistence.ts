@@ -1,6 +1,7 @@
 import { ref, type Ref } from 'vue';
 import type { Segment, Poi, LatLngTuple } from '@/types';
 import { getSessionId, sessionHeaders } from '../../utils/session';
+import { events } from '../../events';
 import { http } from '../../http-instance';
 import { getDefaultSegmentColor } from './trackGeometryUtils';
 
@@ -388,7 +389,8 @@ ${trkpts}
                     throw new Error(`HTTP ${resp.status}`);
                 }
 
-                // Also update metadata
+                // Geometry is already persisted even if a subsequent metadata write fails.
+                events.emit('track-geometry-updated', { id: store.savedTrackId });
                 await updateMetadata(store, headers);
                 await verifySavedTrack(store, headers, geojson, waypointsPayload);
 

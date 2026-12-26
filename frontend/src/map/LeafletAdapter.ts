@@ -13,7 +13,7 @@
 
 import L from 'leaflet';
 import { MarkerClusterGroup, type MarkerClusterGroupOptions } from 'leaflet.markercluster';
-import 'leaflet.heat';
+import { HeatLayer } from 'leaflet.heat';
 import type { Map, Layer, GeoJSON, Polyline } from 'leaflet';
 import type { LatLngTuple } from '@/types';
 import type {
@@ -144,19 +144,10 @@ export function createLeafletAdapter(): MapAdapter {
 
     function createHeatLayer(latlngs: Array<[number, number, number]>, options: HeatLayerOptions = {}): HeatmapLayer | null {
         if (!_map) return null;
-        if (typeof (L as unknown as { heatLayer?: unknown }).heatLayer !== 'function') return null;
-        const layer = (L as unknown as {
-            heatLayer: (points: Array<[number, number, number]>, opts: HeatLayerOptions) => {
-                addTo(map: unknown): unknown;
-                remove(): unknown;
-                setLatLngs(points: Array<[number, number, number]>): unknown;
-            };
-        }).heatLayer(latlngs, options);
-        if (layer && _map) {
-            (layer as unknown as { addTo(map: unknown): void }).addTo(_map);
-        }
+        const layer = new HeatLayer(latlngs, options);
         return {
-            ...wrapLeafletLayer(layer),
+            // The plugin declares Leaflet 2 generics, while this app uses Leaflet 1.9.
+            ...wrapLeafletLayer(layer as unknown as L.Layer),
             setPoints(points) { layer.setLatLngs(points); },
         };
     }

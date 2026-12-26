@@ -1,7 +1,7 @@
 // @ts-nocheck - Test mocks don't need full type fidelity
 vi.mock("../../utils/clusterFlight", () => ({flyToCluster:vi.fn()}));
 import { flyToCluster } from "../../utils/clusterFlight";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -15,6 +15,9 @@ vi.mock("../../utils/mapConstants.js", () => ({
   getDetailPanelFitBoundsOptions: vi.fn(() => ({ padding: [40, 40] })),
 }));
 
+import { effectScope } from "vue";
+import { latLngBounds } from "leaflet";
+import { useMapObject } from "../useMapObject";
 import { useMapEvents } from "../useMapEvents.js";
 import type { UseMapEventsOptions } from "../useMapEvents.js";
 
@@ -103,6 +106,7 @@ function createDefaults(overrides = {}) {
       },
     },
     updateZoomLevel: vi.fn(),
+    cancelBatches: vi.fn(),
     addTracksToCluster: vi.fn(),
   };
 
@@ -152,6 +156,68 @@ describe("useMapEvents", () => {
     vi.clearAllMocks();
     vi.mocked(window.matchMedia).mockReturnValue({matches:false} as MediaQueryList);
     deps = createDefaults() as UseMapEventsOptions;
+  });
+
+  describe("superseded gestures", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("signals a new viewport immediately and keeps fine pans at close zoom", () => {
+      const events = useMapEvents(deps);
+      events.onMoveStart({ target: mockMap });
+      expect(deps.emit).toHaveBeenCalledWith("viewport-start");
+      mockMap.getCenter.mockReturnValue({ lat: 50, lng: 14.00002 });
+      events.onMoveEnd({ target: mockMap });
+      expect(deps.emit).toHaveBeenCalledWith("update:center", [50, 14.00002]);
+    });
+
+    it("does not end a newer zoom or emit the old zoom twice", () => {
+      const events = useMapEvents(deps);
+      mockMap.getZoom.mockReturnValue(14);
+      events.onZoomEnd({ target: mockMap });
+      events.onZoomStart({ target: mockMap });
+      vi.advanceTimersByTime(200);
+      expect(deps.isZoomAnimating.value).toBe(true);
+      expect(deps.emit.mock.calls.filter(([name]) => name === "update:zoom")).toHaveLength(1);
+    });
+
+    it("never revives a cleared chart marker", () => {
+      const events = useMapEvents(deps);
+      deps.props.markerLatLng = { latlng: [50, 14] };
+      events.onMoveEnd({ target: mockMap });
+      deps.props.markerLatLng = null;
+      vi.advanceTimersByTime(200);
+      expect(deps.highlightSegmentForMarker).not.toHaveBeenCalled();
+    });
+
+    it("fits every point and cancels pending deselection when the next track opens", async () => {
+      const events = useMapEvents(deps);
+      deps.mapState.value.preSelection = { zoom: 12, center: [50, 14] };
+      await events.handleTrackDeselected();
+      deps.props.polylines[0].latlngs.push([51, 15]);
+      await events.handleTrackSelected({ id: "t1" });
+      vi.advanceTimersByTime(250);
+      expect(mockMap.flyTo).not.toHaveBeenCalled();
+      expect(latLngBounds).toHaveBeenCalledWith(deps.props.polylines[0].latlngs);
+    });
+
+    it("a detached map cannot schedule new layers or markers", () => {
+      const scope = effectScope();
+      const events = scope.run(() => useMapEvents(deps));
+      deps.props.markerLatLng = { latlng: [50, 14] };
+      events.onMoveEnd({ target: mockMap });
+      events.onZoomEnd({ target: mockMap });
+      scope.stop();
+      vi.advanceTimersByTime(500);
+      expect(deps.highlightSegmentForMarker).not.toHaveBeenCalled();
+      expect(deps.clustering.addTracksToCluster).not.toHaveBeenCalled();
+    });
+
+    it("preserves native Leaflet map identity", () => {
+      const map = useMapObject();
+      map.setMapInstance(mockMap);
+      expect(map.leafletInstance.value).toBe(mockMap);
+    });
   });
 
   it("returns all expected handler functions", () => {
@@ -404,9 +470,17 @@ describe("useMapEvents", () => {
   });
 
   describe("onClusterMarkerClick", () => {
+    it("ignores an obsolete marker while new filter results are awaiting a redraw", () => {
+      const { onClusterMarkerClick } = useMapEvents(deps);
+      deps.filteredTracks.value = [{ id: "new" }];
+      onClusterMarkerClick({ layer: { trackData: { id: "old" } } });
+      expect(deps.emit).not.toHaveBeenCalled();
+    });
+
     it("emits trackClick for individual marker", () => {
       const { onClusterMarkerClick } = useMapEvents(deps);
       const trackData = { id: "t1" };
+      deps.filteredTracks.value = [trackData];
       const marker = { trackData, getAllChildMarkers: undefined };
       const event = { layer: marker };
       onClusterMarkerClick(event);
@@ -474,10 +548,20 @@ describe("useMapEvents", () => {
   // updateClustering
   // -----------------------------------------------------------------------
   describe("updateClustering", () => {
-    it("does nothing when displayMode is detail", () => {
+    it("removes old markers synchronously when the visible set is cleared", () => {
+      const group = deps.clustering.clusterGroup.value;
+      group.getLayers.mockReturnValue([{}]);
+      deps.filteredTracks.value = [];
+      useMapEvents(deps).updateClustering();
+      expect(group.clearLayers).toHaveBeenCalledOnce();
+      expect(deps.clustering.cancelBatches).toHaveBeenCalledOnce();
+    });
+
+    it("cancels cluster batches when displayMode is detail", () => {
       deps.displayMode.value = "detail";
       const { updateClustering } = useMapEvents(deps);
       updateClustering();
+      expect(deps.clustering.cancelBatches).toHaveBeenCalledOnce();
       expect(deps.clustering.addTracksToCluster).not.toHaveBeenCalled();
     });
 
@@ -516,6 +600,7 @@ describe("useMapEvents", () => {
       };
 
       const { onClusterMarkerClick } = useMapEvents(deps);
+      deps.filteredTracks.value = [mockMarker.trackData];
       onClusterMarkerClick(mockEvent);
 
       expect(deps.emit).toHaveBeenCalledWith('trackClick', mockMarker.trackData, mockEvent);

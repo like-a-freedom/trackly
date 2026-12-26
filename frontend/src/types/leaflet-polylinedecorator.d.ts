@@ -13,12 +13,12 @@ declare module 'leaflet-polylinedecorator' {
     }
 
     class PolylineDecorator extends L.Layer {
-        constructor(polyline: L.Polyline, options?: PolylineDecoratorOptions);
-        setPaths(polyline: L.Polyline): this;
+        constructor(polyline: L.Polyline | L.LatLngExpression[], options?: PolylineDecoratorOptions);
+        setPaths(polyline: L.Polyline | L.LatLngExpression[]): this;
         setPatterns(patterns: PatternOptions[]): this;
     }
 
-    function polylineDecorator(polyline: L.Polyline, options?: PolylineDecoratorOptions): PolylineDecorator;
+    function polylineDecorator(polyline: L.Polyline | L.LatLngExpression[], options?: PolylineDecoratorOptions): PolylineDecorator;
 
     export { PolylineDecorator, polylineDecorator };
     export default PolylineDecorator;

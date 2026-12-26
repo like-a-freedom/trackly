@@ -176,7 +176,6 @@ import { events } from "../events";
 import { useSearchStore } from "../stores/search.js";
 import { useTrackViewE2E } from "../composables/useTrackViewE2E";
 import { getSessionId } from "../utils/session";
-import { useAdvancedDebounce } from "../composables/useAdvancedDebounce";
 import { isLoopTrack } from "../utils/trackGeometry";
 import { extractSegments, calculateBounds } from "../utils/coordinates";
 import { getColorForId } from "../utils/trackColors";
@@ -237,16 +236,13 @@ const track = shallowRef<{
   [key: string]: unknown;
 } | null>(null); // Use shallowRef for better performance
 const sessionId = getSessionId();
-const lastFetchZoom = ref(null); // Track last zoom used for fetching to avoid duplicates
-const lastFetchAt = ref(null); // Timestamp of last successful/started fetch for throttling
-const isInitialLoad = ref(true); // Track if this is the first load to prevent redundant fetches
 const currentTrackId = ref(null); // Track current processing track ID to prevent race conditions
-const mapStabilizationTimer = ref(null); // Timer to wait for map stabilization
 const offElevationUpdated = ref(null); // Cleanup fn for events.on('track-elevation-updated')
-const STABILIZATION_DELAY = 3000; // 3 seconds to wait for map auto-zoom to stabilize
 const lastPoiFetchedTrackId = ref(null); // Track which track ID has had POIs fetched to prevent duplicates
 const mapIsReady = ref(false); // Track if map is ready for POI clustering
 const fetchingTrack = ref(false); // Prevent duplicate track fetches
+let requestGeneration = 0;
+let viewActive = true;
 
 // Site URL for SEO
 const SITE_URL = window.location.origin;
@@ -319,25 +315,25 @@ const headConfig = computed(() => {
 useHead(headConfig);
 
 // Use tracks composable
-const { fetchTrackDetail } = useTracks();
+const { fetchTrackDetail, cancelTrackDetail, currentViewerIdentity } = useTracks();
 
 // Use POIs composable
-const { pois, fetchTrackPois } = usePois();
+const { pois, fetchTrackPois, clearPois } = usePois();
 
 // Use search state to determine where to return
 const searchStore = useSearchStore();
 const hasSearchState = () => searchStore.hasSearchState;
 const { restoreSearchState } = searchStore;
 
-// Debounced track fetching with zoom and mode support
-const debouncedFetchTrack = useAdvancedDebounce(
-  async (id, zoomLevel) => {
+// Profile data keeps original geometry and sample indices at every zoom.
+async function loadTrack(id, generation) {
+    const isCurrent = () => viewActive && generation === requestGeneration && id === trackId.value;
     try {
       // Always use the current route ID as the source of truth
-      const currentRouteId = route.params.id;
+      const currentRouteId = trackId.value;
 
       // Check if this request is still relevant (prevent race conditions)
-      if (id !== currentRouteId) {
+      if (!isCurrent()) {
         console.log(
           `Skipping fetch for ${id} - current route track is ${currentRouteId}`
         );
@@ -345,10 +341,10 @@ const debouncedFetchTrack = useAdvancedDebounce(
       }
 
       // Keep original sample and coordinate indices across zoom changes.
-      const trackData = await fetchTrackDetail(id, zoomLevel, "profile");
+      const trackData = await fetchTrackDetail(id, null, "profile");
 
       // Double-check if this is still the current route track
-      if (id !== route.params.id) {
+      if (!isCurrent()) {
         console.log(
           `Discarding fetch result for ${id} - current route track is ${route.params.id}`
         );
@@ -377,36 +373,30 @@ const debouncedFetchTrack = useAdvancedDebounce(
         // and getDetailPanelFitBoundsOptions(). We don't set center/zoom here to avoid
         // conflicting with fitBounds which properly accounts for the detail panel.
 
-        // Fetch POIs for this track (only once per track)
-        if (
-          track.value &&
-          track.value.id &&
-          lastPoiFetchedTrackId.value !== track.value.id
-        ) {
-          console.log(`[TrackView] Fetching POIs for track ${track.value.id}`);
-          lastPoiFetchedTrackId.value = track.value.id; // Mark as fetched
-          fetchTrackPois(track.value.id).catch((err) => {
-            console.error("[TrackView] Failed to fetch POIs:", err);
-            // Don't fail the whole view if POI fetch fails
-          });
-        }
+        fetchPlaces(track.value.id);
       }
     } catch (error) {
       console.error("Failed to fetch track:", error);
       // Only clear track if this was for the current route track
-      if (id === route.params.id) {
+      if (isCurrent()) {
         track.value = null;
       }
     } finally {
       // Only update loading state if this was for the current route track
-      if (id === route.params.id) {
+      if (isCurrent()) {
         loading.value = false;
       }
     }
-  },
-  300,
-  { leading: false, trailing: true }
-);
+}
+
+function fetchPlaces(id) {
+  if (!viewActive || lastPoiFetchedTrackId.value === id) return;
+  lastPoiFetchedTrackId.value = id;
+  fetchTrackPois(id).catch((error) => {
+    console.error("[TrackView] Failed to fetch POIs:", error);
+    if (viewActive && track.value?.id === id) lastPoiFetchedTrackId.value = null;
+  });
+}
 
 // Computed polylines for TrackMap (converted from track data)
 const segmentColors = computed(() =>
@@ -560,13 +550,10 @@ const toast = computed(() => ({
 }) as { message: string; type: 'info' | 'success' | 'warning' | 'error'; duration: number });
 provide("toast", toast);
 
-async function fetchTrack(
-  zoomLevel = null,
-  forceTrackId = null,
-  options = { force: false }
-) {
+async function fetchTrack(forceTrackId = null) {
   // Use explicit track ID or current route track ID
   const id = forceTrackId || trackId.value;
+  if (!viewActive) return;
   if (!id) {
     console.error("No track ID provided");
     track.value = null;
@@ -582,77 +569,15 @@ async function fetchTrack(
     return;
   }
 
-  // Prevent fetching if this track is already being processed
-  if (currentTrackId.value === id && !isInitialLoad.value) {
-    console.log(`Already processing track ${id}, skipping duplicate fetch`);
-    return;
-  }
-
-  // Use debounced function for performance
-  const currentZoom = zoomLevel || zoom.value || 10;
-  const roundedZoom = Math.round(currentZoom);
-
-  // Throttle repeated fetches for same track/zoom (unless forced)
-  const now = Date.now();
-  if (
-    !options.force &&
-    !isInitialLoad.value &&
-    track.value &&
-    currentTrackId.value === id
-  ) {
-    const sameZoom = lastFetchZoom.value === roundedZoom;
-    const fetchedRecently =
-      lastFetchAt.value && now - lastFetchAt.value < 30000; // 30s window
-    if (sameZoom && fetchedRecently) {
-      console.log(
-        `Skip refetch for track ${id} at zoom ${roundedZoom} (last fetch ${
-          now - lastFetchAt.value
-        }ms ago)`
-      );
-      return;
-    }
-  }
-
-  // Skip if same zoom was already fetched for current track (prevent duplicates)
-  if (
-    !isInitialLoad.value &&
-    lastFetchZoom.value === roundedZoom &&
-    currentTrackId.value === id
-  ) {
-    console.log(
-      `Skip duplicate fetch - zoom ${roundedZoom} already fetched for track ${id}`
-    );
-    return;
-  }
-
-  console.log(
-    `Fetching track ${id} with zoom ${roundedZoom} for performance optimization`
-  );
-  currentTrackId.value = id; // Mark this track as being processed
-  lastFetchZoom.value = roundedZoom;
-  lastFetchAt.value = now;
+  currentTrackId.value = id;
   fetchingTrack.value = true;
+  loading.value = true;
 
+  const generation = ++requestGeneration;
   try {
-    await debouncedFetchTrack(id, roundedZoom);
+    await loadTrack(id, generation);
   } finally {
-    fetchingTrack.value = false;
-  }
-
-  // Start stabilization timer only on initial load to prevent zoom-triggered fetches
-  if (isInitialLoad.value) {
-    // Clear any existing timer
-    if (mapStabilizationTimer.value) {
-      clearTimeout(mapStabilizationTimer.value);
-    }
-
-    // Set timer to mark map as stabilized after delay
-    mapStabilizationTimer.value = setTimeout(() => {
-      isInitialLoad.value = false;
-      console.log(`Map stabilization complete for track ${id}`);
-    }, STABILIZATION_DELAY);
-  } else {
-    isInitialLoad.value = false; // Mark that initial load is complete for non-initial fetches
+    if (generation === requestGeneration) fetchingTrack.value = false;
   }
 }
 
@@ -666,69 +591,8 @@ function handleCenterUpdate(newCenter) {
   // The map's center is controlled by fitBounds with trackBounds
 }
 
-// Handle zoom updates for adaptive loading
-const debouncedZoomUpdate = useAdvancedDebounce(
-  (newZoom, targetTrackId) => {
-    // CRITICAL: Only process if this is still the current route track
-    if (targetTrackId !== route.params.id) {
-      console.log(
-        `Skip zoom update for ${targetTrackId} - current route track is ${route.params.id}`
-      );
-      return;
-    }
-
-    // Only process if this is still the current track and not during initial load
-    if (track.value?.id === targetTrackId && !isInitialLoad.value) {
-      // Round zoom to prevent floating point precision issues
-      const roundedZoom = Math.round(newZoom);
-
-      // Skip if this zoom level was already fetched recently
-      if (lastFetchZoom.value === roundedZoom) {
-        console.log(`Skip refetch - zoom ${roundedZoom} already fetched`);
-        return;
-      }
-
-      console.log(
-        `Zoom changed to ${roundedZoom}, refetching track with adaptive detail`
-      );
-      fetchTrack(roundedZoom, targetTrackId); // Pass explicit track ID
-    }
-  },
-  1500,
-  { leading: false, trailing: true }
-); // Increased delay to 1.5s to avoid refetch during auto-zoom
-
 function handleZoomUpdate(newZoom) {
-  const currentZoom = zoom.value;
-  const roundedNewZoom = Math.round(newZoom);
-  const roundedCurrentZoom = Math.round(currentZoom);
-
-  // Always update zoom value
   zoom.value = newZoom;
-
-  // Skip zoom-based fetching during initial load (auto-zoom phase)
-  if (isInitialLoad.value) {
-    console.log(
-      `Skip zoom fetch during initial load/stabilization: ${roundedNewZoom}`
-    );
-    return;
-  }
-
-  // Only trigger fetch if zoom changed by at least 4 levels to reduce unnecessary requests
-  if (Math.abs(roundedNewZoom - roundedCurrentZoom) >= 4) {
-    console.log(
-      `Significant zoom change: ${roundedCurrentZoom} -> ${roundedNewZoom}`
-    );
-    // Pass current route track ID to ensure we only update if it's still the current route
-    const currentRouteTrackId = route.params.id;
-    debouncedZoomUpdate(roundedNewZoom, currentRouteTrackId);
-  } else {
-    console.log(
-      `Ignoring minor zoom change: ${roundedCurrentZoom} -> ${roundedNewZoom} (diff: ${Math.abs(
-        roundedNewZoom - roundedCurrentZoom
-      )})`
-    );
-  }
 }
 
 function goHome() {
@@ -817,14 +681,14 @@ function subscribeElevationUpdates() {
 function handleDescriptionUpdated(newDescription) {
   if (track.value) {
     track.value = { ...track.value, description: newDescription };
-    showToast("Description updated successfully", "success");
+    if (viewActive) showToast("Description updated successfully", "success");
   }
 }
 
 function handleNameUpdated(newName) {
   if (track.value) {
     track.value = { ...track.value, name: newName };
-    showToast("Track name updated successfully", "success");
+    if (viewActive) showToast("Track name updated successfully", "success");
   }
 }
 
@@ -987,9 +851,17 @@ function handleEndpointClick(data) {
   }
 }
 
-// Initialize
-onMounted(async () => {
-  const currentRouteId = route.params.id;
+// Keep listening while cached. An editor save or a completed delete can happen off screen.
+function invalidateTrack({ id }) {
+  if (id !== trackId.value) return;
+  resetTrack();
+  loading.value = false;
+}
+
+onMounted(() => {
+  events.on("track-deleted", invalidateTrack);
+  events.on("track-geometry-updated", invalidateTrack);
+  const currentRouteId = trackId.value;
   console.log("TrackView mounted, trackId:", currentRouteId);
 
   // Only fetch if this component should handle this track and it's not already being processed
@@ -999,7 +871,7 @@ onMounted(async () => {
     currentRouteId !== currentTrackId.value &&
     !track.value
   ) {
-    await fetchTrack(null, currentRouteId); // Pass explicit track ID
+    fetchTrack(currentRouteId); // Pass explicit track ID
   }
 
   // Add ESC key listener
@@ -1011,8 +883,28 @@ onMounted(async () => {
   e2eHooks.initE2E();
 });
 
+function resetTrack() {
+  invalidatePendingWork();
+  selectedPlace.value = null;
+  handleChartPointLeave({ clearFixed: true });
+  track.value = null;
+  mapIsReady.value = false;
+}
+
+function invalidatePendingWork() {
+  requestGeneration++;
+  fetchingTrack.value = false;
+  cancelTrackDetail();
+  clearPois();
+  lastPoiFetchedTrackId.value = null;
+}
+
 // Cleanup on unmount
 onUnmounted(() => {
+  events.off("track-deleted", invalidateTrack);
+  events.off("track-geometry-updated", invalidateTrack);
+  viewActive = false;
+  invalidatePendingWork();
   // Remove ESC key listener
   document.removeEventListener("keydown", handleKeyDown);
   // Remove track elevation update listener
@@ -1021,16 +913,17 @@ onUnmounted(() => {
 
   // Cleanup E2E hooks
   e2eHooks.cleanup();
-
-  // Clear stabilization timer
-  if (mapStabilizationTimer.value) {
-    clearTimeout(mapStabilizationTimer.value);
-    mapStabilizationTimer.value = null;
-  }
 });
 
 // Handle keep-alive activation
 onActivated(() => {
+  viewActive = true;
+  e2eHooks.initE2E();
+  if (trackId.value && (!track.value || track.value.id !== trackId.value)) {
+    fetchTrack(trackId.value);
+  } else if (track.value) {
+    fetchPlaces(track.value.id);
+  }
   // Add ESC key listener when component is activated from keep-alive
   document.addEventListener("keydown", handleKeyDown);
   // Add track elevation update listener (via events bus, not DOM)
@@ -1039,6 +932,8 @@ onActivated(() => {
 
 // Handle keep-alive deactivation
 onDeactivated(() => {
+  viewActive = false;
+  invalidatePendingWork();
   // Remove ESC key listener when component is deactivated to keep-alive
   document.removeEventListener("keydown", handleKeyDown);
   // Remove track elevation update listener
@@ -1048,59 +943,20 @@ onDeactivated(() => {
   // Cleanup E2E hooks
   e2eHooks.cleanup();
 
-  // Clear stabilization timer
-  if (mapStabilizationTimer.value) {
-    clearTimeout(mapStabilizationTimer.value);
-    mapStabilizationTimer.value = null;
-  }
-
   // Stop elevation polling in TrackDetailPanel by marking it as not for current track
   // This prevents continued polling when navigating away from TrackView
   events.emit("stop-elevation-polling");
 });
 
-// Handle route changes for keep-alive
-watch(
-  () => route.params.id,
-  async (newId, oldId) => {
-    if (newId && newId !== oldId) {
-      selectedPlace.value = null;
-      handleChartPointLeave({clearFixed:true});
-      console.log(
-        `Route changed from ${oldId} to ${newId}, preparing for new track`
-      );
-
-      // Cancel any pending debounced operations for old track
-      debouncedFetchTrack.cancel();
-      debouncedZoomUpdate.cancel();
-
-      // Reset state for new track
-      lastFetchZoom.value = null;
-      isInitialLoad.value = true;
-      currentTrackId.value = newId; // Set this immediately to prevent race with onMounted
-      lastPoiFetchedTrackId.value = null; // Reset POI fetch tracking for new track
-      mapIsReady.value = false; // Reset map ready state for new track
-      // Center is computed from track data, no need to reset
-      loading.value = true; // Set loading state
-
-      // Clear stabilization timer for old track
-      if (mapStabilizationTimer.value) {
-        clearTimeout(mapStabilizationTimer.value);
-        mapStabilizationTimer.value = null;
-      }
-
-      // Small delay to ensure route is fully updated
-      await nextTick();
-
-      // Fetch new track with explicit ID
-      if (newId === route.params.id) {
-        // Double-check route hasn't changed again
-        await fetchTrack(null, newId);
-      }
-    }
-  },
-  { immediate: false }
-);
+// A cached view must recheck access after logout or switching accounts.
+watch([trackId, currentViewerIdentity], async ([newId]) => {
+  if (!newId) return;
+  resetTrack();
+  currentTrackId.value = newId;
+  loading.value = true;
+  await nextTick();
+  if (viewActive && newId === trackId.value) await fetchTrack(newId);
+});
 
 // Expose internal methods and state for testing
 defineExpose({

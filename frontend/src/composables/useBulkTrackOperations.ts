@@ -1,4 +1,5 @@
 import { ref, watch, type Ref } from 'vue';
+import { events } from '../events';
 import { http } from '../http-instance';
 
 interface TrackItem {
@@ -116,6 +117,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
         const data: { deleted: string[] } = await response.json();
         const deleted = new Set(data.deleted);
         removeTracks(data.deleted);
+        for (const id of deleted) events.emit('track-deleted', { id });
         selectedIds.value = selectedIds.value.filter(id => !deleted.has(id));
         if (operationIds.some(id => !deleted.has(id))) error.value = 'Some tracks could not be deleted. Their selection is retained; please retry.';
       }

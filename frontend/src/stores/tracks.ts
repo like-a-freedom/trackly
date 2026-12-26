@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { getColorForId } from '../utils/trackColors';
 import { geoJsonLineToLeaflet } from '../utils/coordinates';
 import { validateSpeedData } from '../utils/format';
@@ -24,9 +24,9 @@ interface TrackData {
 }
 
 export const useTracksStore = defineStore('tracks', () => {
-    const polylines = ref<Polyline[]>([]);
-    const tracksCollection = ref<GeoJSON.FeatureCollection>({ type: 'FeatureCollection', features: [] });
-    const heatmapPoints = ref<unknown[]>([]);
+    const polylines = shallowRef<Polyline[]>([]);
+    const tracksCollection = shallowRef<GeoJSON.FeatureCollection>({ type: 'FeatureCollection', features: [] });
+    const heatmapPoints = shallowRef<unknown[]>([]);
     const error = ref<string | null>(null);
 
     function updatePolylines(data: GeoJSON.FeatureCollection): void {
@@ -66,13 +66,22 @@ export const useTracksStore = defineStore('tracks', () => {
             return polyline;
         });
         if (tracksCollection.value?.features) {
-            tracksCollection.value.features = tracksCollection.value.features.map((feature) => {
+            const features = tracksCollection.value.features.map((feature) => {
                 if (feature.properties?.id === trackId) {
                     return { ...feature, properties: { ...feature.properties, ...updates } };
                 }
                 return feature;
             });
+            tracksCollection.value = { ...tracksCollection.value, features };
         }
+    }
+
+    function removeTrack(id: string): void {
+        polylines.value = polylines.value.filter(line => line.properties?.id !== id);
+        tracksCollection.value = {
+            ...tracksCollection.value,
+            features: tracksCollection.value.features.filter(feature => feature.properties?.id !== id),
+        };
     }
 
     function processTrackData(trackData: TrackData): TrackData | null {
@@ -110,6 +119,7 @@ export const useTracksStore = defineStore('tracks', () => {
         heatmapPoints,
         error,
         updatePolylines,
+        removeTrack,
         updateTrackInPolylines,
         processTrackData
     };

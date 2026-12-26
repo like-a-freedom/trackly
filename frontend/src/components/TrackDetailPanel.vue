@@ -60,6 +60,8 @@
             <input
               ref="nameInput"
               v-model="editedName"
+              :readonly="savingName"
+              :aria-busy="savingName"
               class="edit-name-input ui-field"
               aria-label="Track name"
               placeholder="Enter track name..."
@@ -289,6 +291,8 @@
             <textarea
               ref="descriptionTextarea"
               v-model="editedDescription"
+              :readonly="savingDescription"
+              :aria-busy="savingDescription"
               class="edit-description-input ui-field"
               aria-label="Track description"
               placeholder="Add a description for this track..."
@@ -398,6 +402,7 @@
 
         <!-- Categories (extracted to CategoriesPanel component) -->
         <CategoriesPanel
+          :key="track.id"
           :track="track"
           :is-owner="isOwner"
           :categories-list="categoriesList"
@@ -567,7 +572,6 @@ import { useUnitsStore } from "../stores/units.js";
 import { events } from "../events";
 import { useMemoizedComputed } from "../composables/useMemoization";
 import { clearCacheByPattern } from "../composables/useMemoization";
-import { useAdvancedDebounce } from "../composables/useAdvancedDebounce";
 import { useElevationEnrichment } from "../composables/useElevationEnrichment";
 import { http } from "../http-instance";
 import { useToastStore } from "@/stores/toast";
@@ -675,6 +679,16 @@ watch(() => props.track?.name, () => {
 const editDescriptionButton = ref(null);
 
 const track = ref(props.track);
+let actionGeneration = 0;
+let panelActive = true;
+let closeTimer = null;
+function cancelPendingClose() {
+  if (closeTimer !== null) clearTimeout(closeTimer);
+  closeTimer = null;
+}
+function isCurrentAction(generation, id) {
+  return generation === actionGeneration && props.track?.id === id;
+}
 
 // Elevation enrichment + polling (extracted to composables/useElevationEnrichment)
 const {
@@ -713,6 +727,9 @@ onMounted(() => {
 
 // Cleanup on unmount
 onUnmounted(() => {
+  panelActive = false;
+  actionGeneration++;
+  cancelPendingClose();
   stopElevationPolling();
   // Clear export cooldown timer if active
   if (exportCooldownInterval) {
@@ -723,7 +740,11 @@ onUnmounted(() => {
   events.off("stop-elevation-polling", stopElevationPolling);
 });
 
+onActivated(() => { panelActive = true; });
 onDeactivated(() => {
+  panelActive = false;
+  cancelPendingClose();
+  isClosing.value = false;
   stopElevationPolling();
 });
 
@@ -736,6 +757,18 @@ onMounted(() => {
 watch(
   () => props.track?.id,
   () => {
+    actionGeneration++;
+    cancelPendingClose();
+    isEditingName.value = false;
+    isEditingDescription.value = false;
+    savingName.value = false;
+    savingDescription.value = false;
+    deletingTrack.value = false;
+    exportingTrack.value = false;
+    exportError.value = "";
+    nameError.value = "";
+    descriptionError.value = "";
+    showMoreActions.value = false;
     isClosing.value = false;
     isCollapsed.value = false;
   }
@@ -759,10 +792,7 @@ const savingDescription = ref(false);
 const descriptionError = ref("");
 
 // --- Categories state (handled by CategoriesPanel component) ---
-const {
-  updateTrackCategories,
-  updateTrackInPolylines,
-} = useTracks();
+const { updateTrackCategories } = useTracks();
 
 function handleDistanceMarkersToggle(enabled) {
   emit("distance-markers-updated", enabled);
@@ -770,16 +800,14 @@ function handleDistanceMarkersToggle(enabled) {
 
 // Handle categories update from CategoriesPanel component
 async function handleCategoriesUpdated(categoryValues) {
-  await updateTrackCategories(props.track.id, categoryValues);
-
-  // Update local track data only after persistence succeeds.
+  const id = props.track.id;
+  const generation = actionGeneration;
+  await updateTrackCategories(id, categoryValues);
+  events.emit("track-categories-updated", { trackId: id });
+  if (!isCurrentAction(generation, id)) return;
   track.value = { ...track.value, categories: categoryValues };
-
-  // Update the track in polylines list if it exists.
-  updateTrackInPolylines(props.track.id, { categories: categoryValues });
-
   emit("categories-updated", categoryValues);
-  showToast("Categories updated", "success");
+  if (panelActive) showToast("Categories updated", "success");
 }
 
 // --- Export state ---
@@ -1324,9 +1352,8 @@ const elevationGain = useMemoizedComputed(
   }
 );
 
-// Debounced API functions to prevent excessive requests
-const debouncedSaveName = useAdvancedDebounce(
-  async (trackId, name, sessionId) => {
+// Explicit saves await persistence before publishing success.
+async function persistName(trackId, name, sessionId) {
     const response = await http(`/api/tracks/${trackId}/name`, {
       method: "PATCH",
       headers: {
@@ -1342,13 +1369,9 @@ const debouncedSaveName = useAdvancedDebounce(
         throw new Error("Failed to update track name.");
       }
     }
-  },
-  500,
-  { leading: false, trailing: true }
-);
+}
 
-const debouncedSaveDescription = useAdvancedDebounce(
-  async (trackId, description, sessionId) => {
+async function persistDescription(trackId, description, sessionId) {
     const response = await http(`/api/tracks/${trackId}/description`, {
       method: "PATCH",
       headers: {
@@ -1364,10 +1387,7 @@ const debouncedSaveDescription = useAdvancedDebounce(
         throw new Error("Failed to update description.");
       }
     }
-  },
-  500,
-  { leading: false, trailing: true }
-);
+}
 
 function startEditName() {
   isEditingName.value = true;
@@ -1387,82 +1407,70 @@ function goToEditor() {
   router.push({ name: "TrackEdit", params: { id: props.track.id } });
 }
 async function confirmDelete() {
-  if (deletingTrack.value) return;
-  if (!track.value?.id) return;
-
-  const proceed = await showConfirm({
-    title: "Delete Track",
-    message: "Delete track? This action cannot be undone.",
-    confirmText: "Delete",
-    cancelText: "Cancel",
-  });
-
-  if (!proceed) return;
+  if (deletingTrack.value || !track.value?.id) return;
+  const target = track.value;
+  const generation = actionGeneration;
+  deletingTrack.value = true;
   try {
-    deletingTrack.value = true;
-    const res = await http(`/api/tracks/${track.value.id}`, {
+    const proceed = await showConfirm({
+      title: "Delete Track",
+      message: "Delete track? This action cannot be undone.",
+      confirmText: "Delete",
+      cancelText: "Cancel",
+    });
+    if (!proceed || !panelActive || !isCurrentAction(generation, target.id)) return;
+    const res = await http(`/api/tracks/${target.id}`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: track.value.name || "",
-        session_id: props.sessionId,
-      }),
+      body: JSON.stringify({ name: target.name || "", session_id: props.sessionId }),
     });
     if (res.status === 204) {
-      const deletedId = track.value.id; // preserve before close
-      // Emit locally
-      emit("deleted", deletedId);
-      // Also dispatch global event so views (e.g., HomeView) can react if this panel is on another route
-      events.emit("track-deleted", { id: deletedId });
+      events.emit("track-deleted", { id: target.id });
+      if (!panelActive || !isCurrentAction(generation, target.id)) return;
+      emit("deleted", target.id);
       emit("close");
-    } else if (res.status === 403) {
-      showToast("You are not allowed to delete this track.", "error");
-    } else if (res.status === 404) {
-      showToast("Track not found or already deleted.", "error");
-    } else {
-      showToast("Failed to delete track.", "error");
+    } else if (panelActive && isCurrentAction(generation, target.id)) {
+      const message = res.status === 403 ? "You are not allowed to delete this track." :
+        res.status === 404 ? "Track not found or already deleted." : "Failed to delete track.";
+      showToast(message, "error");
     }
   } catch (err) {
     console.error("Delete track error", err);
-    showToast("Error deleting track.", "error");
+    if (panelActive && isCurrentAction(generation, target.id)) showToast("Error deleting track.", "error");
   } finally {
-    deletingTrack.value = false;
+    if (isCurrentAction(generation, target.id)) deletingTrack.value = false;
   }
 }
 
 function cancelEditName() {
+  if (savingName.value) return;
   isEditingName.value = false;
   nameError.value = "";
   nextTick(() => editNameButton.value?.$el?.focus());
 }
 
 async function saveName() {
-  if (!editedName.value.trim()) {
+  if (savingName.value) return;
+  const name = editedName.value.trim();
+  if (!name) {
     nameError.value = "Track name cannot be empty.";
     return;
   }
-
+  const id = track.value.id;
+  const generation = actionGeneration;
   savingName.value = true;
   nameError.value = "";
-
   try {
-    await debouncedSaveName(track.value.id, editedName.value, props.sessionId);
-
-    // Update local track object immediately for reactive UI
-    track.value.name = editedName.value.trim();
-    emit("name-updated", editedName.value.trim());
-
-    // Dispatch global event for other components (like HomeView tooltip)
-    events.emit("track-name-updated", {
-      trackId: track.value.id,
-      newName: editedName.value.trim(),
-    });
-
+    await persistName(id, name, props.sessionId);
+    events.emit("track-name-updated", { trackId: id, newName: name });
+    if (!isCurrentAction(generation, id)) return;
+    track.value = { ...track.value, name };
+    emit("name-updated", name);
     isEditingName.value = false;
   } catch (err) {
-    nameError.value = err.message || "Network error.";
+    if (isCurrentAction(generation, id)) nameError.value = err.message || "Network error.";
   } finally {
-    savingName.value = false;
+    if (isCurrentAction(generation, id)) savingName.value = false;
   }
 }
 
@@ -1489,6 +1497,7 @@ function autoResizeTextarea() {
 }
 
 function cancelEditDescription() {
+  if (savingDescription.value) return;
   isEditingDescription.value = false;
   descriptionError.value = "";
   nextTick(() => {
@@ -1497,31 +1506,23 @@ function cancelEditDescription() {
   });
 }
 async function saveDescription() {
+  if (savingDescription.value) return;
+  const id = track.value.id;
+  const description = editedDescription.value;
+  const generation = actionGeneration;
   savingDescription.value = true;
   descriptionError.value = "";
-
   try {
-    await debouncedSaveDescription(
-      track.value.id,
-      editedDescription.value,
-      props.sessionId
-    );
-
-    // Update local track object immediately for reactive UI
-    track.value.description = editedDescription.value;
-    emit("description-updated", editedDescription.value);
-
-    // Dispatch global event for other components (like HomeView tooltip)
-    events.emit("track-description-updated", {
-      trackId: track.value.id,
-      newDescription: editedDescription.value,
-    });
-
+    await persistDescription(id, description, props.sessionId);
+    events.emit("track-description-updated", { trackId: id, newDescription: description });
+    if (!isCurrentAction(generation, id)) return;
+    track.value = { ...track.value, description };
+    emit("description-updated", description);
     isEditingDescription.value = false;
   } catch (err) {
-    descriptionError.value = err.message || "Network error.";
+    if (isCurrentAction(generation, id)) descriptionError.value = err.message || "Network error.";
   } finally {
-    savingDescription.value = false;
+    if (isCurrentAction(generation, id)) savingDescription.value = false;
   }
 }
 
@@ -1559,7 +1560,9 @@ function formatDataset(dataset) {
 
 // Export track as GPX
 async function exportTrack() {
-  if (!track.value?.id) return;
+  if (!track.value?.id || exportingTrack.value) return;
+  const target = { id: track.value.id, name: track.value.name };
+  const generation = actionGeneration;
 
   exportError.value = "";
   exportingTrack.value = true;
@@ -1567,12 +1570,13 @@ async function exportTrack() {
     // Include session header so backend can apply per-session rate limits when available
     const headers = sessionHeaders(props.sessionId || getSessionId());
 
-    const response = await http(`/api/tracks/${track.value.id}/export`, {
+    const response = await http(`/api/tracks/${target.id}/export`, {
       headers,
     });
 
     // Handle rate-limited responses (HTTP 429). Show a toast and start client cooldown based on Retry-After header.
     if (response && response.status === 429) {
+      if (!isCurrentAction(generation, target.id)) return;
       let retry = null;
       try {
         if (
@@ -1590,7 +1594,7 @@ async function exportTrack() {
       const delay = Number(retry);
       const seconds = Number.isSafeInteger(delay) && delay > 0 ? delay : 10;
       startExportCooldown(seconds);
-      showToast(
+      if (panelActive) showToast(
         `Please wait ${seconds} seconds before exporting again.`,
         "error"
       );
@@ -1679,7 +1683,7 @@ async function exportTrack() {
     }
 
     if (!filename) {
-      const trackName = track.value && track.value.name ? track.value.name : "";
+      const trackName = target.name || "";
       // Try robust Unicode-preserving sanitization first (may throw if Unicode property escapes are not supported)
       try {
         const alt = trackName
@@ -1702,10 +1706,10 @@ async function exportTrack() {
         const cleaned2 = filename
           .replace(/[<>:"/\\|?*\x00-\x1F]+/g, "")
           .replace(/\s+/g, "_");
-        filename = cleaned2 || `track-${track.value.id}`;
+        filename = cleaned2 || `track-${target.id}`;
       }
     } else {
-      filename = `track-${track.value.id}`;
+      filename = `track-${target.id}`;
     }
 
     link.download = `${filename}.gpx`;
@@ -1719,14 +1723,14 @@ async function exportTrack() {
     window.URL.revokeObjectURL(url);
 
     // Start client cooldown if server provided one
-    if (cooldownSeconds && !isNaN(cooldownSeconds) && cooldownSeconds > 0) {
+    if (isCurrentAction(generation, target.id) && cooldownSeconds && !isNaN(cooldownSeconds) && cooldownSeconds > 0) {
       startExportCooldown(cooldownSeconds);
     }
   } catch (error) {
     console.error("Export failed:", error);
-    exportError.value = "Could not export GPX. Select Export GPX to try again.";
+    if (isCurrentAction(generation, target.id)) exportError.value = "Could not export GPX. Select Export GPX to try again.";
   } finally {
-    exportingTrack.value = false;
+    if (isCurrentAction(generation, target.id)) exportingTrack.value = false;
   }
 }
 
@@ -1766,11 +1770,15 @@ async function shareTrack() {
 }
 
 function handleClose() {
+  if (isClosing.value) return;
+  const id = track.value?.id;
+  const generation = actionGeneration;
   isClosing.value = true;
   // Stop any ongoing polling
   stopElevationPolling();
-  setTimeout(() => {
-    emit("close");
+  closeTimer = setTimeout(() => {
+    closeTimer = null;
+    if (panelActive && isCurrentAction(generation, id)) emit("close");
   }, 300); // Match this with CSS transition duration
 }
 

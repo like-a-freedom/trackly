@@ -1,6 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import TrackSearch from '../TrackSearch.vue'
+
+enableAutoUnmount(afterEach)
 
 // Mock fetch
 global.fetch = vi.fn()
@@ -8,6 +11,7 @@ global.fetch = vi.fn()
 describe('TrackSearch', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    setActivePinia(createPinia())
   })
 
   it('renders search modal when visible', () => {

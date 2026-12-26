@@ -5,7 +5,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, inject } from 'vue';
+import { shallowRef, unref, watch, onMounted, onUnmounted, inject, type MaybeRef } from 'vue';
 import { capitalize } from '../utils/string';
 import L from 'leaflet';
 import { MarkerClusterGroup, type MarkerCluster } from 'leaflet.markercluster';
@@ -43,10 +43,12 @@ const emit = defineEmits(['poi-click']);
 // Inject the map adapter from parent TrackMap component.
 // Falls back to legacy 'leafletMap' inject for backward compatibility.
 const mapAdapter = inject<MapAdapter | null>('mapAdapter', null);
-const leafletMap = inject<{ getZoom?: unknown; mapObject?: L.Map; leafletObject?: L.Map } | null>('leafletMap', null);
+type InjectedMap = { getZoom?: unknown; mapObject?: L.Map; leafletObject?: L.Map };
+const leafletMap = inject<MaybeRef<InjectedMap | null>>('leafletMap', null);
 
 // Cluster group reference
-const clusterGroup = ref<MarkerClusterGroup | null>(null);
+const clusterGroup = shallowRef<MarkerClusterGroup | null>(null);
+let attachedMap: L.Map | null = null;
 
 // Create POI icon
 function createPoiIcon() {
@@ -122,13 +124,8 @@ function createTooltipContent(poi: PoiItem): HTMLElement {
 
 // Initialize cluster group
 function initClusterGroup(map: L.Map) {
-  if (clusterGroup.value) {
-    if (mapAdapter) {
-      mapAdapter.removeLayer(clusterGroup.value as unknown as MapLayer);
-    } else {
-      map.removeLayer(clusterGroup.value as unknown as L.Layer);
-    }
-  }
+  removeClusterGroup();
+  attachedMap = map;
 
   clusterGroup.value = new MarkerClusterGroup({
     disableClusteringAtZoom: props.disableClusteringAtZoom,
@@ -188,17 +185,18 @@ function updateMarkers() {
 
 // Helper to get map object — prefer the adapter seam, fall back to legacy inject
 function getMapObject(): L.Map | null {
+  const injectedMap = unref(leafletMap);
   if (mapAdapter) {
     const m = mapAdapter.getMap();
     if (m) return m as L.Map;
   }
-  if (!leafletMap) return null;
+  if (!injectedMap) return null;
   // Accept either a Vue Leaflet wrapper (has .mapObject / .leafletObject) or
   // a real L.Map directly (has .getZoom). The real L.Map is the post-Stage-0.5b
   // contract; the wrapper path is preserved for backward compatibility with
   // any test or component that still injects the wrapper.
-  if (typeof leafletMap.getZoom === 'function') return leafletMap as unknown as L.Map;
-  return leafletMap.mapObject || leafletMap.leafletObject || null;
+  if (typeof injectedMap.getZoom === 'function') return injectedMap as unknown as L.Map;
+  return injectedMap.mapObject || injectedMap.leafletObject || null;
 }
 
 // Watch for POI changes
@@ -212,24 +210,12 @@ watch(
   { deep: true }
 );
 
-// Watch for map becoming ready (handles async injection after mount).
-// The onMounted block below handles the initial-value case; the watch handles
-// any later updates from the parent.
-watch(
-  () => leafletMap,
-  (newMap) => {
-    if (newMap && !clusterGroup.value) {
-      const map = getMapObject();
-      if (map) {
-        try {
-          initClusterGroup(map);
-        } catch (e) {
-          console.warn('[PoiClusterGroup] init failed:', e instanceof Error ? e.message : String(e));
-        }
-      }
-    }
-  }
-);
+// Read the injected ref so delayed readiness and map replacement are reactive.
+watch(getMapObject, (map) => {
+  if (map === attachedMap) return;
+  if (map) initClusterGroup(map);
+  else removeClusterGroup();
+});
 
 // Setup on mount: the parent (TrackMap.vue) provides the resolved L.Map via
 // shallowRef in the @ready handler. No polling fallback is needed.
@@ -240,20 +226,19 @@ onMounted(() => {
   }
 });
 
-// Cleanup on unmount
-onUnmounted(() => {
-  if (clusterGroup.value) {
-    if (mapAdapter) {
-      mapAdapter.removeLayer(clusterGroup.value as unknown as MapLayer);
-    } else {
-      const map = getMapObject();
-      if (map) {
-        map.removeLayer(clusterGroup.value as unknown as L.Layer);
-      }
-    }
-    clusterGroup.value = null;
+function removeClusterGroup(): void {
+  if (!clusterGroup.value) return;
+  if (mapAdapter && mapAdapter.getMap() === attachedMap) {
+    mapAdapter.removeLayer(clusterGroup.value as unknown as MapLayer);
+  } else {
+    attachedMap?.removeLayer(clusterGroup.value as unknown as L.Layer);
   }
-});
+  clusterGroup.value.clearLayers();
+  clusterGroup.value = null;
+  attachedMap = null;
+}
+
+onUnmounted(removeClusterGroup);
 </script>
 
 <style>

@@ -1,5 +1,5 @@
 // @ts-nocheck - Test mocks don't need full type fidelity
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Create a shared mock object that can be accessed in tests
 const mockMarkerClusterGroup = {
@@ -33,6 +33,8 @@ import { MarkerClusterGroup } from 'leaflet.markercluster';
 describe('useTrackClustering', () => {
     let clustering: ReturnType<typeof useTrackClustering>;
     let mockL: import('leaflet').default;
+
+    afterEach(() => vi.restoreAllMocks());
 
     beforeEach(async () => {
         vi.clearAllMocks();
@@ -244,8 +246,41 @@ describe('useTrackClustering', () => {
             expect(clustering.clusterGroup.value).toBeNull();
         });
 
+        it('does not unregister unrelated zoom listeners during map teardown', () => {
+            const group = clustering.initializeClusterGroup();
+            const map = { off: vi.fn() };
+            group._map = map;
+            clustering.cleanup();
+            delete group._map;
+            expect(map.off).not.toHaveBeenCalled();
+        });
+
         it('should handle cleanup when no cluster group exists', () => {
             expect(() => clustering.cleanup()).not.toThrow();
         });
     });
+    describe('queued marker batches', () => {
+        const track = (id: string) => ({ latlngs: [[50, 30]], properties: { id } });
+        it('does not append markers from the previous viewport after replacement', () => {
+            const frames: Array<(time: number) => void> = [];
+            vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+            clustering.initializeClusterGroup();
+            clustering.addTracksToCluster(Array.from({ length: 51 }, (_, i) => track(`old-${i}`)), mockMarkerClusterGroup);
+            clustering.addTracksToCluster([track('new')], mockMarkerClusterGroup);
+            mockMarkerClusterGroup.addLayers.mockClear();
+            frames.forEach(callback => callback(0));
+            expect(mockMarkerClusterGroup.addLayers).not.toHaveBeenCalled();
+        });
+        it('does not append queued markers after cleanup', () => {
+            const frames: Array<(time: number) => void> = [];
+            vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+            clustering.initializeClusterGroup();
+            clustering.addTracksToCluster(Array.from({ length: 51 }, (_, i) => track(`${i}`)), mockMarkerClusterGroup);
+            clustering.cleanup();
+            mockMarkerClusterGroup.addLayers.mockClear();
+            frames.forEach(callback => callback(0));
+            expect(mockMarkerClusterGroup.addLayers).not.toHaveBeenCalled();
+        });
+    });
+
 });
