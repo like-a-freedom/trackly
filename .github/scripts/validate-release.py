@@ -18,7 +18,8 @@ sources = re.findall(rf"^Upgrade from: ({stable}|[a-f0-9]{{7,40}})[ \t]*\r?$", n
 if len(sources) != 1:
     sys.exit("Specify one Upgrade from: vX.Y.Z or legacy commit")
 source = sources[0]
-legacy = {"5edffbd2510a731f3276c68b6f24f641e73e8a4b", "74a22a6d6f54a76191e8de4dbb098276c3d0c85b"}
+rebased = "5edffbd2510a731f3276c68b6f24f641e73e8a4b"
+legacy = {rebased, "74a22a6d6f54a76191e8de4dbb098276c3d0c85b"}
 if not source.startswith("v") and source not in legacy:
     sys.exit("Specify a previous stable tag or a supported full legacy revision")
 sections = re.split(r"^##[ \t]+(.+?)\s*$", notes, flags=re.M)
@@ -47,8 +48,15 @@ if "--manifest" in sys.argv:
             sys.exit("Invalid image digest")
         images[part] = f'{env["REGISTRY"]}/trackly-{part}@{digest}'
     files = ["frontend/Caddyfile", "docker-compose.amd64.prod.yaml", "docker-compose.aarch64.prod.yaml"]
+    # The rebased production commit has an identical tree in the published history.
+    base = "d270248409278d53612adb4195a6f173eb10652c" if previous == rebased else previous
+    changes = subprocess.check_output([
+        "git", "diff", "--name-only", base, env["GITHUB_SHA"], "--", "backend/migrations/*.sql", "frontend/Caddyfile"
+    ], text=True).splitlines()
     print(json.dumps(dict(version=tag, revision=env["GITHUB_SHA"], upgrade_from=previous,
         breaking_changes=breaking, backup_required=True, image_only_rollback=False,
+        migration_required=any(p.startswith("backend/migrations/") for p in changes),
+        caddy_update_required="frontend/Caddyfile" in changes,
         schema=max(int(p.name.split("_")[0]) for p in Path("backend/migrations").glob("*.sql")),
         sha256={p: hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in files},
         **images), indent=2))

@@ -137,6 +137,9 @@ def upgrade(args):
     require(args.mode == "check" or args.maintenance, "Close ingress and pass --maintenance for apply")
     require(args.origin == "auto" or re.fullmatch(r"https?://[^/?#@\s]+/?", args.origin), "Supply the frontend origin")
     manifest = json.loads(args.release.read_text())
+    schema = max((int(p.name.split("_")[0]) for p in Path("backend/migrations").glob("*.sql")), default=None)
+    require(schema is not None and schema == manifest["schema"],
+            "Release schema does not match backend/migrations. Use the release checkout.")
     config = json.loads(read(*DC, "config", "--format", "json"))
     services = config["services"]
     old, images, targets, legacy = check_images(services, manifest)

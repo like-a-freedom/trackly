@@ -32,6 +32,7 @@ test('CI rehearses an upgrade, not only a blank database', () => {
     const commands = workflow.jobs.docker.steps.map((step: {run?:string}) => step.run).join('\n');
     expect(commands).toContain('ops/tests/upgrade.sh');
     expect(commands).toContain('ops/tests/storage.sh');
+    expect(commands).toContain('SOURCE_REVISION=74a22a6d6f54a76191e8de4dbb098276c3d0c85b');
 });
 
 test('smoke rejects lost flags and a legacy proxy that intercepts the editor', () => {

@@ -291,6 +291,7 @@ jobs:
         run: |
           bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke
           PROD_FILE=docker-compose.aarch64.prod.yaml bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke
+          SOURCE_REVISION=74a22a6d6f54a76191e8de4dbb098276c3d0c85b bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke
       - name: Validate the development Compose configuration
         run: docker compose -f docker-compose.dev.yaml config --quiet
 

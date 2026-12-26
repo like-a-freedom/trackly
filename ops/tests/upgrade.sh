@@ -36,11 +36,6 @@ dc -f "$COMPOSE_FILE" -f "$tmp/init.json" up -d --wait --wait-timeout 90 db
 db=$(dc ps -q db)
 sql() { docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -At -U fixture -d fixture "$@"; }
 export DATABASE_URL="postgres://fixture:fixture@$(dc port db 5432)/fixture"
-# The production SHA was rebased. This reachable commit has the identical tree.
-legacy=5edffbd2510a731f3276c68b6f24f641e73e8a4b
-baseline=d270248409278d53612adb4195a6f173eb10652c
-test "$(git rev-parse "$baseline^{tree}")" = 246fcea0588d452c056f2d4254337e26baa21ff7
-git archive "$baseline" backend/migrations | tar -xf - -C "$tmp"
 # An incompatible historical migration must fail before SQLx applies even one pending version.
 sql -c 'CREATE DATABASE incompatible'
 git archive fc255b95c65aa14830e6733ddc768d26f51b986c backend/migrations | tar -xf - -C "$tmp"
@@ -48,8 +43,17 @@ sqlx migrate run --source "$tmp/backend/migrations" --database-url "${DATABASE_U
 if dc run --no-deps --rm -T -e DATABASE_URL=postgres://fixture:fixture@db:5432/incompatible backend --migrate > "$tmp/refusal" 2>&1; then exit 1; fi
 grep -q '20260201000000 checksum differs' "$tmp/refusal"
 test "$(sql -d incompatible -c 'SELECT count(*) FROM _sqlx_migrations')" = 13
-rm "$tmp/backend/migrations/20260201000000_add_user_accounts.sql"
-sqlx migrate run --source "$tmp/backend/migrations"
+# Keep the incompatible history separate from the selected production revision.
+legacy=${SOURCE_REVISION:-5edffbd2510a731f3276c68b6f24f641e73e8a4b}
+baseline=$legacy
+if [[ $legacy == 5edffbd2510a731f3276c68b6f24f641e73e8a4b ]]; then
+  # The production SHA was rebased. This reachable commit has the identical tree.
+  baseline=d270248409278d53612adb4195a6f173eb10652c
+  test "$(git rev-parse "$baseline^{tree}")" = 246fcea0588d452c056f2d4254337e26baa21ff7
+fi
+mkdir "$tmp/source"
+git archive "$baseline" backend/migrations | tar -xf - -C "$tmp/source"
+sqlx migrate run --source "$tmp/source/backend/migrations"
 sql <<'SQL'
 INSERT INTO tracks (name,categories,geom,length_km,hash,is_public,session_id)
 SELECT name, '{bike}', ST_GeomFromText('MULTILINESTRING((1 1,2 2),(3 3,4 4))',4326),10,name,visible,
@@ -57,7 +61,8 @@ SELECT name, '{bike}', ST_GeomFromText('MULTILINESTRING((1 1,2 2),(3 3,4 4))',43
 INSERT INTO pois (name,geom) VALUES ('old poi',ST_GeogFromText('POINT(1 1)'));
 INSERT INTO track_pois (track_id,poi_id) SELECT tracks.id,pois.id FROM tracks,pois;
 SQL
-test "$(sql -c 'SELECT count(*) FROM _sqlx_migrations')" = 12
+sql -c 'SELECT * FROM _sqlx_migrations ORDER BY version' > "$tmp/history"
+test "$(wc -l < "$tmp/history")" -eq "$(find "$tmp/source/backend/migrations" -name '*.sql' | wc -l)"
 snapshot="SELECT id, name, ST_AsEWKB(geom), session_id, is_public, hr_data IS NULL FROM tracks ORDER BY id;
  SELECT id,name,ST_AsEWKB(geom::geometry) FROM pois ORDER BY id;
  SELECT track_id,poi_id FROM track_pois ORDER BY 1,2;"
@@ -77,7 +82,15 @@ export BACKEND=$(digest "$1") FRONTEND=$(digest "$2")
 jq -n --arg rev "$legacy" '{release:{tag_name:"v1.0.0",body:("Upgrade from: "+$rev+"\n## Breaking changes\nProxy\n## Migration\nUpgrade proxy\n## Rollback\nRestore\n## Verification\nRun tests")}}' |
   GITHUB_SHA=$revision REGISTRY=local python3 .github/scripts/validate-release.py --manifest |
   jq '.backend |= split("@")[1] | .frontend |= split("@")[1]' > "$tmp/release.json"
+jq -e --argjson installed "$(sql -c 'SELECT max(version) FROM _sqlx_migrations')" \
+  '.migration_required == (.schema > $installed) and .caddy_update_required == true' "$tmp/release.json"
 upgrade() { python3 ops/upgrade.py "$1" "$tmp/release.json" "$tmp/rollback" auto --maintenance; }
+jq '.schema += 1' "$tmp/release.json" > "$tmp/mismatch.json"
+if python3 ops/upgrade.py apply "$tmp/mismatch.json" "$tmp/rollback" auto --maintenance > "$tmp/refusal" 2>&1; then exit 1; fi
+grep -q 'Release schema' "$tmp/refusal" || { cat "$tmp/refusal"; exit 1; }
+test ! -e "$tmp/rollback"
+sql -c 'SELECT * FROM _sqlx_migrations ORDER BY version' | cmp "$tmp/history" -
+sql -c "$snapshot" | cmp "$tmp/before" -
 if python3 ops/upgrade.py apply "$tmp/release.json" "$tmp/rollback" auto > "$tmp/refusal" 2>&1; then exit 1; fi
 grep -q maintenance "$tmp/refusal" || { cat "$tmp/refusal"; exit 1; }
 jq '.services.db.environment.TRACKLY_DB_SYSTEM_ID="999"' "$COMPOSE_FILE" > "$tmp/wrong.json"
@@ -95,7 +108,7 @@ grep -q TRACKLY_CADDY_PORT "$tmp/mismatch" || { cat "$tmp/mismatch"; exit 1; }
 jq '.services.frontend.ports=["127.0.0.1::8015"]' "$COMPOSE_FILE" > "$tmp/target"
 mv "$tmp/target" "$COMPOSE_FILE"
 upgrade check
-test "$(sql -c 'SELECT count(*) FROM _sqlx_migrations')" = 12
+sql -c 'SELECT * FROM _sqlx_migrations ORDER BY version' | cmp "$tmp/history" -
 test ! -e "$tmp/rollback"
 if TRACKLY_PREVIOUS_CADDYFILE="$tmp/missing" upgrade check > "$tmp/refusal" 2>&1; then exit 1; fi
 grep -q TRACKLY_PREVIOUS_CADDYFILE "$tmp/refusal" || { cat "$tmp/refusal"; exit 1; }
