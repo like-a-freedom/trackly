@@ -16,7 +16,15 @@ for attempt in {1..60}; do
   sleep 1
 done
 run api --network-alias backend -e DATABASE_URL=postgres://postgres:fixture@db:5432/postgres "$1"
-run ui -p 127.0.0.1::80 -v "$config:/etc/caddy/Caddyfile:ro" "$2"
-origin="http://$(docker port "$name-ui" 80/tcp)"
-curl --retry 30 --retry-delay 1 --retry-all-errors --max-time 3 -fs "$origin/health" >/dev/null
+port=${TRACKLY_CADDY_PORT:-80}
+[[ $port =~ ^[0-9]+$ ]]
+run ui -p "127.0.0.1::$port" -v "$config:/etc/caddy/Caddyfile:ro" "$2"
+origin="http://$(docker port "$name-ui" "$port/tcp")"
+curl --retry 20 --retry-delay 1 --retry-all-errors --max-time 3 -fs "$origin/health" >/dev/null ||
+  { echo "Caddy did not serve HTTP /health on port $port" >&2; exit 1; }
+curl -fsSI --max-time 10 "$origin/tracks/new" | grep -i '^content-security-policy:' | grep -q 'wasm-unsafe-eval'
 bash .github/scripts/check-frontend-api.sh "$origin"
+if [[ ${RUN_BROWSER:-false} == true ]]; then
+  cd frontend
+  TRACKLY_UPGRADE_URL="$origin" bun run test:e2e --config playwright.upgrade.config.ts
+fi

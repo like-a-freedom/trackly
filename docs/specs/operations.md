@@ -5,8 +5,8 @@
 Проверьте занятые порты и существующие контейнеры. Для уже работающего стенда второй запуск не нужен. Сервисы из [dev Compose](../../docker-compose.dev.yaml) используют фиксированные имена и каталог `db_data`. Для тестов с изменением данных нужна отдельная БД.
 
 1. В новой среде создайте локальный `.env`. Задайте `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` и публичный `SITE_URL`. В значениях для URI экранируйте специальные символы. Compose собирает строку подключения из переменных PostgreSQL. Отдельно запущенный backend читает `DATABASE_URL`.
-2. В корне выполните `docker compose -f docker-compose.dev.yaml up -d --build`. Для сборки нужны доступ к реестрам и загрузка дорог из Overpass. В dev Compose UI доступен на http://localhost:90, API на http://localhost:8080, PostgreSQL на порту 5432. Административный порт Caddy опубликован только на 127.0.0.1:2019. В dev-конфигурации переменные Google намеренно не передаются.
-3. Проверьте `GET /health` и `GET /api/feature-flags` на backend. Первый запрос проверяет HTTP-сервис. Отдельный `backend --health-check` проверяет соединение с БД. [Backend](../../backend/src/main.rs) применяет встроенные миграции SQLx при запуске. Для подготовки отдельной базы можно выполнить `sqlx migrate run` из каталога backend.
+2. Для заведомо новой базы сначала выполните `TRACKLY_INIT_DB=true docker compose -f docker-compose.dev.yaml up -d --wait db`. Для существующей базы сначала пройдите [проверку хранилища](releases.md). Затем в корне выполните `docker compose -f docker-compose.dev.yaml up -d --build`. Для сборки нужны доступ к реестрам и загрузка дорог из Overpass. В dev Compose UI доступен на http://localhost:90, API на http://localhost:8080, PostgreSQL на порту 5432. Административный порт Caddy опубликован только на 127.0.0.1:2019. В dev-конфигурации переменные Google намеренно не передаются.
+3. Проверьте `GET /health` и `GET /api/feature-flags` на backend. Команда `backend --health-check` обращается к HTTP-серверу по /health. Сервер открывает порт после проверки миграций, возвращает 200 и `ok` при успешном запросе в БД через свой пул, 503 при ошибке или таймауте в две секунды. В dev и при запуске без `TRACKLY_MIGRATION_MODE` [backend](../../backend/src/main.rs) проверяет и применяет встроенные миграции SQLx при запуске. Для подготовки отдельной базы можно выполнить `sqlx migrate run` из каталога backend.
 4. Для остановки созданного вами стенда используйте `docker compose -f docker-compose.dev.yaml down`. Данные в каталоге хоста сохраняются.
 
 ## Работа с исходниками
@@ -26,6 +26,7 @@
 | Обычные сценарии | `bun run test:e2e` использует [основную конфигурацию](../../frontend/playwright.config.ts). Она запускает Vite или использует уже доступный стенд на 81. Некоторые старые тесты явно обращаются к localhost:8080. |
 | Дизайн | `bun run test:e2e --config playwright.design.config.ts` использует [собранный клиент](../../frontend/playwright.design.config.ts). Для данных применяются фикстуры и запросы к TRACKLY_TEST_API. Пути TRACKLY_BUILD_DIR и TRACKLY_EVIDENCE_DIR можно переопределить. |
 | Живой стенд | Укажите TRACKLY_LAN_URL и выполните `bun run test:e2e --config playwright.lan.config.ts`. Обязательны [условия сценариев](../../frontend/playwright.lan.config.ts), в том числе графы, рабочие API и отдельные исходные данные. Тест аккаунта требует HTTP на loopback и DATABASE_URL изолированной локальной БД, создаёт и удаляет тестового пользователя. Тест небезопасного контекста требует отдельного LAN-адреса. |
+| Обновление | Из корня запустите `bash ops/tests/upgrade.sh <backend> <frontend>` с двумя локальными образами с OCI revision текущего коммита, полной историей Git, SQLx CLI, jq, Bun, Chromium и зависимостями frontend. Для PG17 задайте `PROD_FILE=docker-compose.aarch64.prod.yaml`. Тест создаёт отдельный временный Compose-проект. |
 | Прокси | Из frontend выполните `bash tests/caddy-routing.test.sh`. Нужны Docker и свободный локальный порт 55880. |
 
 Для браузерных тестов установите требуемые движки Playwright. [CI](../../.github/workflows/ci.yaml) проверяет Rust, БД и клиент. В PR и релизах обычный smoke-набор включает импорт дубликата, Escape в поиске и восстановление после ошибки API, метка `run-e2e` запрашивает полную основную конфигурацию. LAN-набор запускается отдельно. Проверка Docker обращается к API через Caddy. Публикация образов доступна только для [стабильных релизов с заметками об обновлении](releases.md). Автоматического развёртывания на целевой машине этот workflow не выполняет.
@@ -35,3 +36,16 @@
 Для [amd64](../../docker-compose.amd64.prod.yaml) и [aarch64](../../docker-compose.aarch64.prod.yaml) используются разные образы PostGIS. Перед изменением версии PostgreSQL проверьте совместимость тома и восстановление резервной копии. Укажите публичный HTTPS-адрес, точный [адрес возврата Google](auth.md) и правила доверия прокси по [ADR 0044](../adr/0044-explicit-proxy-trust.md). Настройки окружения процесса должны быть переданы через выбранный Compose-файл или override. Одного добавления параметра в .env может быть недостаточно.
 
 Доступность редактора определяет `FEATURE_EDITOR` на сервере. Только точная строка `false` выключает его. Отладочные маршруты требуют `DEBUG_ENDPOINTS=true`. Ограничения импорта, обогащение и режимы выборки описаны в [спецификации треков](tracks.md). [Мониторинг](../../observability/README.md) настраивается отдельно.
+
+### Первая установка production
+
+Выберите `COMPOSE_FILE` для своей архитектуры, заполните `.env` и закрепите пару образов из [релиза](releases.md). Команды ниже предназначены только для пустого каталога нового проекта. Для существующей установки используйте [процедуру обновления](releases.md).
+
+```sh
+docker compose pull backend frontend
+TRACKLY_INIT_DB=true docker compose up -d --wait db
+docker compose run --rm --no-deps -T backend --migrate
+docker compose up -d --no-build --pull never --wait
+```
+
+При первой инициализации PostgreSQL записывает в PGDATA файл `.trackly-system-id`. Сохраните идентификатор отдельно в `TRACKLY_DB_SYSTEM_ID`. Эта настройка имеет приоритет над файлом. Для установки из исходников вместо pull соберите оба образа из одного коммита с меткой `org.opencontainers.image.revision`. Для production Compose действует `TRACKLY_MIGRATION_MODE=verify`. Сервер отказывается стартовать при неприменённых миграциях. Публичный Caddy отвечает 404 на /metrics, сборщик использует внутренний адрес backend.

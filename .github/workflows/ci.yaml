@@ -231,6 +231,20 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Preserve migration history and test tag protection
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          bash .github/scripts/check-migrations.sh
+          bash ops/tests/promotion.sh
+      - name: Check database persistence
+        run: |
+          docker pull postgis/postgis:18-3.6-alpine
+          docker pull imresamu/postgis:17-3.6.1-alpine3.22
+          bash ops/tests/storage.sh
+          POSTGIS_IMAGE=imresamu/postgis:17-3.6.1-alpine3.22 bash ops/tests/storage.sh
       - name: Verify reverse proxy routing
         run: |
           bash frontend/tests/caddy-routing.test.sh
@@ -266,6 +280,17 @@ jobs:
           tags: trackly-frontend:smoke
       - name: Exercise both API routes through the mounted Caddyfile
         run: bash .github/scripts/tests/frontend-api.sh trackly-backend:smoke trackly-frontend:smoke
+      - uses: oven-sh/setup-bun@v2
+      - name: Prepare upgrade fixtures
+        run: |
+          cargo install sqlx-cli --locked --no-default-features --features rustls,postgres
+          cd frontend
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Rehearse a populated upgrade through production Caddy
+        run: |
+          bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke
+          PROD_FILE=docker-compose.aarch64.prod.yaml bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke
       - name: Validate the development Compose configuration
         run: docker compose -f docker-compose.dev.yaml config --quiet
 
@@ -309,6 +334,8 @@ jobs:
       REGISTRY: ghcr.io/${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Require migration and rollback notes
         run: python3 .github/scripts/validate-release.py < "$GITHUB_EVENT_PATH"
       - uses: docker/setup-qemu-action@v4
@@ -342,17 +369,58 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           platforms: linux/amd64,linux/arm64
           outputs: type=image,name=${{ env.REGISTRY }}/trackly-frontend,push-by-digest=true,name-canonical=true,push=true
+      - uses: oven-sh/setup-bun@v2
+      - name: Prepare release browser check
+        working-directory: frontend
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
       - name: Smoke test release digests before assigning version tags
         env:
+          RUN_BROWSER: "true"
+          EXPECT_AUTH: "false"
+          EXPECT_EDITOR: "true"
           BACKEND: ${{ steps.backend.outputs.digest }}
           FRONTEND: ${{ steps.frontend.outputs.digest }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          python3 .github/scripts/validate-release.py --manifest < "$GITHUB_EVENT_PATH" > trackly-release.json
+          BASE_SHA=$(jq -r .upgrade_from trackly-release.json) bash .github/scripts/check-migrations.sh
           bash .github/scripts/tests/frontend-api.sh "$REGISTRY/trackly-backend@$BACKEND" "$REGISTRY/trackly-frontend@$FRONTEND"
-          for part in backend frontend; do
-            image="$REGISTRY/trackly-$part"
-            digest="$BACKEND"
-            if [ "$part" = frontend ]; then digest="$FRONTEND"; fi
-            docker buildx imagetools create -t "$image:$version" "$image@$digest"
-            echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
-          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-release
+          path: trackly-release.json
+          if-no-files-found: error
+          overwrite: true
+
+  promote:
+    name: Promote verified images
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    env:
+      REGISTRY: ghcr.io/${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: verified-release
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the verified image pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export BACKEND FRONTEND
+          BACKEND=$(jq -er '.backend | split("@")[1]' trackly-release.json)
+          FRONTEND=$(jq -er '.frontend | split("@")[1]' trackly-release.json)
+          bash .github/scripts/promote.sh
+          gh release upload "$GITHUB_REF_NAME" trackly-release.json
+          cat trackly-release.json >> "$GITHUB_STEP_SUMMARY"

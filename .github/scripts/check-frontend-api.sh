@@ -18,5 +18,14 @@ check() {
 }
 failed=0
 check '/api/tracks?bbox=0,0,0.001,0.001&zoom=16&mode=overview' '.type == "FeatureCollection" and (.features | type == "array")' || failed=1
-check /api/feature-flags '(.auth | type == "boolean") and (.editor | type == "boolean")' || failed=1
+check /api/feature-flags '(.auth | type == "boolean") and (.editor | type == "boolean")
+  and ((env.EXPECT_EDITOR // "") == "" or (.editor|tostring) == env.EXPECT_EDITOR)
+  and ((env.EXPECT_AUTH // "") == "" or (.auth|tostring) == env.EXPECT_AUTH)' || failed=1
+for path in /tracks/new /tracks/00000000-0000-4000-8000-000000000001/edit; do
+  result=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{content_type}' "${origin%/}$path")
+  if [[ "$result" != "200 text/html"* ]]; then
+    echo "$path returned $result. Remove the legacy /tracks* proxy." >&2
+    failed=1
+  fi
+done
 exit "$failed"

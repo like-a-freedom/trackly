@@ -2,15 +2,20 @@ name: trackly
 services:
   db:
     container_name: trackly_db
-    image: postgis/postgis:18-3.6-alpine
+    image: ${TRACKLY_DB_IMAGE:-postgis/postgis:18-3.6-alpine}
     restart: unless-stopped
+    entrypoint: ["sh", "/trackly/pg-start.sh"]
     environment:
+      TRACKLY_INIT_DB: ${TRACKLY_INIT_DB:-false}
+      TRACKLY_DB_SYSTEM_ID: ${TRACKLY_DB_SYSTEM_ID:-}
       POSTGRES_DB: ${POSTGRES_DB:-trackly}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     networks:
       - trackly-internal
     volumes:
+      - ./ops/pg-start.sh:/trackly/pg-start.sh:ro
+      - ./ops/pg-start.sh:/docker-entrypoint-initdb.d/99-trackly.sh:ro
       - ./db_data:/var/lib/postgresql
     healthcheck:
       test: [ "CMD", "pg_isready", "-U", "${POSTGRES_USER}" ]
@@ -20,6 +25,7 @@ services:
       start_period: 40s
 
   backend:
+    image: ${TRACKLY_BACKEND_IMAGE:-trackly-backend}
     container_name: trackly_backend
     restart: unless-stopped
     build:
@@ -34,6 +40,8 @@ services:
       EXPORT_RATE_LIMIT_SECONDS: ${EXPORT_RATE_LIMIT_SECONDS:-10}
       SERVICE_NAME: trackly_backend
       APP_ENV: prod
+      TRACKLY_MIGRATION_MODE: verify
+      FEATURE_EDITOR: ${FEATURE_EDITOR:-true}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       # Public-facing base URL used for canonical links and sitemap (override in env for production)
       SITE_URL: ${SITE_URL:-https://example.com}
@@ -71,13 +79,14 @@ services:
       - /tmp:rw,noexec,nosuid,size=100m
 
   frontend:
+    image: ${TRACKLY_FRONTEND_IMAGE:-trackly-frontend}
     container_name: trackly_frontend
     restart: unless-stopped
     build:
       context: ./frontend
       dockerfile: Dockerfile
     volumes:
-      - ./frontend/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${TRACKLY_CADDYFILE:-./frontend/Caddyfile}:/etc/caddy/Caddyfile:ro
     ports:
       - "80:80"
       - "443:443"

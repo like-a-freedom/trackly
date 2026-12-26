@@ -5,7 +5,10 @@ services:
     container_name: trackly_db
     image: imresamu/postgis:17-3.6.1-alpine3.22
     restart: unless-stopped
+    entrypoint: ["sh", "/trackly/pg-start.sh"]
     environment:
+      TRACKLY_INIT_DB: ${TRACKLY_INIT_DB:-false}
+      TRACKLY_DB_SYSTEM_ID: ${TRACKLY_DB_SYSTEM_ID:-}
       POSTGRES_DB: ${POSTGRES_DB:-trackly}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -13,7 +16,9 @@ services:
       # only for development, debugging, and testing, do not expose in production
       - 5432:5432
     volumes:
-      - ./db_data:/var/lib/postgresql
+      - ./ops/pg-start.sh:/trackly/pg-start.sh:ro
+      - ./ops/pg-start.sh:/docker-entrypoint-initdb.d/99-trackly.sh:ro
+      - ./db_data:/var/lib/postgresql/data
     healthcheck:
       test: [ "CMD", "pg_isready", "-U", "${POSTGRES_USER}" ]
       interval: 10s

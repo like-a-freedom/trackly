@@ -2,6 +2,8 @@
 
 Trackly stores GPS tracks and lets people draw, import, inspect and share routes on a map. The application uses Vue, Leaflet, Rust with Axum, and PostgreSQL with PostGIS. Guests can work in their current browser. Google sign-in and the editor are independently configurable.
 
+**Upgrading an existing deployment?** Check the [database mount, proxy, release manifest and rollback procedure](docs/specs/releases.md) before recreating any container. Production Compose requires explicit migrations. See [first installation](docs/specs/operations.md) for a new database.
+
 ## Specifications
 
 | Topic | Source |
@@ -12,6 +14,6 @@ Trackly stores GPS tracks and lets people draw, import, inspect and share routes
 | Permissions, import, duplication, measurements and export | [Tracks](docs/specs/tracks.md) · [Detail and categories OpenAPI](docs/api/track-detail.openapi.yaml) |
 | Google OIDC, migration and session rotation | [Authentication](docs/specs/auth.md) · [Login and renewal OpenAPI](docs/api/auth.openapi.yaml) |
 | Breaking changes, Caddy upgrade and rollback | [Release guide](docs/specs/releases.md) |
-| Setup, verification and deployment | [Operations](docs/specs/operations.md) · [Monitoring](observability/README.md) |
+| Setup, verification and deployment | [Operations](docs/specs/operations.md) · [Readiness and flags OpenAPI](docs/api/operations.openapi.yaml) · [Monitoring](observability/README.md) |
 
 Use [AGENTS.md](AGENTS.md) and [backend instructions](backend/AGENTS.md) for development. [ADRs](docs/adr/) record why decisions changed. [Backlog](BACKLOG.md) holds open work. See the [license](LICENSE) and retain the separate OpenStreetMap attribution for routing data.
