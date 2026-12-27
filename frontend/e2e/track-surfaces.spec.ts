@@ -117,7 +117,7 @@ for (const viewport of [
             const more = panel.getByRole('button', { name: 'More track actions', exact: true });
             await more.click();
             await revealTarget(panel.getByRole('button', { name: 'Export GPX', exact: true }));
-            const markers = panel.getByRole('button', { name: 'Distance markers', exact: true });
+            const markers = panel.getByRole('button', { name: /^Distance markers (On|Off)$/ });
             await revealTarget(markers);
             await expect(markers).toContainText('Distance markers');
             if (owner) await revealTarget(panel.getByRole('button', { name: 'Delete track', exact: true }));
@@ -173,7 +173,7 @@ for (const viewport of [
                 viewport.width,
             );
             if (owner) {
-                await panel.getByRole('button', { name: 'Edit track geometry', exact: true }).click();
+                await panel.getByRole('button', { name: 'Edit route', exact: true }).click();
                 await expect(page).toHaveURL(new RegExp('/tracks/' + id + '/edit$'));
             } else {
                 await panel.getByRole('button', { name: 'Close panel', exact: true }).click();

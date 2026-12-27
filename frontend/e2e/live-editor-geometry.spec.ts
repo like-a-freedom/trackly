@@ -122,7 +122,7 @@ test('live GPS owner moves one of two anchors without losing 21 coordinates, und
         }
         await page.reload();
         await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'Edit track geometry', exact: true }).click();
+        await page.getByRole('button', { name: 'Edit route', exact: true }).click();
         await expect(page.getByTestId('top-bar-saved-badge')).toBeVisible();
         await page.getByRole('button', { name: 'More', exact: true }).click();
         const downloaded = page.waitForEvent('download');

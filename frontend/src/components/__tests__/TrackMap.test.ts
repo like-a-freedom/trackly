@@ -1734,6 +1734,32 @@ describe('TrackMap', () => {
             expect(tooltip.exists()).toBe(true);
         });
 
+        it('keeps only a pinned chart point in the visible map after resizing', async () => {
+            let resize;
+            vi.stubGlobal('ResizeObserver', class {
+                constructor(callback) { resize = callback; }
+                observe() {}
+                disconnect() {}
+            });
+            const marker = { latlng: [55.755, 37.617], isFixed: false };
+            const map = {
+                getContainer: () => document.body, getZoom: () => 14, getBounds: () => null,
+                invalidateSize: vi.fn(), panInside: vi.fn(), on: vi.fn(), off: vi.fn(),
+            };
+            try {
+                wrapper = mount(TrackMap, { props: {
+                    ...defaultProps, selectedTrackDetail: { id: 'track1' }, markerLatLng: marker,
+                } });
+                await wrapper.vm.onMapReady(map);
+                resize();
+                expect(map.panInside).not.toHaveBeenCalled();
+                await wrapper.setProps({ markerLatLng: { ...marker, isFixed: true } });
+                resize();
+                expect(map.panInside).toHaveBeenCalledWith(marker.latlng, expect.objectContaining({ animate: false }));
+                expect(map.panInside.mock.lastCall[1].paddingBottomRight[1]).toBeGreaterThan(window.innerHeight / 2);
+            } finally { vi.unstubAllGlobals(); }
+        });
+
         it('should pan map when autoPanOnChartHover is true and marker updates', async () => {
             wrapper = mount(TrackMap, {
                 props: {

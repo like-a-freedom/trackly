@@ -15,7 +15,12 @@ vi.mock('../../composables/useElevationEnrichment', () => ({
         stopElevationPolling: vi.fn(),
     }),
 }));
-vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/track/A' }), useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('vue-router', () => ({
+    useRoute: () => ({ path: '/track/A' }),
+    useRouter: () => ({ push: vi.fn() }),
+    onBeforeRouteLeave: vi.fn(),
+    onBeforeRouteUpdate: vi.fn(),
+}));
 vi.mock('../ElevationChart.vue', () => ({ default: { template: '<div />' } }));
 const detail = (id = 'A') => ({ id, name: id, description: id, length_km: 1, is_owner: true, categories: ['bike'] });
 function deferred<T>() {
@@ -64,6 +69,30 @@ afterEach(() => {
 });
 
 describe('track panel asynchronous actions', () => {
+    it('warns on reload only while an inline edit is unsaved', async () => {
+        create();
+        const leave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+        await wrapper.get('[aria-label="Edit description"]').trigger('click');
+        const field = wrapper.get('textarea');
+        expect(leave()).toBe(true);
+        await field.setValue('Changed directions');
+        expect(leave()).toBe(false);
+        await field.trigger('keydown', { key: 'Escape' });
+        expect(leave()).toBe(true);
+    });
+
+    it('explains an oversized description without sending or losing the text', async () => {
+        create();
+        await wrapper.get('[aria-label="Edit description"]').trigger('click');
+        const text = 'я'.repeat(25001);
+        const field = wrapper.get('textarea');
+        await field.setValue(text);
+        await field.trigger('keydown', { key: 'Enter', metaKey: true });
+        expect(wrapper.text()).toContain('Shorten it by 1 character.');
+        expect(state.http).not.toHaveBeenCalled();
+        expect(field.element.value).toBe(text);
+    });
+
     it('waits for the name request before emitting success and keeps API errors visible', async () => {
         const request = deferred<Response>();
         state.http.mockReturnValue(request.promise);
@@ -244,6 +273,15 @@ describe('track panel asynchronous actions', () => {
         await vi.advanceTimersByTimeAsync(350);
         expect(wrapper.emitted('close')).toBeUndefined();
     });
+    it('keeps unsaved category choices when the same track is refreshed', async () => {
+        create({ CategoriesPanel: false });
+        await wrapper.get('button[aria-label="Edit categories"]').trigger('click');
+        await wrapper.get('input[value="walking"]').setValue(true);
+        await wrapper.setProps({ track: { ...detail(), description: 'Updated' } });
+        expect((wrapper.get('input[value="walking"]').element as HTMLInputElement).checked).toBe(true);
+        expect(wrapper.get('[data-testid="save-categories"]').attributes('disabled')).toBeUndefined();
+    });
+
     it('resets the category editor when the track identity changes during a save', async () => {
         const request = deferred<void>();
         state.categories.mockReturnValue(request.promise);

@@ -163,7 +163,7 @@ test('saving from the editor replaces the cached track detail on return', async 
         return route.fallback();
     });
     await page.goto('/track/' + firstId);
-    await page.getByRole('button', { name: 'Edit track geometry' }).click();
+    await page.getByRole('button', { name: 'Edit route' }).click();
     await expect(page.getByTestId('top-bar-track-name')).toHaveText('Old name');
     await page.getByTestId('edit-track-details').click();
     await page.getByTestId('track-name-input').fill('Revised route');

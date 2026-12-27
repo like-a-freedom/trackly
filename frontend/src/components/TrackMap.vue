@@ -503,7 +503,18 @@ async function onMapReady(e) {
     if (map?.getContainer && typeof ResizeObserver !== 'undefined') {
       mapResizeObserver?.disconnect();
       mapResizeObserver = new ResizeObserver(() => {
-        if (active.value && map.getContainer().isConnected) map.invalidateSize({ pan: false });
+        if (!active.value || !map.getContainer().isConnected) return;
+        map.invalidateSize({ pan: false });
+        const marker = props.markerLatLng;
+        if (props.selectedTrackDetail && marker?.isFixed && marker.latlng) {
+          // Keep the tooltip above the detail sheet without refitting the track.
+          const { paddingTopLeft, paddingBottomRight } = getDetailPanelFitBoundsOptions();
+          map.panInside(marker.latlng, {
+            paddingTopLeft: [32, paddingTopLeft[1] + 12],
+            paddingBottomRight: [32, paddingBottomRight[1] + 28],
+            animate: false,
+          });
+        }
       });
       mapResizeObserver.observe(map.getContainer());
     }

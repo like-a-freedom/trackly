@@ -28,3 +28,11 @@ it('uses the shared chip treatment for selection and read-only tags', () => {
     expect(view.get('.track-tag').text()).toBe('Hiking');
     expect(view.find('input').exists()).toBe(false);
 });
+
+it('keeps existing non-selectable categories visible with consistent names while editing', () => {
+    const view = mount(TrackCategoryPicker, {props:{modelValue:['mtb','My route','walking'],readonly:true}});
+    expect(view.findAll('.track-tag').map(tag => tag.text())).toEqual(['MTB','My route','Walking']);
+    const edit = mount(TrackCategoryPicker, {props:{modelValue:['mtb','My route','walking']}});
+    expect(edit.text()).toContain('Kept on this track: MTB, My route');
+    expect(edit.findAll('input[type="checkbox"]')).toHaveLength(6);
+});

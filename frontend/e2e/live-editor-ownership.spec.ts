@@ -75,7 +75,7 @@ test('live owner clears last category with delayed repeated Save and retains it 
         await page.reload();
         await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
         await expect(page.getByText('No categories selected.', { exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'Edit track geometry', exact: true }).click();
+        await page.getByRole('button', { name: 'Edit route', exact: true }).click();
         await expect(page.getByTestId('top-bar-saved-badge')).toBeVisible();
         await page.getByTestId('edit-track-details').click();
         await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
@@ -128,7 +128,7 @@ test('live newly saved public link opens in clean guest session without owner pe
         expect(await visitor.evaluate(() => localStorage.getItem('trackly_session_id'))).not.toBe(session);
         for (const action of [
             'Edit track name',
-            'Edit track geometry',
+            'Edit route',
             'Delete track',
             'Edit categories',
             'Add description',

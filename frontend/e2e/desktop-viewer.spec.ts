@@ -239,3 +239,104 @@ test('expanded long private titles leave the desktop detail body reachable', asy
     await expect(title).toHaveAttribute('aria-expanded', 'false');
     await expect(panel.locator('.track-header')).toHaveCSS('position', 'sticky');
 });
+
+test('closing a track protects unsaved details and returns to the same draft', async ({page, baseURL}) => {
+    await installFixture(page, baseURL!, true);
+    await page.goto('/track/' + id);
+    await page.getByRole('button', {name:'Edit description'}).click();
+    const text = page.getByRole('textbox', {name:'Track description'});
+    await text.fill('Return via the river crossing');
+    await page.getByRole('button', {name:'Close panel'}).click();
+    const dialog = page.getByRole('dialog', {name:'Discard changes?'});
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', {name:'Keep editing'}).click();
+    await expect(text).toHaveValue('Return via the river crossing');
+    await expect(text).toBeFocused();
+    await page.getByRole('button', {name:'Edit route'}).click();
+    await dialog.getByRole('button', {name:'Discard changes'}).click();
+    await expect(page).toHaveURL(/\/edit/);
+    await page.goBack();
+    await expect(text).toHaveCount(0);
+    await expect(page.locator('.track-description-text')).toHaveText(track.description);
+});
+
+test('legacy categories stay visible and changed choices survive cancelling Back', async ({page, baseURL}) => {
+    await installFixture(page, baseURL!, true);
+    await page.route(url => url.pathname === '/api/tracks/' + id, r => r.fulfill({ json:{...track, is_owner:true, categories:['mtb','walking']} }));
+    await page.goto('/track/' + id);
+    const categories = page.getByRole('region',{name:'Track categories'});
+    await expect(categories).toContainText('MTB');
+    await categories.getByRole('button',{name:'Edit categories'}).click();
+    await expect(categories).toContainText('Kept on this track: MTB');
+    const cycling = categories.getByRole('checkbox',{name:'Cycling'});
+    await cycling.check();
+    await page.getByRole('button',{name:'Close panel'}).click();
+    await page.getByRole('button',{name:'Keep editing'}).click();
+    await expect(cycling).toBeChecked();
+    await categories.getByRole('button',{name:'Cancel'}).click();
+    await page.getByRole('button',{name:'Close panel'}).click();
+    await expect(page).toHaveURL(/\/$/);
+});
+
+test('inline edits explain multibyte limits and confirm a keyboard save', async ({page, baseURL}) => {
+    await installFixture(page, baseURL!, true);
+    let writes = 0;
+    await page.route('**/api/tracks/' + id + '/name', r => {
+        writes++;
+        return r.fulfill({ json:{} });
+    });
+    await page.goto('/track/' + id);
+    const edit = page.getByRole('button', {name:'Edit track name'});
+    await edit.click();
+    const input = page.getByRole('textbox', {name:'Track name'});
+    await input.fill('я'.repeat(129));
+    await input.press('Enter');
+    await expect(input).toHaveAccessibleDescription(/Shorten it by 1 character/);
+    await expect(input).toBeFocused();
+    expect(writes).toBe(0);
+    await input.fill('Лесная тропа');
+    await input.press('Enter');
+    await expect(edit).toBeFocused();
+    await expect(page.getByRole('status').filter({ hasText:'Name saved' })).toBeVisible();
+    expect(writes).toBe(1);
+});
+
+for (const width of [1366, 390]) {
+    test(`category errors keep selections and Escape restores focus at ${width}px`, async ({page, baseURL}) => {
+        await page.setViewportSize({width,height:width === 390 ? 844 : 768});
+        await installFixture(page, baseURL!, true);
+        await page.route('**/api/tracks/' + id + '/categories', r => r.abort());
+        await page.goto('/track/' + id);
+        const edit = page.getByRole('button',{name:'Edit categories'});
+        await edit.click();
+        const choice = page.getByRole('checkbox',{name:'Hiking'});
+        await choice.check();
+        await page.getByTestId('save-categories').click();
+        const error = page.getByRole('alert',{name:'Categories were not saved'});
+        await expect(error).toBeFocused();
+        await expect(error).toBeInViewport({ratio:0.99});
+        await expect(choice).toBeChecked();
+        await choice.press('Escape');
+        await expect(edit).toBeFocused();
+        await expect(error).toHaveCount(0);
+        await edit.click();
+        await expect(page.getByRole('checkbox',{name:'Hiking'})).not.toBeChecked();
+    });
+}
+
+test('Tab from More reaches its actions before the panel controls', async ({page, baseURL, browserName}) => {
+    await installFixture(page, baseURL!, true);
+    await page.goto('/track/' + id);
+    const more = page.getByRole('button',{name:'More track actions'});
+    const first = page.getByRole('button',{name:/Distance markers/});
+    const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+    await more.press('Enter');
+    await page.keyboard.press(tab);
+    await expect(first).toBeFocused();
+    await page.keyboard.press('Shift+' + tab);
+    await expect(more).toBeFocused();
+    await page.keyboard.press(tab);
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(first).toBeHidden();
+});

@@ -192,7 +192,7 @@ describe('TrackDetailPanel', () => {
       mockEditorFlags.isEditorEnabled = true;
       wrapper = mount(TrackDetailPanel, { props: { track: mockTrackMinimal, isOwner: true } });
       expect(wrapper.find('[aria-label="Share track"]').text()).toContain('Share');
-      expect(wrapper.find('[aria-label="Edit track geometry"]').text()).toContain('Edit route');
+      expect(wrapper.find('[aria-label="Edit route"]').text()).toContain('Edit route');
       expect(isShown(wrapper.find('[aria-label="Delete track"]').element as HTMLElement)).toBe(false);
       await wrapper.find('[aria-label="More track actions"]').trigger('click');
       expect(wrapper.vm.showMoreActions).toBe(true);
@@ -2394,7 +2394,7 @@ describe('geometry editor feature visibility', () => {
     'editor=%s owner=%s shows action=%s', (enabled, owner, visible) => {
       mockEditorFlags.isEditorEnabled = enabled;
       const wrapper = mount(TrackDetailPanel, { props: { track: { id: 'test', categories: [] }, isOwner: owner } });
-      expect(wrapper.find('[aria-label="Edit track geometry"]').exists()).toBe(visible);
+      expect(wrapper.find('[aria-label="Edit route"]').exists()).toBe(visible);
       wrapper.unmount();
       mockEditorFlags.isEditorEnabled = false;
     }

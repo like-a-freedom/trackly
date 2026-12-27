@@ -63,12 +63,15 @@
               v-model="editedName"
               :readonly="savingName"
               :aria-busy="savingName"
+              :aria-invalid="!!nameError"
+              :aria-describedby="nameError ? 'track-name-error' : undefined"
               class="edit-name-input ui-field"
               aria-label="Track name"
               placeholder="Enter track name..."
               maxlength="255"
-              @keydown.enter="saveName"
-              @keydown.esc.stop="cancelEditName"
+              @input="nameError = ''"
+              @keydown.enter="!$event.isComposing && saveName()"
+              @keydown.esc.stop="!$event.isComposing && cancelEditName()"
               @mousedown.stop
               @mouseup.stop
               @click.stop
@@ -98,7 +101,7 @@
                 Cancel
               </TrackActionButton>
             </div>
-            <div v-if="nameError" role="alert" class="edit-name-error">
+            <div v-if="nameError" id="track-name-error" role="alert" class="edit-name-error">
               {{ nameError }}
             </div>
           </div>
@@ -149,8 +152,8 @@
                 <button
                   v-if="isOwner && featureFlags.isEditorEnabled"
                   class="edit-track-geometry-btn ui-control"
-                  v-tooltip="'Edit track geometry'"
-                  aria-label="Edit track geometry"
+                  v-tooltip="'Edit route points and details'"
+                  aria-label="Edit route"
                   @click="goToEditor"
                 >
                   <svg
@@ -343,11 +346,14 @@
                   v-model="editedDescription"
                   :readonly="savingDescription"
                   :aria-busy="savingDescription"
+                  :aria-invalid="!!descriptionError"
+                  :aria-describedby="descriptionError ? 'track-description-error' : undefined"
+                  aria-keyshortcuts="Control+Enter Meta+Enter"
                   class="edit-description-input ui-field"
                   aria-label="Track description"
                   placeholder="Add a description for this track..."
-                  @keydown.ctrl.enter="saveDescription"
-                  @keydown.esc.stop="cancelEditDescription"
+                  @keydown.enter="handleDescriptionKey"
+                  @keydown.esc.stop="!$event.isComposing && cancelEditDescription()"
                   @mousedown.stop
                   @mouseup.stop
                   @click.stop
@@ -365,6 +371,7 @@
                   @dragstart.prevent
                 >
                   <TrackActionButton action="save" :loading="savingDescription"
+                    hint="Save description · Ctrl or ⌘ + Enter"
                     :disabled="savingDescription"
                     class="save-btn"
                     @click="saveDescription"
@@ -381,7 +388,7 @@
                     Cancel
                   </TrackActionButton>
                 </div>
-                <div v-if="descriptionError" role="alert" class="edit-description-error">
+                <div v-if="descriptionError" id="track-description-error" role="alert" class="edit-description-error">
                   {{ descriptionError }}
                 </div>
               </div>
@@ -417,6 +424,7 @@
 
         <!-- Categories (extracted to CategoriesPanel component) -->
         <CategoriesPanel
+          ref="categoryPanel"
           :key="track.id"
           :track="track"
           :is-owner="isOwner"
@@ -553,6 +561,7 @@ import TrackActionButton from "./TrackActionButton.vue";
 import { useFeatureFlagsStore } from "../stores/featureFlags";
 const featureFlags = useFeatureFlagsStore();
 import { TRACK_CATEGORIES } from "../domain/trackCategories";
+import { validateTrackName, validateTrackDescription } from "../domain/trackMetadata";
 import {
   ref,
   computed,
@@ -563,7 +572,7 @@ import {
   onMounted,
   onUnmounted,
 } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { useResizeObserver } from "@vueuse/core";
 import { Ellipsis, Expand, Shrink } from "lucide-vue-next";
 import Multiselect from "@vueform/multiselect";
@@ -601,9 +610,21 @@ const showMoreActions = ref(false);
 const moreActionsButton = ref(null);
 const secondaryActions = ref(null);
 function handleMoreActionsKeyDown(event) {
-  if (event.key !== "Escape" || !showMoreActions.value) return;
+  if (!showMoreActions.value || !panelActive) return;
   const target = event.target;
-  if (!(target instanceof Node) || (!secondaryActions.value?.contains(target) && !moreActionsButton.value?.contains(target))) return;
+  if (!(target instanceof Element) || !flyoutContent.value?.contains(target)) return;
+  if (event.key === "Tab") {
+    const first = secondaryActions.value?.querySelector("button:enabled");
+    if (target === moreActionsButton.value && !event.shiftKey && first) {
+      event.preventDefault();
+      first.focus();
+    } else if (target === first && event.shiftKey) {
+      event.preventDefault();
+      moreActionsButton.value?.focus();
+    }
+    return;
+  }
+  if (event.key !== "Escape" || !target.closest(".track-name-block")) return;
   event.preventDefault();
   event.stopPropagation();
   closeMoreActions();
@@ -760,6 +781,9 @@ onUnmounted(() => {
 onActivated(() => { panelActive = true; });
 onDeactivated(() => {
   panelActive = false;
+  showMoreActions.value = false;
+  isEditingName.value = false;
+  isEditingDescription.value = false;
   cancelPendingClose();
   isClosing.value = false;
   stopElevationPolling();
@@ -807,6 +831,45 @@ const isEditingDescription = ref(false);
 const editedDescription = ref("");
 const savingDescription = ref(false);
 const descriptionError = ref("");
+const categoryPanel = ref(null);
+const savingDetails = computed(() => savingName.value || savingDescription.value || categoryPanel.value?.saving);
+const unsavedDetails = computed(() => Boolean(
+  savingDetails.value ||
+  (isEditingName.value && editedName.value !== (track.value.name ?? "")) ||
+  (isEditingDescription.value && editedDescription.value !== (track.value.description ?? "")) ||
+  categoryPanel.value?.changed
+));
+
+watch(unsavedDetails, (dirty, _, onCleanup) => {
+  if (!dirty) return;
+  const warn = event => event.preventDefault();
+  window.addEventListener("beforeunload", warn);
+  onCleanup(() => window.removeEventListener("beforeunload", warn));
+});
+
+async function confirmLeave() {
+  if (!unsavedDetails.value) return true;
+  if (savingDetails.value) {
+    showToast("Wait for the current save to finish.", "info");
+    return false;
+  }
+  const discard = await showConfirm({
+    title: "Discard changes?",
+    message: "Leaving this track will discard your unsaved edits.",
+    confirmText: "Discard changes",
+    cancelText: "Keep editing",
+  });
+  if (!discard) {
+    isCollapsed.value = false;
+    await nextTick();
+    const field = nameInput.value ?? descriptionTextarea.value ??
+      flyoutContent.value?.querySelector('.track-category-select-inline input');
+    field?.focus();
+  }
+  return discard;
+}
+onBeforeRouteLeave(confirmLeave);
+onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmLeave());
 
 // --- Categories state (handled by CategoriesPanel component) ---
 const { updateTrackCategories } = useTracks();
@@ -1430,6 +1493,8 @@ async function confirmDelete() {
     if (res.status === 204) {
       events.emit("track-deleted", { id: target.id });
       if (!panelActive || !isCurrentAction(generation, target.id)) return;
+      isEditingDescription.value = false;
+      categoryPanel.value?.reset();
       emit("deleted", target.id);
       emit("close");
     } else if (panelActive && isCurrentAction(generation, target.id)) {
@@ -1465,8 +1530,9 @@ function revealEditError(input, selector) {
 async function saveName() {
   if (savingName.value) return;
   const name = editedName.value.trim();
-  if (!name) {
-    nameError.value = "Track name cannot be empty.";
+  nameError.value = name ? validateTrackName(name) ?? "" : "Track name cannot be empty.";
+  if (nameError.value) {
+    revealEditError(nameInput, ".edit-name-error");
     return;
   }
   const id = track.value.id;
@@ -1484,6 +1550,10 @@ async function saveName() {
     track.value = { ...track.value, name };
     emit("name-updated", name);
     isEditingName.value = false;
+    if (panelActive) {
+      showToast("Name saved", "success");
+      nextTick(() => editNameButton.value?.$el?.focus());
+    }
   } finally {
     if (isCurrentAction(generation, id)) {
       savingName.value = false;
@@ -1507,6 +1577,7 @@ function startEditDescription() {
 }
 
 function autoResizeTextarea() {
+  descriptionError.value = "";
   if (descriptionTextarea.value) {
     descriptionTextarea.value.style.height = "auto";
     descriptionTextarea.value.style.height =
@@ -1523,8 +1594,19 @@ function cancelEditDescription() {
     (trigger?.$el ?? trigger)?.focus();
   });
 }
+function handleDescriptionKey(event) {
+  if (event.isComposing || !(event.ctrlKey || event.metaKey)) return;
+  event.preventDefault();
+  saveDescription();
+}
+
 async function saveDescription() {
   if (savingDescription.value) return;
+  descriptionError.value = validateTrackDescription(editedDescription.value) ?? "";
+  if (descriptionError.value) {
+    revealEditError(descriptionTextarea, ".description-edit-block");
+    return;
+  }
   const id = track.value.id;
   const description = editedDescription.value;
   const generation = actionGeneration;
@@ -1541,6 +1623,13 @@ async function saveDescription() {
     track.value = { ...track.value, description };
     emit("description-updated", description);
     isEditingDescription.value = false;
+    if (panelActive) {
+      showToast("Description saved", "success");
+      nextTick(() => {
+        const trigger = editDescriptionButton.value;
+        (trigger?.$el ?? trigger)?.focus();
+      });
+    }
   } finally {
     if (isCurrentAction(generation, id)) {
       savingDescription.value = false;
@@ -1794,6 +1883,8 @@ async function shareTrack() {
 
 function handleClose() {
   if (isClosing.value) return;
+  // Keep the panel visible until the route guard has resolved.
+  if (unsavedDetails.value) return emit("close");
   const id = track.value?.id;
   const generation = actionGeneration;
   isClosing.value = true;

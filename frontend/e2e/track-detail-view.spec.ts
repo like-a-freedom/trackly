@@ -110,7 +110,7 @@ test.describe("Track Detail View — Panel & Sections", () => {
     page: Page;
   }) => {
     await page.getByRole("button", { name: "More track actions" }).click();
-    const markers = page.getByRole("button", { name: "Distance markers", exact: true });
+    const markers = page.getByRole("button", { name: /^Distance markers (On|Off)$/ });
     await expect(markers).toHaveAttribute("aria-pressed", "true");
     await markers.click();
     await expect(markers).toHaveAttribute("aria-pressed", "false");
