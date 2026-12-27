@@ -54,7 +54,7 @@ const message = computed(
   () =>
     props.hint ??
     (props.totalPoints === 0
-      ? "Tap the map to start"
+      ? "Select a starting point on the map"
       : props.totalPoints === 1
         ? "Add a second point to draw the route"
         : ""),

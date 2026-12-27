@@ -63,7 +63,7 @@
           >
             Clear selection
           </button>
-          <span v-else class="hidden sm:inline">Tap to pin · arrows to explore</span>
+          <span v-else class="hidden sm:inline">Select to pin · arrows to explore</span>
         </div>
         <div class="relative pl-10">
           <div

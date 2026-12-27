@@ -4,8 +4,8 @@
       <h3 class="section-title">Segments</h3>
       <button
         class="btn-icon"
-        v-tooltip="'New segment (N)'"
-        aria-label="New segment (N)"
+        v-tooltip="'New segment'"
+        aria-label="New segment"
         aria-keyshortcuts="N"
         data-testid="add-segment-btn"
         @click="$emit('addSegment')"

@@ -275,7 +275,7 @@
         <summary class="box-border min-h-11 cursor-pointer py-3 font-medium text-danger">Save incomplete</summary>
         <p class="m-0 break-words pb-3">{{ editor.error.value }}</p>
       </details>
-      <button class="editor-control shrink-0 px-2 text-action" :disabled="!!saveReason" @click="handleSave">
+      <button ref="retrySaveButton" class="editor-control shrink-0 px-2 text-action" :disabled="!!saveReason" @click="handleSave">
         Retry save
       </button>
     </div>
@@ -430,7 +430,7 @@ const saveReason = computed(() => {
 });
 const drawingHint = computed(() => {
   if (routeError.value || editor.loading?.value || editor.error.value) return "";
-  if (poiMode.value) return "Tap the map to add a place";
+  if (poiMode.value) return "Select a point on the map to add a place";
   if (editor.editorMode.value === "view") return "View only · select Auto or Straight to draw";
   if (editor.editorMode.value === "trace") return "Drag on the map to trace a line";
   if (editor.editorMode.value === "fragment")
@@ -470,9 +470,12 @@ function handleOpenTools() {
 function handleEditDetails() {
   handlePanel("description", document.querySelector('[data-testid="edit-track-details"]'));
 }
-function handleToolPanel(next: string) {
-  handlePanel(panel.value === next ? "" : next,
-    document.querySelector(next === "route" ? '[data-testid="route-points"]' : '.toolbelt [aria-label="Details"]'));
+function handleToolPanel(next: string, fromShortcut = false) {
+  const active = document.activeElement;
+  const trigger = fromShortcut && active instanceof HTMLElement && active !== document.body
+    ? active
+    : document.querySelector<HTMLElement>(next === "route" ? '[data-testid="route-points"]' : '.toolbelt [aria-label="Details"]');
+  handlePanel(panel.value === next ? "" : next, trigger);
 }
 function handleProfileExpanded(value: boolean) {
   profileExpanded.value = value;
@@ -639,15 +642,20 @@ function handleSwitchToManual() {
 }
 
 const lastSaveError = ref<string | null>(null);
+const retrySaveButton = ref<HTMLButtonElement>();
 const showSaveFailure = computed(() => !!editor.error.value && editor.error.value === lastSaveError.value);
 
 async function handleSave() {
   if (editor.saving.value) return;
   if (saveReason.value) return showToast(saveReason.value, "info");
+  const saveTrigger = document.activeElement;
   lastSaveError.value = null;
   const id = await editor.saveTrack();
   if (!id) {
     lastSaveError.value = editor.error.value;
+    await nextTick();
+    if (document.activeElement === saveTrigger || document.activeElement === document.body)
+      retrySaveButton.value?.focus({ preventScroll: true });
     return;
   }
   if (editor.isDirty.value || editor.draftConflict?.value) {
@@ -1035,8 +1043,8 @@ const shortcutsByKey: Record<string, () => void> = {
     handleTool("edit");
     showToast("New segment", "info");
   },
-  l: () => handlePanel(panel.value === "route" ? "" : "route"),
-  i: () => (panel.value === "description" ? handlePanel("") : handlePanel("description")),
+  l: () => handleToolPanel("route", true),
+  i: () => handleToolPanel("description", true),
   e: () => handleProfileExpanded(!profileExpanded.value),
   f1: () => handleTool("view"),
   f2: () => handleTool("edit"),

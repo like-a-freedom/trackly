@@ -13,6 +13,7 @@
         class="editor-control min-w-0 gap-2 px-2 text-left"
         data-testid="edit-track-details"
         aria-label="Edit track details"
+        :title="trackName.trim() || suggestedTrackName || 'New track'"
         @click="emit('editDetails')"
       >
         <span class="min-w-0">
@@ -56,7 +57,7 @@
           <Redo2 :size="19" />
         </button>
       </div>
-      <div ref="menu" class="relative">
+      <div ref="menu" class="relative" @keydown.esc="handleMenuEscape">
         <button
           ref="toggle"
           type="button"
@@ -64,6 +65,7 @@
           aria-label="More"
           title="More · Keyboard shortcuts (?)"
           :aria-expanded="open"
+          :aria-controls="open ? 'editor-overflow-menu' : undefined"
           data-testid="top-bar-overflow-toggle"
           @click="open = !open"
         >
@@ -71,6 +73,7 @@
         </button>
         <div
           v-if="open"
+          id="editor-overflow-menu"
           class="editor-menu editor-surface absolute top-full mt-2 grid gap-1 p-3"
           data-testid="top-bar-overflow-menu"
           @keydown.esc.stop="handleClose"
@@ -232,6 +235,11 @@ const formats = ["gpx", "kml", "geojson"];
 function handleClose() {
   open.value = false;
   toggle.value?.focus();
+}
+function handleMenuEscape(event: KeyboardEvent) {
+  if (!open.value) return;
+  event.stopPropagation();
+  handleClose();
 }
 function handleOutside(event: Event) {
   if (open.value && !menu.value?.contains(event.target as Node)) open.value = false;
