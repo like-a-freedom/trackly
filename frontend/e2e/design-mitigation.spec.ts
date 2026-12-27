@@ -343,7 +343,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:32
   });
   await page.goto('/');
   await expect(page.locator('.map-controls-overlay').getByRole('button',{name:'Create route',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Upload track file',exact:true}).click();
+  await page.getByRole('button',{name:'Upload file',exact:true}).click();
   await expect(page.getByLabel('Choose GPX or KML track')).toBeAttached();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({path:path.join(evidence,`home-import-${viewport.width}.png`),fullPage:true,animations:'disabled'});
@@ -422,7 +422,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:32
   const display = page.locator('.track-name-block');
   await page.getByRole('button',{name:'More track actions',exact:true}).click();
   await expect(page.getByRole('region', {name:'Map display'})).toHaveCount(0);
-  const toggle = display.getByRole('button', {name:'Distance markers',exact:true});
+  const toggle = display.getByRole('button', {name: /^Distance markers (On|Off)$/});
   const markers = page.locator('.km-label');
   await expect(page.getByRole('button',{name:'Route start',exact:true})).toHaveCount(1);
   await expect(page.getByRole('button',{name:'Route finish',exact:true})).toHaveCount(1);
@@ -512,8 +512,8 @@ for (const width of [1280, 390]) {
   const editBox = await editAction.boundingBox();
   const labelBox = await categories.locator('legend > span > span').boundingBox();
   expect(editBox!.x - labelBox!.x - labelBox!.width).toBeCloseTo(8, 0);
-  expect(editBox!.height).toBe(44);
-  expect(editBox!.width).toBe(44);
+  expect(editBox!.height).toBeCloseTo(44, 3);
+  expect(editBox!.width).toBeCloseTo(44, 3);
   // Verify hits near both edges of the real button, including the former pseudo-element area.
   for (const y of [2, 42]) await editAction.click({trial:true,position:{x:22,y}});
   await categories.scrollIntoViewIfNeeded();
@@ -701,7 +701,7 @@ for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844
   });
   await page.goto('/');
   const filters = page.getByRole('group',{name:'Track filters',exact:true});
-  const upload = page.getByRole('button',{name:'Upload track file',exact:true});
+  const upload = page.getByRole('button',{name:'Upload file',exact:true});
   if (viewport.width <= 640) await page.getByRole('button',{name:'Show filters',exact:true}).click();
   await expect(filters).toBeVisible();
   await expect(page.getByRole('button',{name:'Upload a file',exact:true})).toBeVisible();
@@ -735,27 +735,27 @@ for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844
   searchFailed = false;
   await dialog.getByRole('button',{name:'Retry search',exact:true}).click();
   await expect(dialog.getByText('No tracks match "Лес".',{exact:true})).toBeVisible();
-  await expectReachable(dialog.getByRole('button',{name:'Cancel',exact:true}));
+  await expectReachable(dialog.getByRole('button',{name:/Cancel/}));
   await page.setViewportSize(viewport);
-  const cancel = dialog.getByRole('button',{name:'Cancel',exact:true});
+  const cancel = dialog.getByRole('button',{name:/Cancel/});
   await expectReachable(cancel);
   await expect(dialog.getByText('No tracks match "Лес".',{exact:true})).toBeInViewport({ratio:1});
   await expect(page.locator('.map-filter-control')).toBeHidden();
   await expect(cancel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const {default:AxeBuilder}=await import('@axe-core/playwright');
-  const wcag = await new AxeBuilder({page}).include('.search-modal').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+  const wcag = await new AxeBuilder({page}).include('.search-modal').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze();
   expect(wcag.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
   await page.screenshot({path:path.join(evidence,`home-search-${viewport.width}.png`),animations:'disabled'});
   await page.keyboard.press('Tab');
   expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
   expect(await page.locator('.map-controls-overlay').evaluate(el => el.closest('[inert]') !== null)).toBe(true);
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await dialog.getByRole('button',{name:/Cancel/}).click();
   await expect(search).toBeFocused();
   await search.click();
   await expect(dialog.getByRole('textbox')).toHaveValue('Лес');
   await dialog.getByRole('button',{name:'Clear search query',exact:true}).click();
   await expect(dialog.getByRole('textbox')).toHaveValue('');
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await dialog.getByRole('button',{name:/Cancel/}).click();
   await upload.click();
   await expect(page.getByRole('textbox',{name:'Track name',exact:true})).toHaveValue('Preserved import');
   await page.setViewportSize(viewport);
@@ -806,16 +806,16 @@ for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844
    await more.focus(); await more.press('Enter');
    await expect(panel.getByRole('button',{name:'Export GPX',exact:true})).toBeVisible();
    if (owner) await expect(panel.getByRole('button',{name:'Delete track',exact:true})).toBeVisible();
+   if (viewport.width <= 390) {
+    const {default:AxeBuilder}=await import('@axe-core/playwright');
+    const result=await new AxeBuilder({page}).include('.track-detail-flyout').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze();
+    expect(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+   }
    await panel.getByRole('button',{name:'Export GPX',exact:true}).focus();
    await page.keyboard.press('Escape');
    await expect(page).toHaveURL(new RegExp('/track/'+fixtureId+'$'));
    await expect(panel.getByRole('button',{name:'Export GPX',exact:true})).toBeHidden();
    await expect(more).toBeFocused();
-   if (viewport.width <= 390) {
-    const {default:AxeBuilder}=await import('@axe-core/playwright');
-    const result=await new AxeBuilder({page}).include('.track-detail-flyout').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
-    expect(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
-   }
    await close.focus(); await page.keyboard.press('Enter');
    await expect(panel).toHaveCount(0);
   });
@@ -849,7 +849,7 @@ for (const width of [320,390]) {
   await page.getByRole('textbox',{name:'Search tracks',exact:true}).fill('');
   await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
   const {default:AxeBuilder}=await import('@axe-core/playwright');
-  const result=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+  const result=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze();
   expect(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
   await page.screenshot({path:path.join(evidence,`detail-evidence/account-${width}.png`),fullPage:true,animations:'disabled'});
   await river.focus();
@@ -891,13 +891,13 @@ test('home retains selected filters while opening upload and returning', async (
  const hiking = page.getByRole('checkbox',{name:'Hiking',exact:true});
  await hiking.check();
  await expect(hiking).toBeChecked();
- await page.getByRole('button',{name:'Upload track file',exact:true}).click();
+ await page.getByRole('button',{name:'Upload file',exact:true}).click();
  await expect(page.getByRole('group',{name:'Track filters',exact:true})).toHaveCount(0);
  await showFilters.click();
  await expect(hiking).toBeChecked();
  await page.getByRole('button',{name:'Collapse filters',exact:true}).click();
  await expect(showFilters).toBeFocused();
- await expect(page.getByRole('button',{name:'Upload track file',exact:true})).toHaveText('Upload file');
+ await expect(page.getByRole('button',{name:'Upload file',exact:true})).toHaveText('Upload file');
 });
 
 for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1280,height:800}]) {
@@ -944,6 +944,7 @@ for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844
   await page.setViewportSize({width:viewport.height,height:viewport.width});
   await page.getByRole('button',{name:'Show profile',exact:true}).click();
   await expect(output).toContainText('410 m');
+  await expect(page.locator('.profile-pin')).toBeInViewport({ratio:1});
   await page.setViewportSize(viewport);
   await surface.scrollIntoViewIfNeeded();
   await expect(page.locator('.profile-pin')).toBeInViewport({ratio:1});
@@ -1283,3 +1284,73 @@ test('viewer reaches the final recorded height and matching position on a 10,000
  expect(requests).toBe(1);
  await page.screenshot({path:info.outputPath('dense-profile.png'),animations:'disabled'});
 });
+
+test('editor segment feedback stays clear of drawing controls with Points open', async ({page}) => {
+ await page.setViewportSize({width:1366,height:768});
+ await page.goto('/tracks/new');
+ await expect(page.getByTestId('route-points')).toBeVisible();
+ await page.keyboard.press('l');
+ await page.keyboard.press('n');
+ const message = page.getByRole('status').filter({hasText:'New segment'});
+ await expect(message).toBeInViewport({ratio:0.99});
+ const box = (await message.boundingBox())!;
+ const tools = (await page.getByRole('navigation',{name:'Editor tools'}).boundingBox())!;
+ expect(box.y + box.height).toBeLessThanOrEqual(tools.y);
+ await page.keyboard.press('ControlOrMeta+z');
+ await expect(message).toBeHidden({timeout:1000});
+});
+
+test('editor tells the user exactly one more point is needed after the first click', async ({page}) => {
+ await page.goto('/tracks/new');
+ await expect(page.getByTestId('route-points')).toBeVisible();
+ await page.keyboard.press('d');
+ await page.locator('.leaflet-container').click({position:{x:420,y:250}});
+ await expect(page.getByTestId('editor-profile')).toContainText('Add one more point');
+ await page.keyboard.press('ControlOrMeta+s');
+ await expect(page.getByTestId('save-requirements')).toHaveText('Add one more point to save');
+ const hint = page.getByRole('status').filter({hasText:'Add one more point to save'});
+ await expect(hint).toBeVisible();
+ await hint.getByRole('button',{name:'Dismiss notification'}).click();
+ await expect(hint).toBeHidden();
+ await page.keyboard.press('ControlOrMeta+s');
+ await expect(hint).toBeVisible();
+ await page.locator('.leaflet-container').click({position:{x:650,y:320}});
+ await expect(page.getByTestId('top-bar-save')).toBeEnabled();
+ await expect(hint).toBeHidden({timeout:1000});
+});
+
+for (const width of [390,1366]) {
+ test(`editor uses one road warning when the next point cannot be added at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:width === 390 ? 844 : 768});
+  await page.goto('/tracks/new');
+  const retry=page.getByTestId('top-bar-reload-graph');
+  await expect(retry).toBeVisible();
+  const map=page.locator('.leaflet-container');
+  await page.getByRole('button',{name:'Zoom in'}).click();
+  await map.click({position:{x:120,y:200}});
+  await expect(page.getByTestId('editor-profile')).toContainText('Add one more point');
+  const draft=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('trackly_draft')??'null'));
+  await expect.poll(async()=>(await draft())?.editingState.viewport?.zoom).toBe(15);
+  const before=await draft();
+  await map.click({position:{x:240,y:310}});
+  const straight=page.getByRole('button',{name:'Draw straight',exact:true});
+  await expect(straight).toHaveCount(1);
+  await expect(page.getByTestId('top-bar-status')).toContainText('Point not added');
+  await expectReachable(retry);
+  await straight.click();
+  await expect(page.getByTestId('top-bar-status')).toBeHidden();
+  await expect(page.getByTestId('route-unavailable')).toBeHidden();
+  await expect.poll(async()=>(await draft())?.timestamp).not.toBe(before.timestamp);
+  const after=(await draft()).editingState.viewport;
+  expect(after.zoom).toBe(before.editingState.viewport.zoom);
+  expect(after.lat).toBeCloseTo(before.editingState.viewport.lat,4);
+  expect(after.lng).toBeCloseTo(before.editingState.viewport.lng,4);
+  await map.click({position:{x:240,y:310}});
+  await expect(page.getByTestId('top-bar-save')).toBeEnabled();
+  await expect.poll(async()=>(await draft()).track.segments[0].points.length).toBe(2);
+  const drawn=(await draft()).editingState.viewport;
+  expect(drawn.zoom).toBe(after.zoom);
+  expect(drawn.lat).toBeCloseTo(after.lat,4);
+  expect(drawn.lng).toBeCloseTo(after.lng,4);
+ });
+}
