@@ -2,6 +2,7 @@ import type { Ref } from 'vue';
 import { haversineDistance } from '../../utils/haversine';
 import type { Segment, LatLngTuple, EditorMode } from '@/types';
 import type { RoutingAdapter, RouteData } from './useTrackWaypoints';
+import { MAX_SEGMENTS } from './useTrackGeometry';
 
 const SURFACE_UNKNOWN = 'unknown';
 const MIN_POINT_DISTANCE_M = 5;
@@ -47,6 +48,8 @@ export function useTrackSegments(ctx: SegmentEditorContext): SegmentOperations {
     const { editorMode, geometry, routing, saveUndoState, autosave, scheduleGeometryUpdates } = ctx;
 
     function addSegment(): number {
+        if (geometry.segments.value.length >= MAX_SEGMENTS) return -1;
+        saveUndoState();
         const idx = geometry.addSegment();
         if (idx >= 0) {
             autosave();

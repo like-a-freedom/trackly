@@ -481,7 +481,7 @@ describe('useTrackPersistence', () => {
         const store = createTestStore({trackName:'Current revision',savedTrackId:'existing',segments:[{points:[[50,30],[51,31]],waypoints:[0,1],surfaceTypes:['unknown','unknown'],name:null,color:'#2196F3'}]});
         expect(await persistence.saveTrack(store,() => ({type:'LineString',coordinates:[[30,50],[31,51]]}),draft)).toBeNull();
         expect(draft.deleteDraft).not.toHaveBeenCalled();
-        expect(persistence.error.value).toContain('readback');
+        expect(persistence.error.value).toContain('The saved route does not match your edits.');
     });
 
     it.each(['anchors', 'segment metadata'])('retains work when the server loses %s', async (missing) => {
@@ -491,7 +491,7 @@ describe('useTrackPersistence', () => {
         expect(await persistence.saveTrack(store,()=>({type:'LineString',coordinates:[[30,50],[31,51]]}),draft)).toBeNull();
         expect(draft.markClean).not.toHaveBeenCalled();
         expect(draft.deleteDraft).not.toHaveBeenCalled();
-        expect(persistence.error.value).toContain('readback');
+        expect(persistence.error.value).toContain('The saved route does not match your edits.');
     });
 
     it('explains an unconfirmed save without claiming a durable backup or a server rollback', async () => {
@@ -502,9 +502,10 @@ describe('useTrackPersistence', () => {
         const draft = { markClean: vi.fn(), deleteDraft: vi.fn() };
         expect(await persistence.saveTrack(store, () => ({ type: 'LineString', coordinates: [[30, 50], [31, 51]] }), draft)).toBeNull();
         expect(persistence.error.value).toContain('Some changes may already be saved.');
-        expect(persistence.error.value).toContain('Your current edits remain open in this editor.');
-        expect(persistence.error.value).toContain('Retry Save to finish and verify this version before leaving.');
-        expect(persistence.error.value).toContain('HTTP 503');
+        expect(persistence.error.value).toContain('Your edits are still here.');
+        expect(persistence.error.value).toContain('Retry save before leaving.');
+        expect(persistence.error.value).toContain('The server could not complete this request.');
+        expect(persistence.saveDiagnostic.value).toBe('HTTP 503');
         expect(persistence.error.value).not.toContain('Your draft is retained');
         expect(draft.deleteDraft).not.toHaveBeenCalled();
         expect(draft.markClean).not.toHaveBeenCalled();
@@ -582,8 +583,8 @@ describe('useTrackPersistence', () => {
             expect(persistence.savedTrackId.value).toBe('created-once');
             expect(persistence.pendingFields.value).toEqual(['categories']);
             expect(persistence.error.value).toContain('Incomplete save. Route and places are saved');
-            expect(persistence.error.value).toContain('Your current edits remain open in this editor.');
-            expect(persistence.error.value).toContain('Retry Save to finish and verify this version before leaving.');
+            expect(persistence.error.value).toContain('Your edits are still here.');
+            expect(persistence.error.value).toContain('Retry save before leaving.');
             expect(draft.deleteDraft).not.toHaveBeenCalled();
             categoryUnavailable = false;
             if (changeName) {
@@ -648,7 +649,7 @@ describe('useTrackPersistence', () => {
             expect(await persistence.saveTrack(store, () => ({ type: 'LineString', coordinates: [[30, 50], [31, 51]] }), draft)).toBeNull();
             expect(draft.deleteDraft).not.toHaveBeenCalled();
             expect(draft.markClean).not.toHaveBeenCalled();
-            expect(persistence.error.value).toContain('403');
+            expect(persistence.saveDiagnostic.value).toContain('HTTP 403');
         });
 
         it('handles HTTP error', async () => {
@@ -667,7 +668,7 @@ describe('useTrackPersistence', () => {
 
             const result = await persistence.saveTrack(store, () => ({} as any), { markClean: vi.fn(), deleteDraft: vi.fn() });
             expect(result).toBeNull();
-            expect(persistence.error.value).toContain('500');
+            expect(persistence.saveDiagnostic.value).toContain('HTTP 500');
         });
 
         it('handles geojson returning null', async () => {

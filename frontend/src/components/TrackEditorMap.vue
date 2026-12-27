@@ -1030,10 +1030,18 @@ function onMapReady(mapObj) {
   if (mapObj?.getContainer && typeof ResizeObserver !== 'undefined') {
     mapResizeObserver?.disconnect();
     mapResizeObserver = new ResizeObserver(() => {
-      const refit = followFittedRoute || (drawnRouteViewport && props.segments.every(segment => segment.points.every(point => drawnRouteViewport.contains(point))));
+      const fitted = followFittedRoute;
+      const drawn = drawnRouteViewport;
       drawnRouteViewport = null;
       mapObj.invalidateSize({pan:true, animate:false});
-      if (refit) fitBounds();
+      // Fitting a single point would zoom to the maximum when a warning wraps.
+      if (props.totalPoints < 2) return;
+      if (fitted) fitBounds();
+      else if (drawn && props.segments.every(segment => segment.points.every(point => drawn.contains(point)))) {
+        fitBounds({ onlyIfClipped: true });
+        // The profile and Points panel can resize the canvas in separate frames.
+        keepDrawnRouteVisibleOnResize();
+      }
     });
     mapResizeObserver.observe(mapObj.getContainer());
   }
@@ -1562,7 +1570,7 @@ function getMapPadding(map) {
   return {padding:[40,40]};
 }
 
-function fitBounds() {
+function fitBounds({ onlyIfClipped = false } = {}) {
   const map = mapInstance.value;
   if (!map) {
     pendingFit = true;
@@ -1588,8 +1596,19 @@ function fitBounds() {
   );
 
   if (bounds[0][0] <= bounds[1][0]) {
-    map.fitBounds(bounds, {...getMapPadding(map), animate:false});
-    followFittedRoute = true;
+    const options = { ...getMapPadding(map), animate: false };
+    if (onlyIfClipped) {
+      // Opening the elevation profile must not recenter a visible drawing.
+      const [left, top] = options.paddingTopLeft ?? options.padding;
+      const [right, bottom] = options.paddingBottomRight ?? options.padding;
+      const size = map.getSize();
+      const sw = map.latLngToContainerPoint(bounds[0]);
+      const ne = map.latLngToContainerPoint(bounds[1]);
+      if (sw.x >= left && sw.y <= size.y - bottom && ne.x <= size.x - right && ne.y >= top) return;
+      options.maxZoom = map.getZoom();
+    }
+    map.fitBounds(bounds, options);
+    followFittedRoute = !onlyIfClipped;
   }
 }
 

@@ -62,10 +62,13 @@
           maxlength="255"
           :placeholder="namePlaceholder || 'Enter track name'"
           :required="!namePlaceholder"
+          :aria-invalid="nameError ? true : undefined"
+          :aria-describedby="nameError ? 'track-name-error' : undefined"
           data-testid="track-name-input"
           @input="$emit('update:trackName', $event.target.value)"
         >
-        <span class="char-count">{{ trackName.length }} / 255</span>
+        <span v-if="!nameError" class="char-count">{{ trackName.length }} / 255</span>
+        <p v-if="nameError" id="track-name-error" class="m-0 text-sm text-danger" role="status">{{ nameError }}</p>
       </div>
 
       <div class="form-group">
@@ -94,6 +97,8 @@
 </template>
 
 <script setup>
+import { computed } from 'vue';
+import { validateTrackName } from '@/domain/trackMetadata';
 import TrackCategoryPicker from "../TrackCategoryPicker.vue";
 const props = defineProps({
   namePlaceholder: String,
@@ -105,6 +110,7 @@ const props = defineProps({
   trackDescription: { type: String, default: "" },
   trackCategories: { type: Array, default: () => [] },
 });
+const nameError = computed(() => validateTrackName(props.trackName));
 
 const emit = defineEmits([
   "restoreDraft",

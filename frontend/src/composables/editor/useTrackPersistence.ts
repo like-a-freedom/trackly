@@ -3,9 +3,16 @@ import type { Segment, Poi, LatLngTuple } from '@/types';
 import { getSessionId, sessionHeaders } from '../../utils/session';
 import { events } from '../../events';
 import { http } from '../../http-instance';
+import { ApiError, readApiError } from '../../errors/apiError';
 import { getDefaultSegmentColor } from './trackGeometryUtils';
 
 const API_BASE = '';
+
+class SaveError extends Error {
+    constructor(message: string, readonly diagnostic = '') {
+        super(message);
+    }
+}
 
 /**
  * Store interface for persistence operations.
@@ -28,16 +35,17 @@ export function useTrackPersistence() {
     const loadFailed = ref(false);
     const error = ref<string | null>(null);
     const pendingFields = ref<string[]>([]);
+    const saveDiagnostic = ref('');
     const confirmedWrites = new Map<string, string>();
 
     async function writeField(
         field: string,
         url: string,
         options: { method: string; headers: Record<string, string>; body: string },
-    ): Promise<Pick<Response, 'ok' | 'status'>> {
+    ): Promise<Response | { ok: true; status: number }> {
         const signature = `${options.method}:${options.body}`;
         const response = confirmedWrites.get(url) === signature
-            ? { ok: true, status: 204 }
+            ? { ok: true as const, status: 204 }
             : await http(url, options);
         if (response.ok) {
             confirmedWrites.set(url, signature);
@@ -341,6 +349,7 @@ ${trkpts}
         saving.value = true;
         error.value = null;
 
+        saveDiagnostic.value = '';
         const geojson = geometryToGeoJSON();
         if (!geojson) {
             error.value = 'Track must contain at least 2 points';
@@ -390,7 +399,7 @@ ${trkpts}
                 );
 
                 if (!resp.ok) {
-                    throw new Error(`HTTP ${resp.status}`);
+                    throw await readApiError(resp, { method: 'PUT', path: '/api/tracks/:id/geometry' });
                 }
 
                 // Geometry is already persisted even if a subsequent metadata write fails.
@@ -403,7 +412,6 @@ ${trkpts}
                     draftSave.markClean();
                 }
                 confirmedWrites.clear();
-                saving.value = false;
                 return store.savedTrackId;
             } else {
                 // Create new track
@@ -431,7 +439,7 @@ ${trkpts}
                 });
 
                 if (!resp.ok) {
-                    throw new Error(`HTTP ${resp.status}`);
+                    throw await readApiError(resp, { method: 'POST', path: '/api/tracks/create' });
                 }
 
                 const result = await resp.json();
@@ -443,7 +451,7 @@ ${trkpts}
                 const confirmation = await writeField('geometry', `${API_BASE}/api/tracks/${result.id}/geometry`, {
                     method:'PUT', headers, body:JSON.stringify({geometry:geojson,waypoints:waypointsPayload,segment_meta:buildSegmentMetaPayload(store),pois:store.pois.map(p => ({lat:p.lat,lon:p.lng,name:p.name,description:p.description,category:p.category})),session_id:sessionId}),
                 });
-                if (!confirmation.ok) throw new Error(`Track created, but current route confirmation failed: HTTP ${confirmation.status}`);
+                if (!confirmation.ok) throw new SaveError('Track created, but we could not confirm the latest route.', `HTTP ${confirmation.status}`);
                 await updateMetadata(store, headers);
                 await verifySavedTrack(store, headers, geojson, waypointsPayload);
                 if (draftSave.isCurrentRevision?.() ?? true) {
@@ -451,17 +459,22 @@ ${trkpts}
                     draftSave.markClean();
                 }
                 confirmedWrites.clear();
-                saving.value = false;
                 return result.id;
             }
-        } catch (e) {
-            const msg = e instanceof Error ? e.message : 'Unknown error';
-            const details = msg.startsWith('Incomplete save.') || msg.startsWith('Save requests completed,')
-                ? msg
-                : `${msg}${msg.endsWith('.') ? '' : '.'} Some changes may already be saved.`;
-            error.value = `Save not completed. ${details} Your current edits remain open in this editor. Retry Save to finish and verify this version before leaving.`;
-            saving.value = false;
+        } catch (cause) {
+            let message: string;
+            if (cause instanceof SaveError) {
+                message = cause.message;
+                saveDiagnostic.value = cause.diagnostic;
+            } else {
+                const reason = cause instanceof ApiError ? cause.message : 'Could not confirm the save. Check your connection.';
+                message = `Save not completed. ${reason} Some changes may already be saved.`;
+                if (cause instanceof ApiError && cause.status) saveDiagnostic.value = `HTTP ${cause.status}`;
+            }
+            error.value = `${message} Your edits are still here. Retry save before leaving.`;
             return null;
+        } finally {
+            saving.value = false;
         }
     }
 
@@ -472,7 +485,7 @@ ${trkpts}
             http(`${API_BASE}/api/tracks/${store.savedTrackId}/simplified`, { headers }),
             http(`${API_BASE}/api/tracks/${store.savedTrackId}/pois`, { headers }),
         ]);
-        if (!detailResponse.ok || !placesResponse.ok) throw new Error('Save requests completed, but final readback is unconfirmed.');
+        if (!detailResponse.ok || !placesResponse.ok) throw new SaveError('Could not check the saved route.');
         const detail = await detailResponse.json();
         const feature = detail.features?.[0] ?? detail;
         const data = feature.properties ?? feature;
@@ -495,7 +508,7 @@ ${trkpts}
         if (mismatch) {
             confirmedWrites.clear();
             pendingFields.value = ['geometry', 'name', 'description', 'categories'];
-            throw new Error('Save requests completed, but final readback differs from this revision.');
+            throw new SaveError('The saved route does not match your edits.');
         }
     }
 
@@ -536,10 +549,16 @@ ${trkpts}
 
         const results = await Promise.allSettled(requests);
         const fields = ['name', 'description', 'categories'];
-        const failed = results.flatMap((result, index) => result.status === 'rejected' ? [`${fields[index]} (unconfirmed)`] : result.value.ok ? [] : [`${fields[index]} (HTTP ${result.value.status})`]);
-        if (failed.length) {
-            const confirmed = results.flatMap((result, index) => result.status === 'fulfilled' && result.value.ok ? [fields[index]] : []);
-            throw new Error(`Incomplete save. Route and places are saved${confirmed.length ? `, along with ${confirmed.join(', ')}` : ''}. Retry to finish: ${failed.join(', ')}.`);
+        const missing = fields.filter(field => pendingFields.value.includes(field));
+        if (missing.length) {
+            const diagnostic = results.flatMap((result, index) => {
+                if (result.status === 'rejected') return [`${fields[index]} (unconfirmed)`];
+                return result.value.ok ? [] : [`${fields[index]} (HTTP ${result.value.status})`];
+            });
+            throw new SaveError(
+                `Incomplete save. Route and places are saved. Could not confirm: ${missing.join(', ')}.`,
+                diagnostic.join(', '),
+            );
         }
     }
 
@@ -550,6 +569,7 @@ ${trkpts}
         loadFailed,
         error,
         pendingFields,
+        saveDiagnostic,
         resetNewTrack,
         savedTrackId,
         isOwner,

@@ -22,6 +22,7 @@
       :snap-to-road-mode="editor.snapToRoadMode.value"
       :show-distance-markers="showDistanceMarkers"
       :graph-error="editor.routing.graphError.value"
+      :point-error="routeError"
       :graph-coverage="editor.routing.graphCoverage?.value?.name ?? ''"
       @save="handleSave"
       @export="handleExport"
@@ -213,11 +214,12 @@
               <button class="ui-primary" @click="handleLoadTrack(trackId)">Retry loading track</button>
             </div>
             <div v-else class="map-notices absolute flex flex-col items-center gap-1 text-center">
+              <Toast :message="toastStore.message" :type="toastStore.type" :duration="toastStore.duration" @close="toastStore.message = ''" />
               <div v-if="editor.loading?.value" class="editor-surface px-3 py-2 text-sm" role="status">
                 Loading track…
               </div>
               <div
-                v-if="routeError"
+                v-if="routeError && !editor.routing.graphError.value"
                 class="editor-surface pointer-events-auto flex flex-wrap items-center justify-center px-3 text-sm"
                 role="alert"
                 data-testid="route-unavailable"
@@ -274,6 +276,10 @@
       <details class="min-w-0 flex-1">
         <summary class="box-border min-h-11 cursor-pointer py-3 font-medium text-danger">Save incomplete</summary>
         <p class="m-0 break-words pb-3">{{ editor.error.value }}</p>
+        <details v-if="editor.saveDiagnostic?.value" class="pb-2">
+          <summary class="min-h-11 cursor-pointer py-3 text-action">Technical details</summary>
+          <p class="m-0 break-words">{{ editor.saveDiagnostic.value }}</p>
+        </details>
       </details>
       <button ref="retrySaveButton" class="editor-control shrink-0 px-2 text-action" :disabled="!!saveReason" @click="handleSave">
         Retry save
@@ -298,12 +304,11 @@
     </div>
 
     <TrackEditorShortcuts ref="shortcuts" />
-    <!-- Toast notifications -->
-    <Toast :message="toast.message" :type="toast.type" :duration="toast.duration" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { validateTrackName } from '@/domain/trackMetadata';
 import type { LatLngTuple, Poi } from "@/types";
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
@@ -326,11 +331,6 @@ const route = useRoute();
 const router = useRouter();
 const toastStore = useToastStore();
 const { showToast } = toastStore;
-const toast = computed(() => ({
-  message: toastStore.message,
-  type: toastStore.type,
-  duration: toastStore.duration,
-}));
 
 // Determine if editing existing track
 const trackId = computed(() => typeof route.params.id === "string" ? route.params.id : null);
@@ -417,16 +417,22 @@ const segmentStarts = computed(() => {
 const pendingPoints = ref<[number,number,boolean][]>([]);
 const routeError = ref("");
 const saveReason = computed(() => {
+  const nameError = validateTrackName(editor.trackName.value);
+  if (nameError) return nameError;
   if (pendingPoints.value.length) return "Waiting for road routing";
   if (editor.loading?.value) return "Loading track…";
   if (editor.loadFailed?.value) return "Reload the track before saving";
   if (editor.canSave.value) return "";
-  if (editor.totalPoints.value < 2) return "Add two points to save";
+  if (editor.totalPoints.value === 0) return "Add two points to save";
+  if (editor.totalPoints.value === 1) return "Add one more point to save";
   if (editor.segments.value.some((s) => s.points.length === 1)) return "Each segment needs two points";
   if (!editor.trackName.value.trim() && (trackId.value || editor.savedTrackId.value))
     return "Add a track name in Details";
   if (editor.draftConflict?.value) return "Resolve the draft conflict";
   return "Check track details";
+});
+watch(saveReason, (_, previous) => {
+  if (previous && toastStore.message === previous) toastStore.message = "";
 });
 const drawingHint = computed(() => {
   if (routeError.value || editor.loading?.value || editor.error.value) return "";
@@ -552,6 +558,7 @@ watch(
   () => {
     pendingPoints.value = [];
     routeError.value = "";
+    if (toastStore.message === "New segment") toastStore.message = "";
   },
   { flush: "sync" },
 );
@@ -561,7 +568,10 @@ watch(
     if (!pendingPoints.value.length || loading) return;
     const queue = pendingPoints.value;
     pendingPoints.value = [];
-    if (!ready || error) return;
+    if (!ready || error) {
+      if (error) routeError.value = queue.length > 1 ? "Points not added." : "Point not added.";
+      return;
+    }
     for (const [lat, lng, straight] of queue) {
       if (!handleAddWaypoint(lat, lng, straight)) break;
     }
@@ -572,11 +582,16 @@ function handleAddWaypoint(lat: number, lng: number, straight = false) {
   if (
     activeSegment.value?.points.length &&
     (!straight || pendingPoints.value.length) &&
-    editor.routing.mode.value === "auto" &&
-    editor.routing.graphLoading.value
+    editor.routing.mode.value === "auto"
   ) {
-    pendingPoints.value.push([lat, lng, straight]);
-    return true;
+    if (editor.routing.graphLoading.value) {
+      pendingPoints.value.push([lat, lng, straight]);
+      return true;
+    }
+    if (editor.routing.graphError.value) {
+      routeError.value = "Point not added.";
+      return false;
+    }
   }
   routeError.value = "";
   const added = editor.addWaypoint(lat, lng, {
@@ -634,6 +649,7 @@ function handleCutSegment(segIndex: number, afterIndex: number, lat: number, lng
 }
 
 function handleReloadGraph() {
+  routeError.value = "";
   editor.routing.ensureGraphLoaded();
 }
 
@@ -1039,7 +1055,7 @@ const shortcutsByKey: Record<string, () => void> = {
   p: handlePoiMode,
   r: handleReroute,
   n: () => {
-    editor.addSegment();
+    if (editor.addSegment() < 0) return showToast("Segment limit reached. Join or remove a segment first.", "warning");
     handleTool("edit");
     showToast("New segment", "info");
   },
@@ -1203,6 +1219,12 @@ onBeforeUnmount(() => {
   inset-inline: 12px;
   max-height: 50%;
   overflow-y: auto;
+}
+.map-notices :deep(.toast) {
+  position: static;
+  transform: none;
+  max-width: 100%;
+  pointer-events: auto;
 }
 .editor-profile {
   max-height: 47dvh;

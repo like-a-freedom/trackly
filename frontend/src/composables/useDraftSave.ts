@@ -148,6 +148,14 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
         return true;
     }
 
+    /** Clear this editor's redundant backup without discarding another tab's work. */
+    function clearOwnDraft(): void {
+        if (conflict.value || recoveryPending.value) return;
+        const current = loadDraft();
+        if (current && current.writerId !== writerId) return;
+        deleteDraft();
+    }
+
     /**
      * Schedule a debounced draft save.
      */
@@ -241,6 +249,7 @@ export function useDraftSave({ debounceMs = 500, trackId = null }: UseDraftSaveO
     recoveryPending.value = checkDraft();
 
     return {
+        clearOwnDraft,
         hasDraft,
         recoveryPending,
         conflict,

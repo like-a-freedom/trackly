@@ -34,6 +34,102 @@ vi.stubGlobal('removeEventListener', vi.fn());
 import { useTrackEditor } from '../useTrackEditor';
 
 describe('useTrackEditor', () => {
+    it('does not leave a recovery draft after returning to saved content', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+            ok: true, json: async () => url.endsWith('/pois') ? [] : {
+                name: 'Ridge', is_owner: true,
+                geom_geojson: { type: 'MultiLineString', coordinates: [[[30, 50], [31, 51]]] },
+            },
+        })));
+        const current = useTrackEditor({trackId:'ridge'});
+        await current.loadTrack('ridge');
+        current.trackName.value = 'Changed';
+        current.flushDraft();
+        expect(current.hasDraft.value).toBe(true);
+        current.trackName.value = 'Ridge';
+        current.flushDraft();
+        expect(current.hasDraft.value).toBe(false);
+        expect(useTrackEditor({trackId:'ridge'}).draftRecoveryPending.value).toBe(false);
+        current.addWaypoint(52, 32);
+        current.flushDraft();
+        current.handleUndo();
+        current.flushDraft();
+        expect(useTrackEditor({trackId:'ridge'}).draftRecoveryPending.value).toBe(false);
+    });
+
+    it('keeps unsaved state after a failed write even if the old metadata is restored', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => ({
+            ok: init?.method !== 'PATCH', status: 503,
+            json: async () => url.endsWith('/pois') ? [] : {
+                name: 'Ridge', is_owner: true,
+                geom_geojson: { type: 'MultiLineString', coordinates: [[[30, 50], [31, 51]]] },
+            },
+        })));
+        await editor.loadTrack('ridge');
+        editor.trackName.value = 'Changed';
+        expect(await editor.saveTrack()).toBeNull();
+        editor.trackName.value = 'Ridge';
+        expect(editor.isDirty.value).toBe(true);
+        editor.flushDraft();
+        expect(editor.hasDraft.value).toBe(true);
+    });
+
+    it('preserves redo when adding beyond the segment limit', () => {
+        for (let i=1;i<100;i++) editor.addSegment();
+        editor.addWaypoint(51, 30);
+        editor.handleUndo();
+        expect(editor.canRedo.value).toBe(true);
+        expect(editor.addSegment()).toBe(-1);
+        expect(editor.canRedo.value).toBe(true);
+        editor.handleRedo();
+        expect(editor.totalPoints.value).toBe(1);
+    });
+    it('records a new segment as its own undo step, including an empty route', () => {
+        const fresh = useTrackEditor();
+        fresh.addSegment();
+        expect(fresh.canUndo.value).toBe(true);
+        fresh.handleUndo();
+        expect(fresh.segments.value).toHaveLength(1);
+        fresh.handleRedo();
+        expect(fresh.segments.value).toHaveLength(2);
+        editor.addWaypoint(51, 30);
+        editor.addSegment();
+        editor.handleUndo();
+        expect(editor.segments.value).toHaveLength(1);
+        expect(editor.totalPoints.value).toBe(1);
+        editor.handleRedo();
+        expect(editor.segments.value).toHaveLength(2);
+    });
+
+    it('recognizes saved content after metadata restoration or geometry undo', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+            ok: true, json: async () => url.endsWith('/pois') ? [] : {
+                name: 'Ridge', description: 'Forest', categories: ['walking'], is_owner: true,
+                geom_geojson: { type: 'MultiLineString', coordinates: [[[30, 50], [31, 51]]] },
+            },
+        })));
+        await editor.loadTrack('ridge');
+        expect(editor.isDirty.value).toBe(false);
+        editor.trackName.value = 'Ridge again';
+        expect(editor.isDirty.value).toBe(true);
+        editor.trackName.value = 'Ridge';
+        expect(editor.isDirty.value).toBe(false);
+        const stringify = vi.spyOn(JSON, 'stringify');
+        editor.trackName.value = 'Another name';
+        expect(editor.isDirty.value).toBe(true);
+        expect(stringify.mock.calls.some(([value]) => Array.isArray(value) && Array.isArray(value[0]) && value[0][0]?.points)).toBe(false);
+        stringify.mockRestore();
+        editor.trackName.value = 'Ridge';
+        editor.addWaypoint(52, 32);
+        expect(editor.isDirty.value).toBe(true);
+        editor.handleUndo();
+        expect(editor.isDirty.value).toBe(false);
+        editor.handleRedo();
+        expect(editor.isDirty.value).toBe(true);
+        editor.handleUndo();
+        editor.draftConflict.value = true;
+        expect(editor.isDirty.value).toBe(true);
+    });
     let editor: ReturnType<typeof useTrackEditor>;
     let storage: Record<string, string>;
 
@@ -50,6 +146,20 @@ describe('useTrackEditor', () => {
 
         editor = useTrackEditor();
         editor.routing.setMode('manual');
+    });
+
+    it('rejects an oversized UTF-8 name before any save request and permits correction', async () => {
+        editor.addWaypoint(56, 37);
+        editor.addWaypoint(56.01, 37.01);
+        editor.trackName.value = 'я'.repeat(129);
+        const request = vi.spyOn(globalThis, 'fetch');
+        expect(editor.canSave.value).toBe(false);
+        expect(await editor.saveTrack()).toBeNull();
+        expect(request).not.toHaveBeenCalled();
+        editor.trackName.value = 'я'.repeat(128);
+        expect(editor.canSave.value).toBe(true);
+        editor.trackName.value = '';
+        expect(editor.canSave.value).toBe(true);
     });
 
     it('keeps the second profile and routed path when two road packs finish in reverse order', async () => {
@@ -821,7 +931,9 @@ describe('useTrackEditor', () => {
 
             const id = await editor.saveTrack();
             expect(id).toBeNull();
-            expect(editor.error.value).toContain('500');
+            expect(editor.error.value).toContain('The server could not complete this request.');
+            expect(editor.error.value).not.toContain('500');
+            expect(editor.saveDiagnostic.value).toBe('HTTP 500');
         });
 
         it('does nothing when canSave is false', async () => {

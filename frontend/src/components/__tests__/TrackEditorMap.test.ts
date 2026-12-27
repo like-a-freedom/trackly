@@ -39,6 +39,30 @@ describe('TrackEditorMap', () => {
         expect(map.fitBounds).toHaveBeenCalledOnce();
         wrapper.unmount();
     });
+    it('preserves the camera when a routing warning resizes the map with one anchor', () => {
+        let resize;
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { resize = callback; }
+            observe() {}
+            disconnect() {}
+        });
+        const wrapper = mount(TrackEditorMap, { props: {
+            segments: [{ points: [[50, 30]], waypoints: [0] }], totalPoints: 1, editorMode: 'edit',
+        } });
+        const map = {
+            getZoom: () => 14, getContainer: () => wrapper.find('.mock-lmap').element,
+            getBounds: () => ({ contains: () => true }), on: vi.fn(), off: vi.fn(),
+            fitBounds: vi.fn(), invalidateSize: vi.fn(),
+        };
+        try {
+            wrapper.vm.onMapReady(map);
+            wrapper.vm.onMapClick({ latlng: { lat: 51, lng: 31 } });
+            resize();
+            expect(map.invalidateSize).toHaveBeenCalledWith({ pan: true, animate: false });
+            expect(map.fitBounds).not.toHaveBeenCalled();
+        } finally { wrapper.unmount(); vi.unstubAllGlobals(); }
+    });
+
     it('reveals a freshly drawn visible route only on layout resize and stops following after manual movement', () => {
         let resize;
         vi.stubGlobal('ResizeObserver', class {
@@ -49,7 +73,8 @@ describe('TrackEditorMap', () => {
         const wrapper=mount(TrackEditorMap,{props:{segments:[{points:[[50,30],[51,31]],waypoints:[0,1]}],totalPoints:2,editorMode:'edit'}});
         const events=new Map();
         const contains=vi.fn(()=>true);
-        const map={getZoom:()=>14,getContainer:()=>wrapper.find('.mock-lmap').element,getBounds:()=>({contains}),on:(name,handler)=>events.set(name,handler),off:vi.fn(),fitBounds:vi.fn(),invalidateSize:vi.fn()};
+        const map={getZoom:()=>14,getContainer:()=>wrapper.find('.mock-lmap').element,getBounds:()=>({contains}),on:(name,handler)=>events.set(name,handler),off:vi.fn(),fitBounds:vi.fn(),invalidateSize:vi.fn(),
+            getSize: () => ({ x: 390, y: 460 }), latLngToContainerPoint: () => ({ x: 15, y: 120 })};
         try {
             wrapper.vm.onMapReady(map);
             resize();
@@ -59,6 +84,7 @@ describe('TrackEditorMap', () => {
             expect(contains).not.toHaveBeenCalled();
             resize();
             expect(map.fitBounds).toHaveBeenCalledTimes(1);
+            expect(map.fitBounds.mock.lastCall[1].maxZoom).toBe(14);
             contains.mockReturnValue(false);
             wrapper.vm.onMapClick({latlng:{lat:52,lng:32}});
             resize();

@@ -6,6 +6,7 @@
 import { ref, computed, toRaw, watch, getCurrentScope, onScopeDispose, type Ref } from 'vue';
 import { generateSessionId } from '../utils/session';
 import { validateCategories } from '@/domain/trackCategories';
+import { validateTrackName } from '@/domain/trackMetadata';
 import { haversineDistance } from '../utils/haversine';
 import { useUndoRedo } from './useUndoRedo';
 import { useDraftSave, type DraftState } from './useDraftSave';
@@ -68,6 +69,21 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
     const trackName = ref<string>('');
     const trackDescription = ref<string>('');
     const trackCategories = ref<string[]>([]);
+    // Vue caches geometry separately so typing metadata does not traverse it.
+    const geometryRevision = ref(0);
+    const geometryIdentity = computed(() => {
+        geometryRevision.value;
+        return JSON.stringify([toRaw(geometry.segments.value), toRaw(pois.pois.value)]);
+    });
+    const metadataIdentity = computed(() => JSON.stringify([
+        trackName.value, trackDescription.value, trackCategories.value,
+    ]));
+    const contentSnapshot = () => ({ metadata: metadataIdentity.value, geometry: geometryIdentity.value });
+    const savedContent = ref<ReturnType<typeof contentSnapshot> | null>(null);
+    const isDirty = computed(() => savedContent.value === null
+        ? draftSave.isDirty.value
+        : draftSave.conflict.value || metadataIdentity.value !== savedContent.value.metadata ||
+            geometryIdentity.value !== savedContent.value.geometry);
     const followActivity = ref(true);
     const categoryProfile = computed(() => trackCategories.value.find(
         category => ['hiking', 'walking', 'running', 'cycling', 'mtb', 'driving'].includes(category),
@@ -206,8 +222,14 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
 
     let revision = 0;
     let restoring = false;
-    function autosave(dirty = true) {
+    function autosave(dirty = true, geometryChanged = dirty) {
         if (restoring || (!dirty && !draftSave.isDirty.value && !draftSave.hasDraft.value)) return;
+        if (geometryChanged) geometryRevision.value += 1;
+        if (dirty) revision += 1;
+        if (savedContent.value !== null && !isDirty.value && !persistence.saving.value) {
+            draftSave.clearOwnDraft();
+            return;
+        }
         const draftState: DraftState = {
             track: {
                 name: trackName.value,
@@ -229,11 +251,12 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
                 viewport: viewport.value ?? undefined,
             },
         };
-        if (dirty) revision += 1;
         draftSave.debouncedSave(draftState, dirty);
+        if (savedContent.value !== null) draftSave.isDirty.value = isDirty.value;
     }
 
-    watch([trackName, trackDescription, trackCategories, () => geometry.segments.value.map(s => [s.name, s.color])], () => autosave(), { deep: true, flush: 'sync' });
+    watch([trackName, trackDescription, trackCategories], () => autosave(true, false), { deep: true, flush: 'sync' });
+    watch(() => geometry.segments.value.map(s => [s.name, s.color]), () => autosave(), { deep: true, flush: 'sync' });
     watch([editorMode, geometry.activeSegmentIndex, routing.mode, routing.profile, followActivity, snapToRoadMode], () => autosave(false), {flush:'sync'});
 
     // ── Waypoint operations (delegated to useTrackWaypoints) ──
@@ -647,13 +670,15 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         pois.pois.value = store.pois;
         restoring = false;
         draftSave.markClean();
+        if (!persistence.loadFailed.value) savedContent.value = contentSnapshot();
     }
 
     async function saveTrack(): Promise<string | null> {
         if (!canSave.value || persistence.saving.value) return null;
         if (!trackName.value.trim()) trackName.value = suggestedTrackName.value;
         const savedRevision = revision;
-        return persistence.saveTrack(
+        const savingContent = contentSnapshot();
+        const id = await persistence.saveTrack(
             {
                 requestId: createRequestId.value,
                 trackName: trackName.value,
@@ -673,10 +698,20 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
                 isCurrentRevision: () => revision === savedRevision && !draftSave.conflict.value,
             },
         );
+        if (id) {
+            savedContent.value = savingContent;
+            draftSave.isDirty.value = isDirty.value;
+            if (!isDirty.value) draftSave.clearOwnDraft();
+        } else {
+            // A failed multi-request save may already have changed server content.
+            savedContent.value = null;
+            draftSave.isDirty.value = true;
+        }
+        return id;
     }
 
     async function duplicateTrack(): Promise<{ ok: boolean; id?: string; error?: string }> {
-        if (draftSave.isDirty.value || draftSave.conflict.value) return {ok:false,error:'Save your current changes before making a server copy.'};
+        if (isDirty.value || draftSave.conflict.value) return {ok:false,error:'Save your current changes before making a server copy.'};
         return persistence.duplicateTrack(
             {
                 trackName: trackName.value,
@@ -822,7 +857,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
     });
 
     const canSave = computed(
-        () => !validateCategories(trackCategories.value) && !draftSave.conflict.value && !persistence.loading.value && !persistence.loadFailed.value && !!(trackName.value.trim() || suggestedTrackName.value) && geometry.totalPoints.value >= 2 && geometry.segments.value.every(s => s.points.length === 0 || s.points.length >= 2),
+        () => !validateTrackName(trackName.value) && !validateCategories(trackCategories.value) && !draftSave.conflict.value && !persistence.loading.value && !persistence.loadFailed.value && !!(trackName.value.trim() || suggestedTrackName.value) && geometry.totalPoints.value >= 2 && geometry.segments.value.every(s => s.points.length === 0 || s.points.length >= 2),
     );
 
     const isNewTrack = computed(() => !persistence.savedTrackId.value);
@@ -944,6 +979,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         keepLocalDraft: draftSave.resumeWrites,
         flushDraft: draftSave.flush,
         pendingSaveFields: persistence.pendingFields,
+        saveDiagnostic: persistence.saveDiagnostic,
         saving: persistence.saving,
         loading: persistence.loading,
         loadFailed: persistence.loadFailed,
@@ -960,7 +996,7 @@ export function useTrackEditor({ trackId = null }: { trackId?: string | null } =
         hasDraft: draftSave.hasDraft,
         draftRecoveryPending: draftSave.recoveryPending,
         deleteDraft,
-        isDirty: draftSave.isDirty,
+        isDirty,
 
         // Routing
         routing,

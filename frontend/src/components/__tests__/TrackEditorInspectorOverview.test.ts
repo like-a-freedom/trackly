@@ -4,6 +4,19 @@ import { mount } from '@vue/test-utils';
 import TrackEditorInspectorOverview from '../editor/TrackEditorInspectorOverview.vue';
 
 describe('TrackEditorInspectorOverview', () => {
+    it('explains an oversized UTF-8 name beside its field and clears after correction', async () => {
+        const wrapper = mount(TrackEditorInspectorOverview, { props: { trackName: 'я'.repeat(129) } });
+        const input = wrapper.get('[data-testid="track-name-input"]');
+        expect(input.attributes('aria-invalid')).toBe('true');
+        expect(wrapper.text()).not.toContain('129 / 255');
+        expect(wrapper.get('#track-name-error').text()).toContain('Shorten');
+        expect(input.attributes('aria-describedby')).toBe('track-name-error');
+        await wrapper.setProps({ trackName: 'я'.repeat(128) });
+        expect(wrapper.find('#track-name-error').exists()).toBe(false);
+        expect(input.attributes('aria-invalid')).toBeUndefined();
+        await wrapper.setProps({ trackName: 'a'.repeat(255) });
+        expect(wrapper.find('#track-name-error').exists()).toBe(false);
+    });
     it('renders context banners and metadata controls and emits updates', async () => {
         const wrapper = mount(TrackEditorInspectorOverview, {
             props: {

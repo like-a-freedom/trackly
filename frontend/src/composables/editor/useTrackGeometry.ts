@@ -4,7 +4,7 @@ import { isValidCoord, getDefaultSegmentColor, calcSegmentDistance } from './tra
 import type { LatLngTuple, Segment, SegmentStats } from '@/types';
 
 const MAX_TRACK_POINTS = 100_000;
-const MAX_SEGMENTS = 100;
+export const MAX_SEGMENTS = 100;
 const MIN_POINT_DISTANCE_M = 5;
 const SURFACE_UNKNOWN = 'unknown';
 

@@ -342,6 +342,20 @@ describe('TrackEditorView keyboard shortcuts', () => {
         expect(overlayLayer.find('[data-testid="editor-right-inspector"]').exists()).toBe(false);
     });
 
+    it('keeps one warning after a road download fails and still accepts a straight segment', async () => {
+        mockEditor.routing.graphReady.value = false;
+        mockEditor.routing.graphLoading.value = true;
+        wrapper.vm.handleAddWaypoint(11, 22);
+        mockEditor.routing.graphError.value = 'Offline';
+        mockEditor.routing.graphLoading.value = false;
+        await wrapper.vm.$nextTick();
+        expect(wrapper.vm.routeError).toContain('not added');
+        expect(wrapper.vm.handleAddWaypoint(12, 23)).toBe(false);
+        expect(mockEditor.addWaypoint).not.toHaveBeenCalled();
+        wrapper.vm.handleAddWaypoint(12, 23, true);
+        expect(mockEditor.addWaypoint).toHaveBeenCalledOnce();
+    });
+
     it('routes clicks made during a graph load once, after it finishes', async () => {
         mockEditor.routing.graphReady.value = false;
         mockEditor.routing.graphLoading.value = true;

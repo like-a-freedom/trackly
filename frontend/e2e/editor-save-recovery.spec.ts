@@ -36,10 +36,10 @@ for (const failingField of ['geometry', 'categories']) {
         await page.getByTestId('edit-track-details').click();
         await page.getByTestId('track-name-input').fill('Current route');
         await page.getByTestId('top-bar-save').click();
-        const error = page.getByRole('alert').filter({ hasText: 'Your current edits remain open in this editor.' });
+        const error = page.getByRole('alert').filter({ hasText: 'Your edits are still here.' });
         await expect(error).toBeVisible();
-        await error.locator('summary').click();
-        await expect(error).toContainText('Retry Save to finish and verify this version before leaving.');
+        await error.getByText('Save incomplete', { exact: true }).click();
+        await expect(error).toContainText('Retry save before leaving.');
         await expect(error).toContainText('HTTP 503');
         await expect(page.getByTestId('track-name-input')).toHaveValue('Current route');
         await expect(page).toHaveURL(`/tracks/${id}/edit`);
@@ -109,14 +109,35 @@ for (const [width, height] of [[320, 568], [568, 320]]) {
         const remaining = (await map.boundingBox())!;
         expect((await problem.boundingBox())!.y).toBeGreaterThanOrEqual(remaining.y + remaining.height);
         await fit.click({ trial: true });
-        const details = problem.locator('summary');
+        const details = problem.getByText('Save incomplete', { exact: true });
         await expect(details).toContainText('Save incomplete');
         await expect(problem.getByRole('button', { name: 'Retry save' })).toBeInViewport({ ratio: 0.99 });
         await details.click();
-        await expect(problem).toContainText('HTTP 503');
+        await expect(problem).toContainText('The server could not complete this request.');
+        await expect(problem.getByText('HTTP 503')).toBeHidden();
+        await problem.getByText('Technical details').click();
+        await expect(problem.getByText('HTTP 503')).toBeVisible();
+        await problem.getByText('Technical details').click();
         await fit.click({ trial: true });
         await page.getByTestId('editor-left-rail').getByRole('button', { name: 'Details' }).click({ trial: true });
         await details.click();
         await expect(page.getByTestId('top-bar-save')).toBeEnabled();
     });
 }
+
+test('interrupted creation offers recovery without showing the browser exception', async ({ page }) => {
+    await page.route('**/api/feature-flags', route => route.fulfill({ json: { auth: false, editor: true } }));
+    await page.route('**/api/tracks/create', route => route.abort());
+    await page.goto('/tracks/new');
+    await page.getByLabel('Drawing tool').selectOption('straight');
+    const map = page.locator('.leaflet-container');
+    await map.click({ position: { x: 420, y: 210 } });
+    await map.click({ position: { x: 560, y: 310 } });
+    await page.getByTestId('top-bar-save').click();
+    const warning = page.getByRole('alert').filter({ hasText: 'Save incomplete' });
+    await warning.getByText('Save incomplete', { exact: true }).click();
+    await expect(warning).toContainText('Check your connection');
+    await expect(warning).not.toContainText(/Failed to fetch|Load failed|NetworkError/);
+    await expect(warning.getByRole('button', { name: 'Retry save' })).toBeEnabled();
+    await expect(page.getByTestId('top-bar-save')).toBeEnabled();
+});

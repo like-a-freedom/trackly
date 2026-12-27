@@ -12,7 +12,6 @@
         v-else
         class="editor-control min-w-0 gap-2 px-2 text-left"
         data-testid="edit-track-details"
-        aria-label="Edit track details"
         :title="trackName.trim() || suggestedTrackName || 'New track'"
         @click="emit('editDetails')"
       >
@@ -21,15 +20,17 @@
             inert ? "Loading track…" : trackName.trim() || suggestedTrackName || "New track"
           }}</strong>
           <span
-            v-if="savedTrackId && !isDirty && !inert"
+            v-if="savedTrackId && !isDirty && !inert && !saving"
             class="block text-xs text-success"
             data-testid="top-bar-saved-badge"
+            role="status"
             >Saved</span
           >
-          <span v-else id="editor-save-state" class="block truncate text-xs font-normal text-muted">{{
-            inert ? "Please wait" : !savedTrackId ? "Public on save" : isDirty ? "Unsaved changes" : "Draft"
+          <span v-else id="editor-save-state" role="status" class="block truncate text-xs font-normal text-muted">{{
+            inert ? "Please wait" : saving ? "Saving…" : !savedTrackId ? "Public on save" : isDirty ? "Unsaved changes" : "Draft"
           }}</span>
         </span>
+        <span class="sr-only">Edit track details</span>
         <Pencil :size="14" class="shrink-0 text-muted" aria-hidden="true" />
       </button>
     </div>
@@ -171,7 +172,7 @@
     role="alert"
     data-testid="top-bar-status"
   >
-    <span>Road routing unavailable.</span>
+    <span>Road routing unavailable. {{ pointError }}</span>
     <button
       class="editor-control px-2 text-action"
       data-testid="top-bar-reload-graph"
@@ -212,6 +213,7 @@ withDefaults(
     routingMode?: string;
     graphCoverage?: string;
     graphError?: string | null;
+    pointError?: string;
   }>(),
   { trackName: "", totalPoints: 0, snapToRoadMode: "auto" },
 );

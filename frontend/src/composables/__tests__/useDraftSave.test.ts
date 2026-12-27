@@ -36,6 +36,27 @@ describe('useDraftSave', () => {
         return useDraftSave({ debounceMs: 100 });
     }
 
+    it('clears only its own redundant draft and cancels pending writes', () => {
+        const draft = createDraft();
+        const state = { track: { name: 'Local', segments: [] }, editingState: { mode: 'edit', activeSegmentIndex: 0 } };
+        draft.debouncedSave(state);
+        draft.flush();
+        draft.debouncedSave(state);
+        draft.clearOwnDraft();
+        vi.advanceTimersByTime(200);
+        expect(draft.loadDraft()).toBeNull();
+        draft.debouncedSave(state);
+        draft.flush();
+        const remote = JSON.parse(storage.trackly_draft);
+        remote.writerId = 'another-tab';
+        storage.trackly_draft = JSON.stringify(remote);
+        draft.clearOwnDraft();
+        expect(draft.loadDraft()?.writerId).toBe('another-tab');
+        draft.conflict.value = true;
+        draft.clearOwnDraft();
+        expect(draft.loadDraft()?.writerId).toBe('another-tab');
+    });
+
     it('opens and persists a draft on LAN HTTP without randomUUID', () => {
         const randomUUID = window.crypto.randomUUID;
         Object.defineProperty(window.crypto, 'randomUUID', { configurable: true, value: undefined });

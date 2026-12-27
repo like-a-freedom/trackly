@@ -29,7 +29,7 @@
       </dl>
       <p class="m-0 bg-canvas px-5 py-3 text-[13px] leading-relaxed text-muted">
         Profiles 1–6 select hiking, walking, running, cycling, MTB and driving. Press 0 to follow the track
-        category. Shortcuts use physical keys and pause while typing.
+        category. Drawing shortcuts use physical keys and pause while typing. {{ mod }} S also saves while typing.
       </p>
     </div>
   </dialog>

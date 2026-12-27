@@ -4,6 +4,19 @@ import { mount } from '@vue/test-utils';
 import TrackEditorTopBar from '../editor/TrackEditorTopBar.vue';
 
 describe('TrackEditorTopBar', () => {
+    it('announces save progress and the current revision without requiring focus on Save', async () => {
+        const wrapper = mount(TrackEditorTopBar, {
+            props: { savedTrackId: 'saved', isDirty: true, canSave: true },
+            global: { stubs: { RouterLink: true } },
+        });
+        expect(wrapper.get('[role="status"]').text()).toBe('Unsaved changes');
+        await wrapper.setProps({ saving: true });
+        expect(wrapper.get('[role="status"]').text()).toBe('Saving…');
+        expect(wrapper.get('[data-testid="top-bar-save"]').attributes('disabled')).toBeDefined();
+        await wrapper.setProps({ saving: false, isDirty: false });
+        expect(wrapper.get('[role="status"]').text()).toBe('Saved');
+        wrapper.unmount();
+    });
     it('blocks both the toolbar and routing controls until editor loading finishes', async () => {
         const wrapper = mount(TrackEditorTopBar, {
             props: { inert: true, routingMode: 'auto', graphError: 'Offline' },
