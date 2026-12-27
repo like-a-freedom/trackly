@@ -2,6 +2,23 @@ import { test, expect, type Page } from '@playwright/test';
 import { revealTarget } from './helpers/surfaceTargets';
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+test('interactive route endpoints have 44px targets without enlarging their visible symbols', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installFixture(page, baseURL!, false);
+    await page.goto('/track/' + id);
+    for (const name of ['Route start', 'Route finish']) {
+        const marker = page.getByRole('button',{ name, exact: true });
+        await expect(marker).toHaveCSS('width', '44px');
+        await expect(marker).toHaveCSS('height', '44px');
+        await expect(marker).toHaveCSS('padding-top', '8px');
+        const box = await marker.boundingBox();
+        await marker.click({ position: { x: 4, y: 22 } });
+        expect(box?.width).toBe(44);
+    }
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await expect(page.getByRole('button', { name: 'Route start', exact: true })).toHaveCSS('padding-top', '6px');
+});
 const longName = 'A long route beside the river and through the forest';
 const track = {
     id,

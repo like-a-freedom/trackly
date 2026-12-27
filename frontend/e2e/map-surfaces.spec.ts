@@ -9,6 +9,35 @@ const route = {
     elevation_gain: 124,
 };
 
+test('filter slider touch areas preserve small handles and keyboard adjustments', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openMap(page);
+    await page.locator('.filter-button-compact').click();
+    await page.getByRole('button', { name: 'Toggle filter options' }).click();
+    const handle = page.getByRole('slider').first();
+    const area = handle.locator('.slider-touch-area');
+    await expect(area).toHaveCSS('width', '44px');
+    await expect(area).toHaveCSS('height', '44px');
+    await expect(handle).toHaveCSS('width', '20px');
+    await area.click({ position: { x: 4, y: 22 } });
+    await expect(handle).toBeFocused();
+    const upperArea = page.getByRole('slider').nth(1).locator('.slider-touch-area');
+    await upperArea.click({ position: { x: 40, y: 22 } });
+    await expect(page.getByRole('slider').nth(1)).toBeFocused();
+    const before = await handle.getAttribute('aria-valuenow');
+    await handle.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(handle).not.toHaveAttribute('aria-valuenow', before!);
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    const upper = page.getByRole('slider').nth(1);
+    await upper.focus();
+    const high = await upper.getAttribute('aria-valuenow');
+    await page.keyboard.press('ArrowLeft');
+    await expect(upper).not.toHaveAttribute('aria-valuenow', high!);
+    await expect(upper).toBeFocused();
+});
+
 async function openMap(page: Page) {
     await page.route('**/api/**', (request) => {
         const path = new URL(request.request().url()).pathname;

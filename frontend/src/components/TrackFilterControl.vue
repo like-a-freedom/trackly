@@ -949,6 +949,15 @@ onUnmounted(() => {
   outline-offset: 3px;
 }
 
+:deep(.slider-touch-area) {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
 /* Harmonize checkbox styling with form text */
 .category-checkboxes {
   display: grid;

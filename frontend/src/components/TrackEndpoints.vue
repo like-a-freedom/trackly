@@ -11,8 +11,8 @@
     >
       <LIcon
         :icon-url="loopIconUrl"
-        :icon-size="(iconSize as unknown) as [number, number]"
-        :icon-anchor="(iconAnchor as unknown) as [number, number]"
+        :icon-size="iconSize"
+        :icon-anchor="iconAnchor"
         :class-name="'endpoint-marker endpoint-marker--loop'"
       />
       <LTooltip>
@@ -41,8 +41,8 @@
     >
       <LIcon
         :icon-url="startIconUrl"
-        :icon-size="(iconSize as unknown) as [number, number]"
-        :icon-anchor="(iconAnchor as unknown) as [number, number]"
+        :icon-size="iconSize"
+        :icon-anchor="iconAnchor"
         :class-name="'endpoint-marker endpoint-marker--start'"
       />
       <LTooltip>
@@ -71,8 +71,8 @@
     >
       <LIcon
         :icon-url="finishIconUrl"
-        :icon-size="(iconSize as unknown) as [number, number]"
-        :icon-anchor="(iconAnchor as unknown) as [number, number]"
+        :icon-size="iconSize"
+        :icon-anchor="iconAnchor"
         :class-name="'endpoint-marker endpoint-marker--finish'"
       />
       <LTooltip>
@@ -116,13 +116,9 @@ const emit = defineEmits<{
   'marker-click': [payload: { type: string; position: LatLngTuple }];
 }>();
 
-// Responsive icon size
-const isMobile = computed(() => window.innerWidth <= 640);
-const iconSize = computed(() => isMobile.value ? [28, 28] : [32, 32]);
-const iconAnchor = computed(() => {
-  const size = isMobile.value ? 14 : 16;
-  return [size, size];
-});
+// Transparent padding keeps the Leaflet hit target independent of the visible symbol.
+const iconSize: [number, number] = [44, 44];
+const iconAnchor: [number, number] = [22, 22];
 
 // SVG icons as data URLs - minimalist design
 const startIconUrl = computed(() => {
