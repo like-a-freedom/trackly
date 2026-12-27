@@ -6,6 +6,7 @@ import { nextTick, ref } from 'vue';
 import { http } from '../../http-instance';
 
 vi.mock('../../http-instance', () => ({ http: vi.fn() }));
+vi.mock('../../composables/useConfirm', () => ({ useConfirm: () => ({ confirm: vi.fn().mockResolvedValue(true) }) }));
 
 vi.mock('vue-router', () => ({
     useRouter: () => ({ push: vi.fn(), replace: vi.fn() })

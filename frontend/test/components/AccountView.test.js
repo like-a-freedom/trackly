@@ -711,7 +711,7 @@ describe('AccountView', () => {
                 expect(link.find('input, button').exists()).toBe(false);
             }
             expect(wrapper.findAll('.track-checkbox input')).toHaveLength(mockTracks.length);
-            expect(wrapper.findAll('button[aria-label^="Make"]')).toHaveLength(mockTracks.length);
+            expect(wrapper.findAll('button[aria-label*=". Make "]')).toHaveLength(mockTracks.length);
         });
     });
 

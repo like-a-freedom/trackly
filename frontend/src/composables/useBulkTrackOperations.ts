@@ -20,6 +20,7 @@ interface UseBulkOperationsOptions {
 interface BulkOperationsState {
   bulkOperating: Ref<boolean>;
   error: Ref<string | null>;
+  success: Ref<string | null>;
   toggleSelectAll: () => void;
   toggleSelection: (trackId: string) => void;
   bulkToggleVisibility: () => Promise<void>;
@@ -31,6 +32,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
 
   const bulkOperating = ref(false);
   const error = ref<string | null>(null);
+  const success = ref<string | null>(null);
 
   // Selection is scoped to the tracks the user can actually see: narrowing the
   // collection (search, deletions) must never leave bulk actions aiming at
@@ -45,6 +47,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
   }
 
   function toggleSelectAll(): void {
+    success.value = null;
     if (allVisibleSelected.value) {
       selectedIds.value = [];
     } else {
@@ -53,6 +56,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
   }
 
   function toggleSelection(trackId: string): void {
+    success.value = null;
     const index = selectedIds.value.indexOf(trackId);
     if (index === -1) {
       selectedIds.value = [...selectedIds.value, trackId];
@@ -67,15 +71,16 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
 
     bulkOperating.value = true;
     error.value = null;
+    success.value = null;
     try {
       const selected = new Set(operationIds);
       const selectedTracks = tracks.value.filter(track => selected.has(track.id));
       const becomingPublic = selectedTracks.filter(track => !track.is_public);
       const becomingPrivate = selectedTracks.filter(track => track.is_public);
-      if (becomingPublic.length && becomingPrivate.length) {
+      if (becomingPublic.length) {
         const confirmed = await confirm({
           title: 'Change track visibility?',
-          message: `${becomingPublic.length} track${becomingPublic.length === 1 ? '' : 's'} will become public and ${becomingPrivate.length} track${becomingPrivate.length === 1 ? '' : 's'} will become private. Public tracks are visible to anyone.`,
+          message: `${becomingPublic.length} track${becomingPublic.length === 1 ? '' : 's'} will become public${becomingPrivate.length ? ` and ${becomingPrivate.length} track${becomingPrivate.length === 1 ? '' : 's'} will become private` : ''}. Public tracks are visible to anyone.`,
           items: [...becomingPublic.map(track => `${track.name || 'Unnamed Track'} → Public`), ...becomingPrivate.map(track => `${track.name || 'Unnamed Track'} → Private`)],
           confirmText: 'Change visibility',
         });
@@ -95,6 +100,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
         });
         selectedIds.value = selectedIds.value.filter(id => !updated.has(id));
         if (operationIds.some(id => !updated.has(id))) error.value = 'Some tracks could not be changed. Their selection is retained; please retry.';
+        else success.value = `Visibility changed for ${operationIds.length} track${operationIds.length === 1 ? '' : 's'}.`;
       }
     } catch (cause) {
       error.value = 'Could not complete this action. Your selection is retained; please retry.';
@@ -110,6 +116,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
 
     bulkOperating.value = true;
     error.value = null;
+    success.value = null;
     try {
       const selected = new Set(operationIds);
       const confirmed = await confirm({
@@ -132,6 +139,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
         for (const id of deleted) events.emit('track-deleted', { id });
         selectedIds.value = selectedIds.value.filter(id => !deleted.has(id));
         if (operationIds.some(id => !deleted.has(id))) error.value = 'Some tracks could not be deleted. Their selection is retained; please retry.';
+        else success.value = `${operationIds.length} track${operationIds.length === 1 ? '' : 's'} deleted.`;
       }
     } catch (cause) {
       error.value = 'Could not complete this action. Your selection is retained; please retry.';
@@ -144,6 +152,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
   return {
     bulkOperating,
     error,
+    success,
     toggleSelectAll,
     toggleSelection,
     bulkToggleVisibility,

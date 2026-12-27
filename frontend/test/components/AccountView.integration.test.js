@@ -306,7 +306,7 @@ describe('AccountView Integration', () => {
             expect(wrapper.findAll('.track-card').length).toBe(1);
             expect(wrapper.find('.visibility-toggle').attributes('disabled')).toBeUndefined();
             expect(wrapper.find('.track-visibility-error').exists()).toBe(false);
-            expect(wrapper.find('.visibility-toggle').attributes('aria-label')).toBe('Make public: Track 1');
+            expect(wrapper.find('.visibility-toggle').attributes('aria-label')).toBe('Private. Make public: Track 1');
             expect(mockHttp).toHaveBeenLastCalledWith('/api/tracks/track-1/visibility', expect.objectContaining({
                 method: 'PATCH', body: JSON.stringify({ is_public: false }),
             }));

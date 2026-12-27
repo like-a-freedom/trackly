@@ -56,7 +56,7 @@ describe('selection scope follows the visible set', () => {
 
 it('retains selection and reports a rejected bulk action', async () => {
  vi.mocked(http).mockResolvedValue({ok:false,status:403} as Response);
- const ids=ref(['one']); const ops=useBulkTrackOperations({tracks:ref([{id:'one',is_public:false}]),selectedIds:ids,allVisibleSelected:ref(true),removeTracks:vi.fn(),confirm:vi.fn()});
+ const ids=ref(['one']); const ops=useBulkTrackOperations({tracks:ref([{id:'one',is_public:false}]),selectedIds:ids,allVisibleSelected:ref(true),removeTracks:vi.fn(),confirm:vi.fn().mockResolvedValue(true)});
  await ops.bulkToggleVisibility();
  expect(ids.value).toEqual(['one']); expect(ops.error.value).toContain('Could not');
 });
@@ -113,4 +113,50 @@ it('selects every shown track from a partial selection', () => {
  const ops=useBulkTrackOperations({tracks:ref([{id:'a',is_public:false},{id:'b',is_public:false}]),selectedIds,allVisibleSelected:ref(false),removeTracks:vi.fn(),confirm:vi.fn()});
  ops.toggleSelectAll();
  expect(selectedIds.value).toEqual(['a','b']);
+});
+
+it('announces confirmed visibility changes and clears the previous result on retry', async () => {
+ vi.mocked(http).mockResolvedValueOnce(Response.json({updated:[{id:'one',is_public:true}]}));
+ const selectedIds=ref(['one']);
+ const ops=useBulkTrackOperations({tracks:ref([{id:'one',is_public:false}]),selectedIds,allVisibleSelected:ref(true),removeTracks:vi.fn(),confirm:vi.fn().mockResolvedValue(true)});
+ await ops.bulkToggleVisibility();
+ expect(ops.success.value).toBe('Visibility changed for 1 track.');
+ selectedIds.value=['one'];
+ vi.mocked(http).mockResolvedValueOnce(new Response(null,{status:503}));
+ await ops.bulkToggleVisibility();
+ expect(ops.success.value).toBeNull();
+ expect(ops.error.value).toContain('Could not');
+});
+
+it('announces confirmed deletions without reporting a partial result as complete', async () => {
+ vi.mocked(http).mockResolvedValueOnce(Response.json({deleted:['one']}));
+ const selectedIds=ref(['one','two']);
+ const ops=useBulkTrackOperations({tracks:ref([]),selectedIds,allVisibleSelected:ref(true),removeTracks:vi.fn(),confirm:vi.fn().mockResolvedValue(true)});
+ await ops.bulkDelete();
+ expect(ops.success.value).toBeNull();
+ expect(ops.error.value).toContain('Some tracks');
+ vi.mocked(http).mockResolvedValueOnce(Response.json({deleted:['two']}));
+ await ops.bulkDelete();
+ expect(ops.success.value).toBe('1 track deleted.');
+});
+
+it('requires confirmation before publishing an entirely private selection', async () => {
+ vi.mocked(http).mockClear();
+ const confirm=vi.fn().mockResolvedValue(false);
+ const selectedIds=ref(['private']);
+ const ops=useBulkTrackOperations({tracks:ref([{id:'private',name:'Forest',is_public:false}]),selectedIds,allVisibleSelected:ref(true),removeTracks:vi.fn(),confirm});
+ await ops.bulkToggleVisibility();
+ expect(confirm).toHaveBeenCalledWith(expect.objectContaining({message:'1 track will become public. Public tracks are visible to anyone.',items:['Forest → Public']}));
+ expect(http).not.toHaveBeenCalled();
+ expect(selectedIds.value).toEqual(['private']);
+});
+
+it('clears an obsolete completion when the user starts a new selection', async () => {
+ vi.mocked(http).mockResolvedValueOnce(Response.json({updated:[{id:'one',is_public:false}]}));
+ const selectedIds=ref(['one']);
+ const ops=useBulkTrackOperations({tracks:ref([{id:'one',is_public:true}]),selectedIds,allVisibleSelected:ref(true),removeTracks:vi.fn(),confirm:vi.fn().mockResolvedValue(true)});
+ await ops.bulkToggleVisibility();
+ expect(ops.success.value).toBeTruthy();
+ ops.toggleSelection('one');
+ expect(ops.success.value).toBeNull();
 });

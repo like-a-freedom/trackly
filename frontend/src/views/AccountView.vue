@@ -255,7 +255,7 @@
       <!-- My Tracks Section -->
       <section class="account-section tracks-section ui-surface">
         <div class="section-header">
-          <h2>My Tracks</h2>
+          <h2 ref="tracksHeading" tabindex="-1">My Tracks</h2>
           <span v-if="!trackList.loading.value && !trackList.error.value" class="track-count">
             <template v-if="search.query.value.trim()">{{ search.filteredTracks.value.length }} of </template>{{ trackList.tracks.value.length }} {{ trackList.tracks.value.length === 1 ? 'track' : 'tracks' }}<template v-if="trackList.hasMore.value"> loaded</template>
           </span>
@@ -267,7 +267,7 @@
           ref="tracksToolbar"
           class="tracks-toolbar"
         >
-          <div class="search-box">
+          <label class="search-box">
             <svg
               width="16"
               height="16"
@@ -291,11 +291,12 @@
               placeholder="Search tracks..."
               class="search-input"
             >
-          </div>
+          </label>
           <div class="toolbar-actions">
             <label class="select-all-label">
               <input
                 type="checkbox"
+                ref="selectShownControl"
                 aria-label="Select shown tracks"
                 :checked="allVisibleSelected"
                 :indeterminate="someSelected && !allVisibleSelected"
@@ -356,6 +357,8 @@
           <button v-if="trackList.hasMore.value && search.query.value.trim()" type="button" class="search-more ui-secondary" :disabled="trackList.loading.value" @click="trackList.loadMore">Load more tracks to search</button>
           <p v-if="bulkOps.error.value" class="bulk-error text-sm text-danger" role="alert">{{ bulkOps.error.value }}</p>
         </div>
+
+        <p v-if="bulkOps.success.value" class="bulk-error text-sm text-muted" role="status">{{ bulkOps.success.value }}</p>
 
         <div
           v-if="trackList.loading.value"
@@ -483,7 +486,7 @@
                 :class="{ public: track.is_public }"
                 :disabled="togglingVisibility === track.id"
                 v-tooltip="track.is_public ? 'Make private' : 'Make public'"
-                :aria-label="`${track.is_public ? 'Make private' : 'Make public'}: ${track.name || 'Unnamed Track'}`"
+                :aria-label="`${track.is_public ? 'Public. Make private' : 'Private. Make public'}: ${track.name || 'Unnamed Track'}`"
                 @click.stop="handleToggleVisibility(track, $event)"
               >
                 <svg
@@ -655,6 +658,9 @@ const bulkOps = useBulkTrackOperations({
   confirm,
 });
 
+const selectShownControl = ref(null);
+const tracksHeading = ref(null);
+
 async function handleBulkAction(event, action) {
   const trigger = event.currentTarget;
   await action();
@@ -662,6 +668,8 @@ async function handleBulkAction(event, action) {
   await nextTick();
   if (trigger.isConnected && document.activeElement === document.body) {
     trigger.focus({ preventScroll: true });
+  } else if (!trigger.isConnected && document.activeElement === document.body) {
+    (selectShownControl.value ?? tracksHeading.value)?.focus({ preventScroll: true });
   }
 }
 

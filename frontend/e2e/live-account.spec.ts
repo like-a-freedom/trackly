@@ -86,7 +86,7 @@ test('real account refresh, nickname and deletion', async ({ page, context }, te
         expect((await update).ok()).toBe(true);
         await expect(page.getByRole('dialog', { name: 'Edit nickname', exact: true })).toBeHidden();
         await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
-        const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+        const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
         await testInfo.attach('account-axe', { body: JSON.stringify(axe), contentType: 'application/json' });
         await page.screenshot({ path: testInfo.outputPath('account.png') });
         expect(axe.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.failureSummary) }))).toEqual([]);
@@ -99,7 +99,7 @@ test('real account refresh, nickname and deletion', async ({ page, context }, te
         const changed = await (await toggle).json();
         expect(changed.updated).toHaveLength(1);
         await expect(
-            page.getByRole('button', { name: 'Make public: Acceptance route 0', exact: true }),
+            page.getByRole('button', { name: 'Private. Make public: Acceptance route 0', exact: true }),
         ).toBeVisible();
         await page.getByRole('checkbox', { name: 'Select shown tracks', exact: true }).check();
         await page.getByRole('button', { name: 'Delete (1)', exact: true }).click();

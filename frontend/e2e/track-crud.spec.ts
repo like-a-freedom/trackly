@@ -12,7 +12,9 @@ import { test, expect, type Page } from '@playwright/test';
  * - DELETE: Delete individual tracks, bulk delete
  */
 
-async function openEmptyAccount(page: Page) {
+test.use({ serviceWorkers: 'block' });
+
+async function openAccount(page: Page, tracks: { id: string; name: string; is_public: boolean }[] = []) {
     await page.route('**/api/feature-flags', route => route.fulfill({ json: { auth: true, editor: true } }));
     const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
     await page.route('**/api/auth/refresh', route => route.fulfill({ json: { access_token: `fixture.${payload}.fixture` } }));
@@ -20,9 +22,9 @@ async function openEmptyAccount(page: Page) {
         user_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Test User', nickname: 'Test User',
         email: 'test@example.com', avatar_url: null,
     } }));
-    await page.route('**/api/account/tracks?**', route => route.fulfill({ json: { tracks: [], total: 0 } }));
+    await page.route('**/api/account/tracks?**', route => route.fulfill({ json: { tracks, total: tracks.length } }));
     await page.goto('/account');
-    await expect(page.getByRole('button', { name: 'Upload a track', exact: true })).toBeVisible();
+    if (!tracks.length) await expect(page.getByRole('button', { name: 'Upload a track', exact: true })).toBeVisible();
 }
 
 test.describe('Track CRUD Operations', () => {
@@ -47,10 +49,10 @@ test.describe('Track CRUD Operations', () => {
 
     test.describe('CREATE - Upload Tracks', () => {
         test('upload button navigates to home for track upload', async ({ page }) => {
-            await openEmptyAccount(page);
+            await openAccount(page);
             await page.getByRole('button', { name: 'Upload a track', exact: true }).click();
             await expect(page).toHaveURL('/');
-            await page.getByRole('button', { name: 'Upload track file', exact: true }).click();
+            await page.getByRole('button', { name: 'Upload file', exact: true }).click();
             await expect(page.locator('input[type="file"]')).toBeAttached();
         });
 
@@ -103,7 +105,7 @@ test.describe('Track CRUD Operations', () => {
         });
 
         test('upload button is visible in empty state', async ({ page }) => {
-            await openEmptyAccount(page);
+            await openAccount(page);
             await expect(page.locator('.tracks-empty')).toContainText("You don't have any tracks yet");
             await expect(page.getByRole('button', { name: 'Upload a track', exact: true })).toBeVisible();
             await expect(page.getByRole('heading', { name: 'Sign in to view your tracks' })).toHaveCount(0);
@@ -186,44 +188,25 @@ test.describe('Track CRUD Operations', () => {
     });
 
     test.describe('UPDATE - Modify Tracks', () => {
-        test('toggle visibility changes track state', async ({ page }) => {
-            const visibilityToggle = page.locator('.visibility-toggle').first();
-            const exists = await visibilityToggle.count() > 0;
-            
-            if (exists) {
-                // Get initial state
-                const initialText = await visibilityToggle.textContent();
-                const wasPublic = initialText?.includes('Public');
-                
-                // Click to toggle
-                await visibilityToggle.click();
-                
-                // Wait for API call
-                await page.waitForTimeout(500);
-                
-                // Verify state changed (or at least the UI updated)
-                const newText = await visibilityToggle.textContent();
-                const isPublic = newText?.includes('Public');
-                
-                // Note: In real app this would toggle, but with mocked data might stay same
-                expect(newText).toMatch(/Public|Private/);
+        test('visibility is disabled during the request and reflects the confirmed result', async ({ page }) => {
+            const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+            let respond!: () => void;
+            const pending = new Promise<void>(resolve => { respond = resolve; });
+            await page.route('**/api/tracks/' + id + '/visibility', async route => {
+                await pending;
+                await route.fulfill({ status: 204 });
+            });
+            await openAccount(page, [{ id, name: 'River', is_public: true }]);
+            const toggle = page.locator('.visibility-toggle');
+            await expect(toggle).toHaveAccessibleName(/Make private: River/);
+            await toggle.click();
+            try {
+                await expect(toggle).toBeDisabled();
+            } finally {
+                respond();
             }
-        });
-
-        test('visibility toggle shows loading state during operation', async ({ page }) => {
-            const visibilityToggle = page.locator('.visibility-toggle').first();
-            const exists = await visibilityToggle.count() > 0;
-            
-            if (exists) {
-                // Click toggle
-                await visibilityToggle.click();
-                
-                // Immediately check for disabled state (operation in progress)
-                await expect(visibilityToggle).toBeDisabled();
-                
-                // Wait for operation to complete
-                await page.waitForTimeout(1000);
-            }
+            await expect(toggle).toBeEnabled();
+            await expect(toggle).toHaveAccessibleName(/Make public: River/);
         });
 
         test('bulk visibility toggle updates multiple tracks', async ({ page }) => {
@@ -310,27 +293,26 @@ test.describe('Track CRUD Operations', () => {
     });
 
     test.describe('Track List State Management', () => {
-        test('selection persists during search', async ({ page }) => {
-            const checkboxes = page.locator('.track-checkbox input[type="checkbox"]');
-            const count = await checkboxes.count();
-            
-            if (count >= 2) {
-                // Select first track
-                await checkboxes.first().check();
-                
-                // Search to filter
-                const searchInput = page.locator('.search-input');
-                await searchInput.fill('NonExistent');
-                await page.waitForTimeout(200);
-                
-                // Clear search
-                await searchInput.clear();
-                await page.waitForTimeout(200);
-                
-                // Bulk buttons should still be visible (selection persisted)
-                const hasSelection = await page.locator('.btn-bulk').count() > 0;
-                expect(hasSelection).toBe(true);
-            }
+        test('clearing search retains only selections that stayed visible', async ({ page }) => {
+            await openAccount(page, [
+                { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'River', is_public: true },
+                { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Forest', is_public: false },
+            ]);
+            const river = page.getByRole('checkbox', { name: 'Select River' });
+            const forest = page.getByRole('checkbox', { name: 'Select Forest' });
+            await river.check();
+            await forest.check();
+            const search = page.getByRole('textbox', { name: 'Search tracks' });
+            await search.fill('River');
+            await expect(forest).toHaveCount(0);
+            await expect(page.getByRole('button', { name: 'Toggle visibility (1)' })).toBeVisible();
+            await search.clear();
+            await expect(river).toBeChecked();
+            await expect(forest).not.toBeChecked();
+            await search.fill('No matches');
+            await expect(page.getByRole('button', { name: /Toggle visibility/ })).toHaveCount(0);
+            await search.clear();
+            await expect(river).not.toBeChecked();
         });
 
         test('empty search shows clear button', async ({ page }) => {

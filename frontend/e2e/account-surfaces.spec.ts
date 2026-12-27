@@ -51,7 +51,7 @@ for (const width of [320, 390, 844, 1280]) {
         await expect(page.locator('.track-card')).toHaveCount(2);
         await revealTarget(page.getByRole('button', { name: 'Settings', exact: true }));
         await revealTarget(page.getByRole('button', { name: 'Back to map', exact: true }));
-        await revealTarget(page.getByRole('button', { name: 'Make private: ' + tracks[0].name }));
+        await revealTarget(page.getByRole('button', { name: 'Public. Make private: ' + tracks[0].name }));
         if (width <= 390) {
             const lines = await page
                 .locator('.track-name')
@@ -561,3 +561,65 @@ test('backward keyboard navigation clears the variable account toolbar', async (
   })).toBe(true);
  }
 });
+
+for (const action of ['visibility', 'deletion']) {
+ test(`successful bulk ${action} announces the result and keeps keyboard focus`, async ({page}) => {
+  await page.route('**/api/account/tracks/bulk**', route => route.fulfill({json:action==='visibility'
+   ? {updated:[{...tracks[0],is_public:false}]} : {deleted:[tracks[0].id]}}));
+  await page.goto('/account');
+  await page.getByRole('checkbox',{name:'Select '+tracks[0].name,exact:true}).check();
+  const button=page.getByRole('button',{name:action==='visibility'?'Toggle visibility (1)':'Delete (1)',exact:true});
+  await button.focus();
+  await button.press('Enter');
+  if(action==='deletion') await page.getByRole('dialog').getByRole('button',{name:'Delete',exact:true}).click();
+  await expect(page.getByRole('status')).toContainText(action==='visibility'?'Visibility changed for 1 track.':'1 track deleted.');
+  await expect(page.getByRole('checkbox',{name:'Select shown tracks',exact:true})).toBeFocused();
+ });
+}
+
+test('deleting the last selected track announces completion and focuses the list heading', async ({page}) => {
+ await page.route('**/api/account/tracks?**', route=>route.fulfill({json:{tracks:[tracks[0]],total:1}}));
+ await page.route('**/api/account/tracks/bulk', route=>route.fulfill({json:{deleted:[tracks[0].id]}}));
+ await page.goto('/account');
+ await page.getByRole('checkbox',{name:'Select shown tracks',exact:true}).check();
+ await page.getByRole('button',{name:'Delete (1)',exact:true}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Delete',exact:true}).click();
+ await expect(page.getByRole('status')).toContainText('1 track deleted.');
+ await expect(page.getByRole('heading',{name:'My Tracks',exact:true})).toBeFocused();
+});
+
+test('private bulk selection explains public access and can be cancelled before writing', async ({page}) => {
+ let writes=0;
+ await page.route('**/api/account/tracks/bulk/visibility', route=>{writes++;return route.fulfill({json:{updated:[{...tracks[1],is_public:true}]}});});
+ await page.goto('/account');
+ await page.getByRole('checkbox',{name:'Select '+tracks[1].name,exact:true}).check();
+ await page.getByRole('button',{name:'Toggle visibility (1)',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Change track visibility?'});
+ await expect(dialog).toContainText('1 track will become public. Public tracks are visible to anyone.');
+ await expect(dialog).toContainText('Evening ride → Public');
+ expect(writes).toBe(0);
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(writes).toBe(0);
+ await expect(page.getByRole('checkbox',{name:'Select '+tracks[1].name,exact:true})).toBeChecked();
+ await page.getByRole('button',{name:'Toggle visibility (1)',exact:true}).click();
+ await dialog.getByRole('button',{name:'Change visibility',exact:true}).click();
+ await expect(page.getByRole('status')).toContainText('Visibility changed for 1 track.');
+ expect(writes).toBe(1);
+ await page.getByRole('checkbox',{name:'Select '+tracks[1].name,exact:true}).check();
+ await expect(page.getByText('Visibility changed for 1 track.',{exact:true})).toHaveCount(0);
+});
+
+for(const width of [390,1280]) {
+ test(`account search focuses from its full surface at ${width}px`, async ({page})=>{
+  await page.setViewportSize({width,height:800});
+  await page.goto('/account');
+  const box=page.locator('.search-box');
+  const input=page.getByRole('textbox',{name:'Search tracks',exact:true});
+  const rect=await box.boundingBox();
+  for(const [x,y] of [[rect!.width/2,3],[rect!.width/2,rect!.height-3],[20,rect!.height/2]]) {
+   await input.blur();
+   await box.click({position:{x,y}});
+   await expect(input).toBeFocused();
+  }
+ });
+}
