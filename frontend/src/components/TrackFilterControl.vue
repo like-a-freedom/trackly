@@ -48,13 +48,13 @@
         class="track-filter-control map-disclosure-panel ui-reveal ui-surface"
         role="group"
         aria-label="Track filters"
-        @keydown.esc.stop="toggleOpen"
+        @keydown.esc.stop="handleEscape"
       >
         <div class="panel-header map-panel-header">
           <span class="panel-title">Filters</span>
-          <div class="header-controls flex gap-1">
+          <div class="header-controls flex gap-1" data-hint-placement="filter-actions">
             <button
-              class="filter-options-btn ui-control" data-hint-placement="end"
+              class="filter-options-btn ui-control"
               :aria-expanded="showFilterOptions"
               type="button"
               v-tooltip="'Filter options'"
@@ -781,6 +781,12 @@ function resetFilters() {
   }
 }
 
+function handleEscape(event) {
+  if (!showFilterOptions.value) return toggleOpen();
+  showFilterOptions.value = false;
+  event.currentTarget.querySelector('.filter-options-btn')?.focus();
+}
+
 async function toggleOpen() {
   const opening = !isOpen.value;
   isOpen.value = opening;
@@ -837,7 +843,11 @@ onUnmounted(() => {
   inline-size: min(320px, var(--map-panel-width));
   margin-block-start: var(--map-step);
 }
+@media (min-width: 900px) {
+  .track-filter-control { margin-block-start: 0; }
+}
 
+.header-controls { anchor-name: --filter-actions; }
 .filter-count {
   color: var(--color-active);
   font-weight: var(--weight-bold);

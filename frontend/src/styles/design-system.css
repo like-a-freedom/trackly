@@ -165,6 +165,10 @@
   --map-panel-height: calc(100dvh - var(--map-top) - var(--map-bottom) - 2 * var(--map-step));
   --map-panel-width: calc(100dvw - var(--map-left) - var(--map-right) - var(--map-step));
 }
+/* On desktop the expanded panel replaces its own trigger at the same edge. */
+@media (min-width: 900px) {
+  :root { --map-panel-height: calc(100dvh - var(--map-top) - var(--map-bottom) - var(--map-step)); }
+}
 @media (max-width: 640px), (pointer: coarse) {
   :root { --map-edge: 12px; }
 }

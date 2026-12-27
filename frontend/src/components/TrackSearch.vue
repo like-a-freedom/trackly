@@ -7,16 +7,13 @@
   >
     <div
       ref="searchModal"
-      class="search-modal ui-surface"
+      class="search-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="search-dialog-title"
       @keydown.tab="trapFocus"
     >
-      <header class="flex shrink-0 items-center justify-between gap-3 px-4 py-2">
-        <h2 id="search-dialog-title" class="m-0 text-[length:var(--text-md)] font-semibold">Search tracks</h2>
-        <button type="button" class="ui-control appearance-none px-2 text-action" @click="closeSearch">Cancel</button>
-      </header>
+      <h2 id="search-dialog-title" class="sr-only">Search tracks</h2>
       <div class="search-input-container">
         <div class="search-icon"
              aria-hidden="true">
@@ -40,7 +37,7 @@
           ref="searchInput"
           v-model="searchQuery"
           type="text"
-          placeholder="Search tracks..."
+          placeholder="Search tracks"
           class="search-input"
           aria-label="Search tracks by name"
           :aria-controls="searchResults.length && !isLoading ? 'track-search-results' : undefined"
@@ -79,6 +76,10 @@
             />
           </svg>
         </button>
+        <button type="button" class="dismiss-button ui-control" aria-label="Cancel" aria-keyshortcuts="Escape" @click="closeSearch">
+          <kbd>Esc</kbd>
+          <span>Cancel</span>
+        </button>
       </div>
 
       <div
@@ -89,9 +90,9 @@
         <span>Searching...</span>
       </div>
 
-      <div v-else-if="searchError" class="p-4 text-sm text-ink">
-        <p>{{ searchError }}</p>
-        <button type="button" class="ui-secondary mt-3 min-h-11 px-3" aria-label="Retry search" @click="handleRetrySearch">Retry</button>
+      <div v-else-if="searchError" class="search-error">
+        <p class="m-0">{{ searchError }}</p>
+        <button type="button" class="ui-control" aria-label="Retry search" @click="handleRetrySearch">Retry</button>
       </div>
       <div
         v-else-if="searchResults.length > 0"
@@ -103,20 +104,22 @@
         @touchmove.stop
         @touchend.stop
       >
-        <div
+        <a
           v-for="(track, index) in searchResults"
           :id="`search-result-${track.id}`"
           :key="track.id"
+          :href="`/track/${track.id}`"
+          tabindex="-1"
           class="search-result-item"
           :class="{ 'is-active': index === activeIndex }"
           role="option"
           :aria-selected="index === activeIndex"
-          @click="selectTrack(track)"
-          @mousemove="activeIndex = index"
+          @click.exact.prevent="selectTrack(track)"
+          @mousemove="handleResultMove($event, index)"
         >
           <div class="track-info">
             <h3 class="track-name">
-              {{ track.name }}
+              {{ track.name || 'Unnamed Track' }}
             </h3>
             <p
               v-if="track.description"
@@ -146,11 +149,11 @@
               <polyline points="9,18 15,12 9,6" />
             </svg>
           </div>
-        </div>
+        </a>
       </div>
 
       <div
-        v-else-if="searchQuery && !isLoading"
+        v-else-if="searchQuery.trim() && !isLoading"
         class="no-results"
       >
         <div class="no-results-icon"
@@ -236,6 +239,7 @@ function invalidateSearch() {
 }
 const searchTimeout = ref<ReturnType<typeof setTimeout> | null>(null);
 const activeIndex = ref(-1);
+let selectedId: string | null = null;
 
 // Use global search state
 const searchStore = useSearchStore();
@@ -270,7 +274,7 @@ function trapFocus(event: KeyboardEvent): void {
     modal.querySelectorAll<HTMLElement>(
       'input:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
     ),
-  ).filter((el) => el.offsetParent !== null);
+  ).filter((el) => el.tabIndex >= 0 && el.offsetParent !== null);
 
   if (focusables.length === 0) return;
 
@@ -289,7 +293,16 @@ function moveActive(delta: number): void {
   if (count === 0) return;
   const next = activeIndex.value + delta;
   activeIndex.value = next < 0 ? count - 1 : next >= count ? 0 : next;
+  revealSelection();
+}
+
+function revealSelection() {
   nextTick(() => searchModal.value?.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest' }));
+}
+
+function handleResultMove(event: MouseEvent, index: number) {
+  // WebKit can dispatch mousemove under a stationary cursor when the list scrolls.
+  if (event.movementX || event.movementY) activeIndex.value = index;
 }
 
 // Watch for visibility to focus input and handle search restoration
@@ -340,6 +353,7 @@ const formatDistance = (km: number): string => {
 
 const onInputChange = () => {
   invalidateSearch();
+  selectedId = null;
   searchError.value = '';
   searchResults.value = [];
   activeIndex.value = -1;
@@ -381,7 +395,10 @@ const performSearch = async () => {
     const results: Track[] = await response.json();
     if (version !== requestVersion) return;
     searchResults.value = results;
-    activeIndex.value = results.length > 0 ? 0 : -1;
+    // The list can change while a track is open. Restore by identity, not row.
+    const restored = selectedId ? results.findIndex(track => track.id === selectedId) : -1;
+    activeIndex.value = results.length ? Math.max(0, restored) : -1;
+    if (restored >= 0) revealSelection();
     saveSearchState(query, results);
   } catch (error) {
     if (version !== requestVersion) return;
@@ -394,14 +411,16 @@ const performSearch = async () => {
   }
 };
 
-const handleRetrySearch = async () => {
-  await performSearch();
-  if (props.isVisible) searchInput.value?.focus();
+const handleRetrySearch = () => {
+  // Retry disappears during loading. Keep keyboard events inside the dialog.
+  searchInput.value?.focus();
+  return performSearch();
 };
 
 const selectTrack = (track: Track): void => {
   if (isLoading.value || !props.isVisible) return;
   invalidateSearch();
+  selectedId = track.id;
   emit("track-selected", track);
 };
 
@@ -435,102 +454,148 @@ onBeforeUnmount(() => { disposed = true; invalidateSearch(); });
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  background: var(--overlay-scrim);
-  padding: min(8dvh, 64px) var(--map-right) var(--map-bottom) var(--map-left);
+  background: color-mix(in srgb, var(--color-ink) 24%, transparent);
+  backdrop-filter: blur(3px);
+  padding: min(18dvh, 12rem) var(--map-right) var(--map-bottom) var(--map-left);
 }
 .search-modal {
+  --secondary: var(--color-muted);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border-radius: 14px;
+  box-shadow: 0 18px 54px rgb(22 43 72 / 22%), 0 3px 8px rgb(22 43 72 / 10%);
   display: flex;
   flex-direction: column;
-  inline-size: min(560px, 100%);
+  inline-size: min(640px, 100%);
   max-block-size: 100%;
   box-sizing: border-box;
   overflow: auto;
   overscroll-behavior: contain;
 }
+@media (prefers-reduced-transparency: reduce) {
+  .search-overlay { backdrop-filter: none; background: var(--overlay-scrim); }
+}
 .search-input-container {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  box-sizing: border-box;
-  margin: 0 16px 16px;
-  padding-inline-start: 12px;
-  gap: 8px;
-  min-block-size: 46px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--color-line);
-  background: var(--color-canvas);
+  padding: 8px 10px 8px 18px;
 }
-.search-icon, .track-arrow { display: flex; color: var(--color-muted); }
+.search-icon, .track-arrow { display: flex; color: var(--secondary); }
+.search-icon { margin-inline-end: 12px; }
+.search-icon svg { width: 24px; height: 24px; stroke-width: 1.75; }
 .search-input {
-  width: 100%;
   min-width: 0;
   flex: 1;
   background: transparent;
   border: none;
   padding: 0;
   height: 44px;
-  font-size: 1rem;
-  color: var(--color-ink);
+  font-size: 1.25rem;
+  color: inherit;
   caret-color: var(--color-action);
 }
-.search-input::placeholder { color: var(--color-muted); opacity: 1; }
+.search-input::placeholder { color: var(--secondary); opacity: 1; }
 .search-input:focus-visible { outline: none; }
-.search-input-container:focus-within { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
-.search-loading, .no-results {
+.search-input-container:focus-within .search-icon { color: var(--color-action); }
+.search-modal .ui-control {
+  background: transparent;
+  color: var(--secondary);
+  padding-inline: 8px;
+  outline-offset: -2px;
+}
+.search-modal .ui-control:is(:hover, :focus-visible, :active) { color: var(--color-action); }
+.dismiss-button kbd {
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--color-canvas);
+}
+.dismiss-button span { display: none; }
+.dismiss-button:hover kbd, .search-modal .clear-button:hover { background: var(--color-soft); }
+.search-loading, .no-results, .search-error {
+  border-block-start: 1px solid var(--color-line);
   padding: 20px 16px 24px;
-  color: var(--color-muted);
+  color: var(--secondary);
   font-size: var(--text-sm);
   text-align: center;
   overflow-wrap: anywhere;
 }
-.search-loading { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.search-loading, .search-error { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.search-error { justify-content: space-between; padding-block: 8px; text-align: start; }
+.search-error .ui-control { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .loading-spinner {
   width: 16px;
   height: 16px;
   border-radius: 50%;
   border: 2px solid var(--color-line);
-  border-top-color: var(--color-action);
+  border-top-color: currentColor;
 }
 @media (prefers-reduced-motion: no-preference) {
   .loading-spinner { animation: spin 0.6s linear infinite; }
 }
 .search-results {
-  max-height: 400px;
+  border-block-start: 1px solid var(--color-line);
+  max-height: min(60dvh, 44rem);
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding: 6px;
+  scroll-padding-block: 6px;
 }
 .search-result-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 10px 14px;
   gap: 12px;
-  border-top: 1px solid var(--color-line);
-  cursor: pointer;
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+  text-decoration: none;
 }
-.search-result-item.is-active, .search-result-item:active { background: var(--color-soft); }
-.is-active .track-name, .is-active .track-arrow { color: var(--color-active); }
+.search-result-item.is-active, .search-result-item:active {
+  background: var(--color-action);
+  color: var(--color-surface);
+  --secondary: var(--color-surface);
+}
+@media (forced-colors: active) {
+  .search-result-item.is-active, .search-input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
 .track-info { min-width: 0; overflow-wrap: anywhere; }
 .track-name, .no-results p {
   margin: 0;
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
   line-height: var(--leading-snug);
-  color: var(--color-ink);
+  color: inherit;
 }
 .track-description, .track-meta, .no-results p.no-results-hint {
   font-size: var(--text-xs);
   line-height: var(--leading-normal);
   font-weight: var(--weight-normal);
-  color: var(--color-muted);
-  margin: 4px 0 0;
+  color: var(--secondary);
+  margin: 3px 0 0;
 }
 .track-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .track-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.track-length { font-variant-numeric: tabular-nums; color: var(--color-ink); font-weight: var(--weight-medium); }
+.track-length { font-variant-numeric: tabular-nums; font-weight: var(--weight-medium); }
 .no-results-icon { margin-bottom: 8px; }
 .no-results-icon svg { width: 32px; height: 32px; stroke-width: 1.5; }
+@media (max-width: 640px), (pointer: coarse) {
+  .search-overlay { padding-block-start: min(8dvh, 64px); }
+  .search-input-container { padding: 6px 6px 6px 12px; }
+  .search-icon { margin-inline-end: 8px; }
+  .search-icon svg { width: 20px; height: 20px; }
+  .search-input { font-size: 1rem; }
+  .dismiss-button span { display: inline; }
+  .dismiss-button kbd { display: none; }
+  .search-result-item { padding-inline: 10px; }
+}
 @media (max-height: 480px) {
   .search-overlay { padding-block: 12px; }
   .no-results { padding-block: 8px 16px; }

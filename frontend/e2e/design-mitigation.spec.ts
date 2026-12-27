@@ -688,7 +688,8 @@ for (const viewport of [{width:320,height:568},{width:390,height:844},{width:844
   await page.goto('/');
   const filters = page.getByRole('group',{name:'Track filters',exact:true});
   const upload = page.getByRole('button',{name:'Upload track file',exact:true});
-  if (!await filters.isVisible()) await page.getByRole('button',{name:'Show filters',exact:true}).click();
+  if (viewport.width <= 640) await page.getByRole('button',{name:'Show filters',exact:true}).click();
+  await expect(filters).toBeVisible();
   await expect(page.getByRole('button',{name:'Upload a file',exact:true})).toBeVisible();
   await expect(filters.getByRole('button',{name:'Create route',exact:true})).toBeVisible();
   await page.screenshot({path:path.join(evidence,`home-filters-${viewport.width}.png`),animations:'disabled'});

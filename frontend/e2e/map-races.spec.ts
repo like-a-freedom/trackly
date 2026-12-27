@@ -11,8 +11,8 @@ declare global {
     }
 }
 
-async function openHome(page: Page) {
-    const state = { name: track.name };
+async function openHome(page: Page, properties: Partial<typeof track> & { description?: string } = {}) {
+    const state = { name: properties.name ?? track.name };
     await page.route(/https:\/\/.*\.tile\.openstreetmap\.org\//, route => route.fulfill({ status: 204 }));
     await page.route('**/api/**', route => {
         const path = new URL(route.request().url()).pathname;
@@ -20,7 +20,7 @@ async function openHome(page: Page) {
         if (path === '/api/tracks') return route.fulfill({ json: {
             type: 'FeatureCollection',
             features: [{
-                type: 'Feature', properties: { ...track, name: state.name },
+                type: 'Feature', properties: { ...track, ...properties, name: state.name },
                 geometry: { type: 'LineString', coordinates },
             }],
         } });
@@ -38,7 +38,7 @@ async function openHome(page: Page) {
         window.homeMap = map;
         return true;
     }, undefined, { timeout: 5000 });
-    await expect.poll(() => lines(page)).toEqual(['Ridge']);
+    await expect.poll(() => lines(page)).toEqual([state.name]);
     return state;
 }
 
@@ -235,6 +235,11 @@ test('closing a result restores a keyboard-accessible search above map controls'
     await expect.poll(() => new URL(page.url()).pathname).toBe('/');
     await expect(input).toHaveValue('ridge');
     await expect(input).toBeFocused();
+    // Leaflet rounds the restored center to the nearest screen pixel.
+    const position = new URL(page.url()).searchParams;
+    expect(Number(position.get('zoom'))).toBe(15);
+    expect(Number(position.get('lat'))).toBeCloseTo(56.04, 4);
+    expect(Number(position.get('lng'))).toBeCloseTo(37.83, 4);
     await page.getByRole('button', { name: 'Cancel' }).click({ trial: true });
     await page.keyboard.press('Escape');
     await expect(input).toBeHidden();
@@ -339,4 +344,68 @@ test('panning with the heatmap enabled retains a single layer until switched off
     await expect(canvas).toHaveCount(1);
     await toggle.uncheck();
     await expect(canvas).toHaveCount(0);
+});
+
+test('search returns to the chosen route in fresh results, even after reordering', async ({ page }) => {
+    await openHome(page);
+    const results = Array.from({ length: 20 }, (_, i) => ({ ...track, id: String(i), name: 'Ridge ' + i }));
+    results[15].id = id;
+    await page.route('**/api/tracks/search?**', route => route.fulfill({ json: results }));
+    await page.locator('.search-button').click();
+    const input = page.getByRole('textbox');
+    await input.fill('ridge');
+    const chosen = page.getByRole('option', { name: /Ridge 15/ });
+    await chosen.click();
+    await expect(page.locator('.track-detail-flyout')).toBeVisible();
+    results.splice(0, 3);
+    await page.goBack();
+    await expect(input).toBeFocused();
+    await expect(chosen).toHaveAttribute('aria-selected', 'true');
+    await expect(chosen).toBeInViewport({ ratio: 1 });
+    await input.press('ArrowDown');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Ridge 16');
+    await input.fill('trail');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Ridge 3');
+});
+
+test('modified clicks can compare routes without losing the source map or search', async ({ page }) => {
+    await openHome(page);
+    const newTab = page.waitForEvent('popup', { timeout: 4000 });
+    await page.keyboard.down('ControlOrMeta');
+    await page.mouse.click(640, 400);
+    await page.keyboard.up('ControlOrMeta');
+    const tab = await newTab;
+    await expect(tab).toHaveURL(new RegExp('/track/' + id + '$'));
+    await tab.close();
+    await expect(page).toHaveURL(/\?lat=/);
+    await page.route('**/api/tracks/search?**', route => route.fulfill({ json: [track] }));
+    await page.locator('.search-button').click();
+    await page.getByRole('textbox').fill('ridge');
+    const option = page.getByRole('option');
+    await expect(option).toHaveAttribute('href', '/track/' + id);
+    await option.click({ modifiers: ['ControlOrMeta'] });
+    await expect(page.getByRole('textbox')).toHaveValue('ridge');
+});
+
+test('quick search works from the map, leaves typing alone and ignores whitespace', async ({ page }) => {
+    await openHome(page);
+    await page.keyboard.press('/');
+    const input = page.getByRole('textbox');
+    await expect(input).toBeFocused();
+    await input.fill('  ');
+    await expect(page.locator('.no-results')).toBeHidden();
+    await input.press('/');
+    await expect(input).toHaveValue('  /');
+    await input.press('Escape');
+    await expect(page.locator('.search-button')).toBeFocused();
+});
+
+test('long hover previews keep the pointer clear and show recorded metrics near the map edge', async ({ page }) => {
+    await openHome(page, { name: 'Ridge '.repeat(39), description: 'Climb with views. '.repeat(150), elevation_gain: 0 });
+    await page.mouse.move(850, 400);
+    const tooltip = page.locator('.custom-tooltip');
+    await expect(tooltip).toBeVisible();
+    const box = (await tooltip.boundingBox())!;
+    expect(box.x + box.width).toBeLessThan(850);
+    await expect(tooltip.getByText('Elevation gain: 0 m')).toBeInViewport({ ratio: 1 });
 });

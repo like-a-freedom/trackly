@@ -448,12 +448,11 @@ describe('TrackTooltip', () => {
                 }
             });
 
-            // Zero values should not be displayed due to v-if conditions
             expect(wrapper.text()).toContain('Zero Track');
-            expect(wrapper.text()).not.toContain('Distance:');
+            expect(wrapper.text()).toContain('Distance: 0.00 km');
             expect(wrapper.text()).not.toContain('Average speed:');
             expect(wrapper.text()).not.toContain('Average pulse:');
-            expect(wrapper.text()).not.toContain('Elevation gain:');
+            expect(wrapper.text()).toContain('Elevation gain: 0 m');
         });
 
         it('handles undefined data gracefully', () => {

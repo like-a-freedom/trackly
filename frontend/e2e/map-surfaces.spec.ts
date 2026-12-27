@@ -125,7 +125,7 @@ for (const [width, height] of [
         await trigger.click();
         expect(await metrics(filters)).toEqual(uploadStyle);
         await page.locator('.search-button').click();
-        expect(await metrics(page.getByRole('dialog'))).toEqual(uploadStyle);
+        await expect(page.getByRole('dialog')).toHaveCSS('background-color', uploadStyle[0]);
     });
 }
 
@@ -199,7 +199,11 @@ for (const width of [320, 1280]) {
         for (const tool of await tools.all()) {
             await tool.focus();
             const hint = page.getByRole('tooltip');
-            await expect(hint).toHaveText((await tool.getAttribute('aria-label'))!);
+            await expect(hint).toHaveAccessibleName((await tool.getAttribute('aria-label'))!);
+            if (width === 1280 && await tool.getAttribute('aria-keyshortcuts') === '/') {
+                await expect(hint.locator('kbd')).toBeVisible();
+                await expect(hint.locator('kbd')).toHaveText('/');
+            }
             await expect(hint).toBeInViewport({ ratio: 0.999 });
             const overlap = await hint.evaluate((element) => {
                 const tip = element.getBoundingClientRect();
@@ -390,3 +394,110 @@ for (const [width, height] of [[568, 320], [640, 360], [844, 390]]) {
         expect(attempts).toBe(2);
     });
 }
+
+test('desktop disclosures align with their controls and Escape dismisses settings first', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 640 });
+    await openMap(page);
+    const panel = page.locator('#track-filter-panel');
+    const options = panel.getByRole('button', { name: 'Toggle filter options' });
+    const search = page.locator('.search-button');
+    await expect(panel).toBeVisible();
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBe((await search.boundingBox())!.y);
+    const collapse = panel.getByRole('button', { name: 'Collapse filters' });
+    await collapse.hover();
+    await expect(page.getByRole('tooltip', { name: 'Collapse', exact: true })).toBeVisible();
+    await expectTarget(options);
+    await options.hover();
+    await expectTarget(collapse);
+    await options.click();
+    await panel.getByLabel('Categories', { exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await expect(options).toBeFocused();
+    await expect(options).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.filter-button-compact')).toBeFocused();
+    const upload = page.locator('.upload-button-compact');
+    const bottom = (box: { y: number; height: number }) => box.y + box.height;
+    const edge = bottom((await upload.boundingBox())!);
+    await upload.click();
+    await expect.poll(async () => bottom((await page.locator('.upload-form-expanded').boundingBox())!)).toBe(edge);
+});
+
+for (const [width, height] of [[320, 568], [1024, 550], [1440, 900]]) {
+    test(`Spotlight opens as a single input row and keeps navigation in place at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await openMap(page);
+        const surface = await page.locator('.search-button').evaluate(el => getComputedStyle(el).backgroundColor);
+        await page.locator('.search-button').click();
+        const dialog = page.getByRole('dialog', { name: 'Search tracks' });
+        const field = dialog.getByRole('textbox');
+        await expect(field).toBeFocused();
+        const box = (await dialog.boundingBox())!;
+        expect(box.height).toBeLessThanOrEqual(70);
+        await expect(page.locator('.search-overlay')).toHaveCSS('backdrop-filter', 'blur(3px)');
+        await expect(dialog).toHaveCSS('border-top-width', '0px');
+        await expect(dialog).toHaveCSS('outline-style', 'none');
+        await expect(field).toHaveCSS('outline-style', 'none');
+        await expect(dialog).toHaveCSS('background-color', surface);
+        expect(box.x + box.width / 2).toBeCloseTo(width / 2, 0);
+        await expect(dialog.locator('.search-input-container')).toHaveCSS('border-left-width', '0px');
+        await field.fill('лес');
+        await expect(dialog.getByRole('option')).toHaveCount(14);
+        expect((await dialog.boundingBox())!.y).toBeCloseTo(box.y, 0);
+        await field.press('ArrowUp');
+        const selected = dialog.getByRole('option', { selected: true });
+        await expect(selected).toContainText('Лесной маршрут 14');
+        await expect(selected).toBeInViewport({ ratio: 1 });
+        expect(await selected.evaluate(el => getComputedStyle(el).backgroundColor))
+            .not.toBe(await dialog.getByRole('option').first().evaluate(el => getComputedStyle(el).backgroundColor));
+        await expectTarget(dialog.getByRole('button', { name: 'Cancel' }));
+        await dialog.getByRole('button', { name: 'Clear search query' }).click();
+        await expect(field).toBeFocused();
+        expect((await dialog.boundingBox())!.height).toBeCloseTo(box.height);
+        await field.press('Escape');
+        await expect(page.locator('.search-button')).toBeFocused();
+    });
+}
+
+test('Spotlight marks keyboard selection when system colors replace the blue background', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await openMap(page);
+    await page.keyboard.press('/');
+    const field = page.getByRole('textbox', { name: 'Search tracks by name' });
+    await field.fill('лес');
+    await expect(page.getByRole('option')).toHaveCount(14);
+    await field.press('ArrowDown');
+    const selected = page.getByRole('option', { selected: true });
+    await expect(selected).toContainText('Лесной маршрут 2');
+    if (await page.evaluate(() => matchMedia('(forced-colors: active)').matches)) {
+        await expect(selected).toHaveCSS('outline-style', 'solid');
+        await expect(field).toHaveCSS('outline-style', 'solid');
+    }
+});
+
+test('Escape dismisses Spotlight while a retry is still in flight', async ({ page }) => {
+    await openMap(page);
+    await page.route('**/api/tracks/search?**', request => request.fulfill({ status: 503 }), { times: 1 });
+    const trigger = page.getByRole('button', { name: 'Search tracks', exact: true });
+    await trigger.click();
+    const field = page.getByRole('textbox', { name: 'Search tracks by name' });
+    await field.fill('лес');
+    const retry = page.getByRole('button', { name: 'Retry search' });
+    await expect(retry).toBeVisible();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/tracks/search?**', async request => {
+        await pending;
+        await request.fulfill({ json: [] });
+    });
+    try {
+        await retry.press('Enter');
+        await expect(page.locator('.search-loading')).toBeVisible();
+        await expect(field).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(trigger).toBeFocused();
+        await expect(field).toBeHidden();
+    } finally {
+        release();
+    }
+});

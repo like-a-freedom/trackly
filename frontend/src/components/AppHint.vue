@@ -7,10 +7,13 @@ import { onMounted, onBeforeUnmount, ref } from 'vue';
 const props = defineProps<{target: HTMLElement; text: string}>();
 const tooltip = ref<HTMLElement>();
 const placement = props.target.closest<HTMLElement>('[data-hint-placement]')?.dataset.hintPlacement;
+const shortcut = props.target.getAttribute('aria-keyshortcuts');
 // The module-scoped counter is read by the next mounted instance.
 // eslint-disable-next-line no-useless-assignment
 const id = `hint-${nextHintId++}`;
 const anchor = `--${id.replace(/[^a-zA-Z0-9-]/g, '-')}`;
+const hintAnchor = placement === 'sheet' ? '--track-sheet'
+  : placement === 'filter-actions' ? '--filter-actions' : anchor;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let oldAnchor = '';
 const visibilityObserver = new MutationObserver(() => {
@@ -55,7 +58,8 @@ function handleKey(event: KeyboardEvent) {
     handleHide();
     return;
   }
-  event.stopPropagation();
+  // A hint must not consume the panel's own keyboard dismissal.
+  if (!props.target.closest('.map-disclosure-panel')) event.stopPropagation();
   handleHide();
 }
 const listeners = {mouseenter:handleShow,mouseleave:handleLeave,focusin:handleShow,focusout:handleHide,click:handleHide};
@@ -77,7 +81,8 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <span ref="tooltip" :id="id" popover="manual" role="tooltip" class="app-hint" :data-placement="placement"
-    :style="{'position-anchor': placement === 'sheet' ? '--track-sheet' : anchor}" @click.stop @mouseenter="handleKeepOpen" @mouseleave="handleLeave">{{ text }}</span>
+    :style="{'position-anchor': hintAnchor}" @click.stop @mouseenter="handleKeepOpen" @mouseleave="handleLeave"
+  >{{ text }}<kbd v-if="shortcut" aria-hidden="true">{{ shortcut }}</kbd></span>
 </template>
 <style scoped>
 .app-hint {
@@ -100,6 +105,17 @@ onBeforeUnmount(() => {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.app-hint kbd {
+  margin-inline-start: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--color-canvas);
+  color: var(--color-muted);
+  font: inherit;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .app-hint kbd { display: none; }
+}
 @supports (position-area: block-end) {
   .app-hint {
     inset: auto;
@@ -107,7 +123,7 @@ onBeforeUnmount(() => {
     position-area: block-start;
     position-try-fallbacks: --hint-inline-end, --hint-inline-start, flip-block;
   }
-  .app-hint:is([data-placement="end"], [data-placement="sheet"]) { justify-self: end; }
+  .app-hint:is([data-placement="filter-actions"], [data-placement="sheet"]) { justify-self: end; }
   .app-hint[data-placement="before"] { position-area: inline-start; }
   .app-hint[data-placement="side"] { position-area: inline-end; }
   .app-hint[data-placement="below"] { position-area: block-end; }

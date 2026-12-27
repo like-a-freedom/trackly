@@ -1,6 +1,7 @@
 <template>
   <button
     type="button" class="search-button map-tool"
+    aria-keyshortcuts="/"
     v-tooltip="'Search tracks'" :aria-label="'Search tracks'"
     @click="openSearch"
   >

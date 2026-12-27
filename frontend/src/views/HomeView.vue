@@ -530,14 +530,15 @@ function buildViewportOptions(filterState = currentFilterState.value) {
 }
 
 async function onTrackClick(poly, event) {
+  const id = poly.properties?.id;
+  if (!id) return;
+  if (event?.originalEvent?.ctrlKey || event?.originalEvent?.metaKey) {
+    window.open(`/track/${id}`, '_blank', 'noopener');
+    return;
+  }
   // Clear search state when clicking track on map (not from search)
   clearSearchState();
-
-  // Navigate to track detail route instead of opening details here
-  const id = poly.properties && poly.properties.id;
-  if (id) {
-    router.push(`/track/${id}`);
-  }
+  router.push(`/track/${id}`);
 }
 
 // Leaflet Canvas throttles hit tests for 32 ms without checking the final position.
@@ -587,12 +588,9 @@ function hideTooltip() {
 }
 
 function updateTooltipPosition(event) {
-  const offsetX = 18,
-    offsetY = 12;
-  let x = event.originalEvent ? event.originalEvent.clientX : event.clientX;
-  let y = event.originalEvent ? event.originalEvent.clientY : event.clientY;
-  tooltip.x = x + offsetX;
-  tooltip.y = y + offsetY;
+  const { clientX, clientY } = event.originalEvent ?? event;
+  tooltip.x = clientX;
+  tooltip.y = clientY + 12;
 }
 
 function refreshTracks() {
@@ -692,7 +690,18 @@ function onLocationFound({ latitude, longitude, error }) {
 }
 
 // Search functions
+function handleSearchShortcut(event: KeyboardEvent) {
+  if (!active || leaving || searchVisible.value || event.defaultPrevented || event.isComposing
+    || event.key !== '/' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target instanceof HTMLElement &&
+    (event.target.isContentEditable || event.target.closest('input, textarea, select, [role="dialog"]'))) return;
+  event.preventDefault();
+  document.querySelector<HTMLButtonElement>('.search-button')?.focus({ preventScroll: true });
+  openSearch();
+}
+
 function openSearch() {
+  hideTooltip();
   mapPanel.value = 'search';
 }
 
@@ -773,6 +782,7 @@ onMounted(() => {
   events.on("track-categories-updated", refreshTracks);
   events.on("track-description-updated", handleTrackDescriptionUpdated);
   window.addEventListener("beforeunload", handleBeforeUnload);
+  window.addEventListener("keydown", handleSearchShortcut);
 });
 
 onBeforeUnmount(() => {
@@ -781,6 +791,7 @@ onBeforeUnmount(() => {
   events.off("track-categories-updated", refreshTracks);
   events.off("track-description-updated", handleTrackDescriptionUpdated);
   window.removeEventListener("beforeunload", handleBeforeUnload);
+  window.removeEventListener("keydown", handleSearchShortcut);
   suspendMap();
   clearViewport();
 });
@@ -828,6 +839,9 @@ onBeforeUnmount(() => {
 .upload-form-container { inset-inline-end: var(--map-right); z-index: 1301; }
 .collapsible-upload { display: flex; }
 .collapsible-upload.expanded { margin-block-end: var(--map-step); }
+@media (min-width: 900px) {
+  .collapsible-upload.expanded { margin-block-end: 0; }
+}
 .upload-button-compact.drag-active { background: var(--color-soft); border-color: var(--color-action); }
 @media (max-height: 360px) {
   .upload-form-expanded { scroll-padding-block-start: 16px; }

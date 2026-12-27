@@ -100,8 +100,7 @@ describe('TrackSearch recovery and query identity', () => {
             expect(wrapper.get('input').element.value).toBe('Новый');
             await wrapper.get('[aria-label="Clear search query"]').trigger('click');
             expect(wrapper.get('input').element.value).toBe('');
-            expect(wrapper.get('button').text()).toBe('Cancel');
-            await wrapper.get('button').trigger('click');
+            await wrapper.get('button[aria-label="Cancel"]').trigger('click');
             expect(wrapper.emitted('close')).toHaveLength(1);
         } finally { wrapper.unmount(); }
     });

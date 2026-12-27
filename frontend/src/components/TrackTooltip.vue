@@ -7,7 +7,7 @@
       insetBlockStart: y + 'px',
       position: 'fixed',
       zIndex: 2000,
-      translate: `min(0px, calc(100dvw - ${x + 8}px - 100%)) min(0px, calc(100dvh - ${y + 8}px - 100%))`,
+      translate: `${horizontalOffset} min(0px, calc(100dvh - ${y + 8}px - 100%))`,
     }"
   >
     <div class="upload-form">
@@ -24,7 +24,7 @@
         {{ data.description }}
       </div>
       <div
-        v-if="data.length_km"
+        v-if="data.length_km != null"
         class="upload-label"
       >
         Distance: {{ data.length_km.toFixed(2) }} km
@@ -47,11 +47,8 @@
       >
         Updated: {{ formatDateTime(data.updated_at) }}
       </div>
-      <div v-if="data.elevation_gain">
-        <div
-          v-if="data.elevation_gain"
-          class="upload-label"
-        >
+      <div v-if="data.elevation_gain != null">
+        <div class="upload-label">
           Elevation gain: {{ Math.round(data.elevation_gain) }} m
         </div>
         <div
@@ -78,7 +75,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { toRefs } from 'vue';
+import { computed, toRefs } from 'vue';
 import { formatDateTime } from '../utils/format';
 import { capitalize } from '../utils/string';
 
@@ -103,6 +100,10 @@ interface Props {
 
 const props = defineProps<Props>();
 const { visible, x, y, data } = toRefs(props);
+const horizontalOffset = computed(() => {
+  if (window.innerWidth < 800) return `min(18px, calc(100dvw - ${x.value + 8}px - 100%))`;
+  return x.value > window.innerWidth / 2 ? 'calc(-100% - 18px)' : '18px';
+});
 
 // Format dataset name for display
 function formatDataset(dataset: string | undefined): string {
@@ -150,6 +151,15 @@ function formatDataset(dataset: string | undefined): string {
   font-variant-numeric: tabular-nums;
 }
 .upload-label:last-child { margin-block-end: 0; }
+.upload-label.name, .upload-label.description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (min-width: 800px) {
+  .custom-tooltip { max-width: min(410px, calc(50dvw - 26px)); }
+}
 .upload-label.name {
   font-weight: var(--weight-bold);
   font-size: var(--text-md);
