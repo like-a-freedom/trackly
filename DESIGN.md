@@ -144,15 +144,15 @@ Shared spacing follows the small steps documented in the frontmatter. Components
 
 Points, Details and Tools share one optional left pane, 318–374px wide on desktop. Below 760px the header occupies its own row and the pane usually opens below the map, up to 50dvh or 460px. When height falls to 520px or less, widths from 560px to 759px use a narrower side pane. Below 560px wide at that height, an open pane takes the available space so inputs remain usable with the keyboard open. On phones the pane and expanded profile are mutually exclusive. Preserve map attribution and keep the drawing controls reachable. The activity and method selectors use native controls at every width.
 
-Track details use a full-width bottom panel with independently scrolling content. Allow half the viewport height with a minimum of 200px when expanded. The map retains the full viewport width. The title and actions share a row when space permits and wrap on narrow screens. Keep the action buttons visible even for long names. At 900px and above the summary sits beside the profile. On phones put distance and duration before the chart and secondary metrics below it.
+Track details use a full-width bottom panel with independently scrolling content. Allow half the viewport height with a minimum of 200px when expanded. The map retains the full viewport width. The title and actions share a row when space permits and wrap on narrow screens. Keep the action buttons visible even for long names. At 900px and above the summary sits beside the profile in a centered area up to 1600px wide. Keep the header sticky until a long title is expanded. On phones put distance and duration before the chart and secondary metrics below it.
 
 The home map uses 44px tools with an 8px gap and a 16px edge inset, reduced to 12px on narrow screens or coarse pointers. Include safe-area insets. Keep hints clear of nearby buttons. Filters and import preserve access to the zoom column and use one scroll region each, a sticky heading and a bottom shadow while more content is available.
 
-Search keeps the selected result visible as the user moves with the arrow keys. Escape returns focus to the trigger. In track details, Escape first cancels an active inline edit. Account rows keep selection, title and visibility as separate actions. Allow two lines for names on smaller screens.
+Map search uses a light Spotlight palette up to 640px wide. Start with one white row, a search icon, a borderless field and Esc (Cancel on touch or narrow screens). Keep the top edge fixed as results appear. Mark the active row in blue and keep it visible as the user moves with the arrow keys. Escape returns focus to the trigger. In track details, Escape first cancels an active inline edit. Account rows keep selection, title and visibility as separate actions. Allow two lines for names on smaller screens.
 
 ## Elevation & Depth
 
-Use opaque white surfaces and thin neutral borders over map imagery. Map tools, the editor heading and floating panels share one shadow. Hover changes the surface and icon colors while the shadow stays steady. Modal content uses a 40% ink scrim.
+Use opaque white surfaces and thin neutral borders over map imagery. Map tools, the editor heading and floating panels share one shadow. Hover changes the surface and icon colors while the shadow stays steady. Modal content uses a 40% ink scrim. Spotlight uses a soft shadow without an outer stroke, 14px corners, a 24% ink scrim and 3px of background blur. When reduced transparency is requested, use the standard scrim and skip the blur.
 
 **The Structural Depth Rule.** Use elevation to separate controls from geography or to identify an overlay; do not add decorative shadows to every section.
 
