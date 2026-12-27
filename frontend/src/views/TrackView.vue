@@ -1,5 +1,5 @@
 <template>
-  <div v-if="!loading" class="app-container track-details-layout">
+  <div v-if="!loading" ref="detailPage" class="app-container track-details-layout">
     <TrackMap
       v-if="track && polylines.length > 0 && trackBounds"
       key="track-detail-map"
@@ -135,7 +135,7 @@
         ? 'Try loading the route again or return to the map.'
         : 'Check the link. The track may be private or have been removed.'"
     >
-      <button v-if="loadFailed" type="button" class="ui-primary" @click="fetchTrack()">Try again</button>
+      <button v-if="loadFailed" type="button" class="ui-primary" @click="handleRetryTrack">Try again</button>
       <button type="button" class="btn-home" :class="loadFailed ? 'ui-secondary' : 'ui-primary'" @click="goHome">
         Back to map
       </button>
@@ -177,7 +177,6 @@ import { useToastStore } from "../stores/toast.js";
 import { useTracks } from "../composables/useTracks";
 import { usePois } from "../composables/usePois";
 import { events } from "../events";
-import { useSearchStore } from "../stores/search.js";
 import { useTrackViewE2E } from "../composables/useTrackViewE2E";
 import { getSessionId } from "../utils/session";
 import { isLoopTrack } from "../utils/trackGeometry";
@@ -324,11 +323,6 @@ const loadFailed = computed(() => detailLoadFailed?.value || Boolean(track.value
 
 // Use POIs composable
 const { pois, fetchTrackPois, clearPois } = usePois();
-
-// Use search state to determine where to return
-const searchStore = useSearchStore();
-const hasSearchState = () => searchStore.hasSearchState;
-const { restoreSearchState } = searchStore;
 
 // Profile data keeps original geometry and sample indices at every zoom.
 async function loadTrack(id, generation) {
@@ -556,6 +550,16 @@ const toast = computed(() => ({
 }) as { message: string; type: 'info' | 'success' | 'warning' | 'error'; duration: number });
 provide("toast", toast);
 
+const detailPage = ref(null);
+async function handleRetryTrack() {
+  const id = trackId.value;
+  await fetchTrack(id);
+  await nextTick();
+  if (!viewActive || id !== trackId.value || document.activeElement !== document.body) return;
+  const target = trackBounds.value ? ".track-header h2" : ".ui-primary";
+  detailPage.value?.querySelector(target)?.focus({ preventScroll: true });
+}
+
 async function fetchTrack(forceTrackId = null) {
   // Use explicit track ID or current route track ID
   const id = forceTrackId || trackId.value;
@@ -602,19 +606,10 @@ function handleZoomUpdate(newZoom) {
 }
 
 function goHome() {
-  // Check if user came from search results
-  if (hasSearchState()) {
-    // Return to home page and restore search state
-    router.push("/").then(() => {
-      // Use nextTick to ensure the HomeView is mounted before restoring search
-      nextTick(() => {
-        restoreSearchState();
-      });
-    });
-  } else {
-    // Regular return to home page
-    router.push("/");
-  }
+  // Return to the exact map entry. HomeView restores its own pending search.
+  const previous = history.state?.back;
+  if (previous === "/" || previous?.startsWith("/?")) router.back();
+  else router.push("/");
 }
 
 // Handle ESC key to exit track details

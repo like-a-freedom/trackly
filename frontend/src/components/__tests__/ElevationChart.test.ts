@@ -51,6 +51,7 @@ describe('ElevationChart', () => {
 
             expect(wrapper.find('.elevation-chart-container').exists()).toBe(true);
             expect(wrapper.find('canvas').exists()).toBe(true);
+            expect(wrapper.get('[data-testid="profile-position"]').text()).toBe('Select a point on the profile or use the arrow keys.');
         });
 
         it('should handle elevation data only', () => {

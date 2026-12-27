@@ -297,13 +297,16 @@ test('temporary failures can be retried without losing the track link or exposin
     await page.setViewportSize({ width: 320, height: 568 });
     await installFixture(page, baseURL!, false);
     await page.route('**/api/tracks/' + id + '?**', route =>
-        route.fulfill({ status: 503, body: 'private upstream error' }), { times: 1 });
+        route.fulfill({ status: 503, body: 'private upstream error' }), { times: 2 });
     await page.goto('/track/' + id);
     await expect(page.getByRole('heading', { name: 'Couldn’t load track' })).toBeVisible();
     await expect(page.getByText('Track not found')).toHaveCount(0);
     await expect(page.getByText('private upstream error')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByRole('heading', { name: longName })).toBeVisible();
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await retry.click();
+    await expect(retry).toBeFocused();
+    await retry.press('Enter');
+    await expect(page.getByRole('heading', { name: longName })).toBeFocused();
     await expect(page).toHaveURL(new URL('/track/' + id, baseURL).href);
 });
 

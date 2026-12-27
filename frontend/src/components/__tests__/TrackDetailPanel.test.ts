@@ -939,6 +939,7 @@ describe('TrackDetailPanel', () => {
       await wrapper.vm.$nextTick();
 
       expect(wrapper.find('.edit-name-error').text()).toBe('Track name cannot be empty.');
+      expect(wrapper.find('.edit-name-error').attributes('role')).toBe('alert');
       expect(wrapper.vm.isEditingName).toBe(true);
       expect(global.fetch).not.toHaveBeenCalled();
     });
@@ -957,7 +958,7 @@ describe('TrackDetailPanel', () => {
     });
 
     it('should handle network error', async () => {
-      global.fetch.mockRejectedValueOnce(new Error('Network error'));
+      global.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
       wrapper = mount(TrackDetailPanel, { props: { track: mockTrackComplete, isOwner: true, sessionId: 'sess' } });
       await wrapper.find('.edit-name-btn').trigger('click');
       await wrapper.vm.$nextTick();
@@ -966,7 +967,10 @@ describe('TrackDetailPanel', () => {
       await wrapper.find('.save-btn').trigger('click');
       await Promise.resolve();
       await wrapper.vm.$nextTick();
-      expect(wrapper.find('.edit-name-error').text()).toBe('Network error');
+      expect(wrapper.get('[role="alert"]').text()).toContain('Check your connection');
+      expect(wrapper.get('[role="alert"]').text()).not.toContain('Failed to fetch');
+      expect(input.element.value).toBe('New Name');
+      expect(wrapper.emitted('name-updated')).toBeUndefined();
     });
   });
 

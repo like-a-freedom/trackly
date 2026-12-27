@@ -61,7 +61,7 @@
       <output class="block flex-1 text-sm tabular-nums text-ink" data-testid="profile-position" aria-live="polite">
         <span v-if="selection" class="sr-only">Point {{ selection.index + 1 }}.</span>
         <strong v-if="isChartPointFixed" class="text-action">Pinned · </strong>
-        {{ keyboardReadout || 'Tap the profile or use arrow keys to explore.' }}
+        {{ keyboardReadout || 'Select a point on the profile or use the arrow keys.' }}
       </output>
       <button v-if="isChartPointFixed" type="button" class="min-h-11 border-0 bg-transparent px-2 text-action"
         @keydown.stop @click="emitChartPointLeave(true); chartContainer?.focus({preventScroll:true})">Unpin</button>

@@ -33,6 +33,7 @@
     <div
       ref="flyoutContent"
       class="flyout-content"
+      @focusin="handleContentFocus"
       @wheel="handleContentWheel"
       @touchstart.stop
       @touchmove="handleContentTouchMove"
@@ -97,7 +98,7 @@
                 Cancel
               </TrackActionButton>
             </div>
-            <div v-if="nameError" class="edit-name-error">
+            <div v-if="nameError" role="alert" class="edit-name-error">
               {{ nameError }}
             </div>
           </div>
@@ -105,7 +106,7 @@
           <!-- Name Display Mode -->
           <div v-else class="track-name-block" :class="{ editable: isOwner }">
             <div class="title-with-edit">
-              <h2>
+              <h2 tabindex="-1">
                 <component
                   :is="titleOverflows ? 'button' : 'span'"
                   class="track-title"
@@ -172,7 +173,20 @@
                 <span>Edit route</span>
                 </button>
                 <div class="relative" @keydown.esc.capture.stop.prevent="closeMoreActions">
-                  <button ref="moreActionsButton" type="button" class="more-track-actions ui-secondary shrink-0" aria-label="More track actions" :aria-expanded="showMoreActions" aria-controls="secondary-track-actions" @click="showMoreActions = !showMoreActions">More</button>
+                  <button
+                    ref="moreActionsButton"
+                    type="button"
+                    class="more-track-actions ui-control"
+                    aria-label="More track actions"
+                    :aria-expanded="showMoreActions"
+                    aria-controls="secondary-track-actions"
+                    data-hint-placement="sheet"
+                    v-tooltip="showMoreActions ? undefined : isOwner ? 'Distance markers, Export GPX, Delete track' : 'Distance markers, Export GPX'"
+                    @click="showMoreActions = !showMoreActions"
+                  >
+                    <Ellipsis :size="18" aria-hidden="true" />
+                    <span>More</span>
+                  </button>
                 </div>
               </div>
               <div class="action-group panel-actions" aria-label="Panel layout controls">
@@ -281,6 +295,7 @@
           </div>
 
           <p v-if="shareError" role="alert" class="my-2 text-sm text-danger">{{ shareError }}</p>
+        </div>
           <div class="track-overview">
             <div class="overview-stats">
               <StatisticsPanel
@@ -366,7 +381,7 @@
                     Cancel
                   </TrackActionButton>
                 </div>
-                <div v-if="descriptionError" class="edit-description-error">
+                <div v-if="descriptionError" role="alert" class="edit-description-error">
                   {{ descriptionError }}
                 </div>
               </div>
@@ -399,7 +414,6 @@
               <button ref="editDescriptionButton" v-if="isOwner && !track.description && !isEditingDescription" type="button" class="mb-2 min-h-11 border-0 bg-transparent px-0 text-sm text-action underline underline-offset-2" aria-label="Add description" @click="startEditDescription">Add description</button>
             </div>
           </div>
-        </div>
 
         <!-- Categories (extracted to CategoriesPanel component) -->
         <CategoriesPanel
@@ -551,7 +565,7 @@ import {
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useResizeObserver } from "@vueuse/core";
-import { Expand, Shrink } from "lucide-vue-next";
+import { Ellipsis, Expand, Shrink } from "lucide-vue-next";
 import Multiselect from "@vueform/multiselect";
 import "@vueform/multiselect/themes/default.css";
 import ElevationChart from "./ElevationChart.vue";
@@ -1356,40 +1370,26 @@ const elevationGain = useMemoizedComputed(
 );
 
 // Explicit saves await persistence before publishing success.
-async function persistName(trackId, name, sessionId) {
-    const response = await http(`/api/tracks/${trackId}/name`, {
+async function persistEdit(trackId, field, value) {
+  try {
+    const response = await http(`/api/tracks/${trackId}/${field}`, {
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ name: name.trim(), session_id: sessionId }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [field]: value, session_id: props.sessionId }),
     });
-
-    if (!response.ok) {
-      if (response.status === 403) {
-        throw new Error("You are not allowed to edit this track name.");
-      } else {
-        throw new Error("Failed to update track name.");
-      }
+    if (response.ok) return "";
+    if (response.status === 403) {
+      return field === "name"
+        ? "You are not allowed to edit this track name."
+        : "You are not allowed to edit this description.";
     }
-}
-
-async function persistDescription(trackId, description, sessionId) {
-    const response = await http(`/api/tracks/${trackId}/description`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ description, session_id: sessionId }),
-    });
-
-    if (!response.ok) {
-      if (response.status === 403) {
-        throw new Error("You are not allowed to edit this description.");
-      } else {
-        throw new Error("Failed to update description.");
-      }
-    }
+    return field === "name"
+      ? "Name not saved. Your edit is still here. Try Save again."
+      : "Description not saved. Your edit is still here. Try Save again.";
+  } catch {
+    console.error(`Could not confirm the track ${field} update.`);
+    return "Couldn’t confirm the save. Check your connection and try again.";
+  }
 }
 
 function startEditName() {
@@ -1452,6 +1452,16 @@ function cancelEditName() {
   nextTick(() => editNameButton.value?.$el?.focus());
 }
 
+function revealEditError(input, selector) {
+  nextTick(() => {
+    input.value?.focus({ preventScroll: true });
+    // Run after focus handling so the error remains visible in short panels.
+    requestAnimationFrame(() => {
+      flyoutContent.value?.querySelector(selector)?.scrollIntoView?.({ block: "end", behavior: "instant" });
+    });
+  });
+}
+
 async function saveName() {
   if (savingName.value) return;
   const name = editedName.value.trim();
@@ -1464,16 +1474,21 @@ async function saveName() {
   savingName.value = true;
   nameError.value = "";
   try {
-    await persistName(id, name, props.sessionId);
+    const error = await persistEdit(id, "name", name);
+    if (error) {
+      if (isCurrentAction(generation, id)) nameError.value = error;
+      return;
+    }
     events.emit("track-name-updated", { trackId: id, newName: name });
     if (!isCurrentAction(generation, id)) return;
     track.value = { ...track.value, name };
     emit("name-updated", name);
     isEditingName.value = false;
-  } catch (err) {
-    if (isCurrentAction(generation, id)) nameError.value = err.message || "Network error.";
   } finally {
-    if (isCurrentAction(generation, id)) savingName.value = false;
+    if (isCurrentAction(generation, id)) {
+      savingName.value = false;
+      if (nameError.value) revealEditError(nameInput, ".edit-name-error");
+    }
   }
 }
 
@@ -1516,16 +1531,21 @@ async function saveDescription() {
   savingDescription.value = true;
   descriptionError.value = "";
   try {
-    await persistDescription(id, description, props.sessionId);
+    const error = await persistEdit(id, "description", description);
+    if (error) {
+      if (isCurrentAction(generation, id)) descriptionError.value = error;
+      return;
+    }
     events.emit("track-description-updated", { trackId: id, newDescription: description });
     if (!isCurrentAction(generation, id)) return;
     track.value = { ...track.value, description };
     emit("description-updated", description);
     isEditingDescription.value = false;
-  } catch (err) {
-    if (isCurrentAction(generation, id)) descriptionError.value = err.message || "Network error.";
   } finally {
-    if (isCurrentAction(generation, id)) savingDescription.value = false;
+    if (isCurrentAction(generation, id)) {
+      savingDescription.value = false;
+      if (descriptionError.value) revealEditError(descriptionTextarea, ".description-edit-block");
+    }
   }
 }
 
@@ -1806,6 +1826,20 @@ function handleWheel(event) {
   if ((!isAtTop && event.deltaY < 0) || (!isAtBottom && event.deltaY > 0)) {
     event.stopPropagation();
   }
+}
+
+function handleContentFocus(event) {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || window.innerWidth < 900) return;
+  // Native keyboard scrolling can leave controls behind a sticky header.
+  requestAnimationFrame(() => {
+    const content = flyoutContent.value;
+    const header = content?.querySelector(".track-header");
+    if (!content?.isConnected || !header || document.activeElement !== target || header.contains(target)) return;
+    if (getComputedStyle(header).position !== "sticky") return;
+    const covered = header.getBoundingClientRect().bottom + 8 - target.getBoundingClientRect().top;
+    if (covered > 0) content.scrollBy({top: -covered, behavior: "instant"});
+  });
 }
 
 function handleContentWheel(event) {
@@ -2158,42 +2192,14 @@ defineExpose({
   border-radius: 1px;
 }
 
-.distance-markers-btn,
-.share-track-btn {
-  background: none;
-  border: none;
+.track-actions .ui-control {
   color: var(--color-muted);
-  cursor: pointer;
-  padding: 6px;
-  border-radius: var(--radius-control);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  height: 44px;
-  font-size: 13px;
-  gap: 6px;
 }
-
-@media (hover: hover) and (pointer: fine) {
-  .distance-markers-btn:hover,
-.share-track-btn:hover {
-    background: color-mix(in oklch, var(--color-action) 10%, transparent);
-    color: var(--color-action);
-
-  }
+.track-actions .ui-control:is(:focus-visible, [aria-expanded="true"]) {
+  background: var(--color-soft);
 }
-
-.distance-markers-btn:active,
-.share-track-btn:active {
-  transform: scale(0.95);
-}
-
-.distance-markers-btn:disabled,
-.share-track-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none;
+@media (hover: hover) {
+  .track-actions .ui-control:hover:not(:disabled) { color: var(--color-action); }
 }
 
 .export-gpx-btn {
@@ -2248,32 +2254,6 @@ defineExpose({
     color: var(--color-danger);
 
   }
-}
-
-.edit-track-geometry-btn {
-  background: none;
-  border: none;
-  color: var(--color-action);
-  cursor: pointer;
-  padding: 6px;
-  border-radius: var(--radius-control);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  height: 44px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .edit-track-geometry-btn:hover {
-    background: color-mix(in oklch, var(--color-action) 10%, transparent);
-    color: var(--color-action);
-
-  }
-}
-
-.edit-track-geometry-btn:active {
-  transform: scale(0.95);
 }
 
 .delete-track-btn:active {
@@ -3051,11 +3031,10 @@ defineExpose({
 @media (max-width: 640px), (pointer: coarse) {
   .close-button,
   .distance-markers-btn,
-.share-track-btn,
+  .track-actions .ui-control,
   .export-gpx-btn,
   .collapse-toggle-btn,
   .delete-track-btn,
-  .edit-track-geometry-btn,
   .panel-controls-tab {
     min-width: 44px;
     height: 44px;
@@ -3108,8 +3087,7 @@ button.track-title { cursor: pointer; min-height: 44px; }
 button.track-title:hover { color: var(--color-action); }
 .track-title-text { min-width: 0; overflow-wrap: anywhere; }
 .title-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.track-name-block .share-track-btn,
-.track-name-block .edit-track-geometry-btn,
+.track-name-block .track-actions .ui-control,
 .secondary-track-actions .export-gpx-btn,
 .secondary-track-actions .delete-track-btn { width: auto; min-height: 44px; height: auto; padding: 6px; gap: 6px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
 .track-name-block .header-actions .track-actions { flex-wrap: nowrap; gap: 4px; }
@@ -3133,6 +3111,29 @@ button.track-title:hover { color: var(--color-action); }
 .track-overview > *, .track-note { min-width: 0; }
 .track-note { max-inline-size: 70ch; }
 @media (min-width: 900px) {
+  .flyout-content {
+    max-inline-size: 1600px;
+    margin-inline: auto;
+    scroll-padding-block-start: 88px;
+  }
+  .track-header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 3;
+    background: var(--color-surface);
+    padding-block-end: 8px;
+  }
+  /* A deliberately expanded title must scroll with the body instead of
+     consuming the reading area on short desktop windows. */
+  .track-header:has(.track-title[aria-expanded="true"]) {
+    position: relative;
+  }
+  /* Leave room for the title, retry controls and message. Only the field scrolls. */
+  .description-edit-block:has(.edit-description-error) .edit-description-input {
+    min-height: 44px;
+    max-height: clamp(44px, 50dvh - 15rem, 300px);
+    margin-block-end: 8px;
+  }
   .track-overview:has(.profile-section) {
     grid-template-columns: minmax(285px, 30%) minmax(0, 1fr);
     gap: 0 24px;
@@ -3154,6 +3155,10 @@ button.track-title:hover { color: var(--color-action); }
 @media (min-width: 760px) {
   .track-name-block .title-with-edit { flex: 1 1 240px; }
   .track-name-block .header-actions { flex: 0 0 auto; }
+}
+
+@media (min-width: 900px) and (max-height: 599px) {
+  .collapsible-content:has(.edit-description-error) .track-header { position: relative; }
 }
 
 @media (max-width: 700px) {
@@ -3199,10 +3204,9 @@ button.track-title:hover { color: var(--color-action); }
 
   .close-button,
   .distance-markers-btn,
-.share-track-btn,
+  .track-actions .ui-control,
   .export-gpx-btn,
   .delete-track-btn,
-  .edit-track-geometry-btn,
   .stop-polling-btn-header {
     transition:
       background-color 0.2s var(--ease-out, ease-out),

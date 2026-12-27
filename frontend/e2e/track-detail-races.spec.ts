@@ -91,6 +91,41 @@ test('name editing remains pending until the server responds and displays its fa
     } finally { release(); }
 });
 
+test('a disconnected description save keeps the draft and allows an explicit retry', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1024, height: 600 });
+    let attempts = 0;
+    await installFixture(page, baseURL!, async (route, id) => {
+        if (route.request().method() !== 'PATCH') {
+            return route.fulfill({ json: { ...detail(id, 'A long route beside the old riverbank '.repeat(5)), is_public: false } });
+        }
+        if (++attempts === 1) return route.abort('internetdisconnected');
+        return route.fulfill({ status: 204 });
+    });
+    await page.goto('/track/' + firstId);
+    const panel = page.locator('.track-detail-flyout');
+    await panel.getByRole('button', { name: 'Edit description', exact: true }).click();
+    const field = panel.getByRole('textbox', { name: 'Track description' });
+    await field.fill('Via the lower bridge');
+    await field.press('Control+Enter');
+    await expect(panel.getByRole('alert')).toContainText('Check your connection');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Via the lower bridge');
+    await expect(panel.getByRole('alert')).toBeInViewport({ ratio: 0.99 });
+    await expect.poll(async () => field.evaluate(element => {
+        const header = element.closest('.flyout-content')!.querySelector('.track-header')!;
+        return element.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+    })).toBeGreaterThanOrEqual(4);
+    await page.setViewportSize({ width: 1024, height: 450 });
+    await expect.poll(async () => panel.getByRole('alert').evaluate(error => {
+        const editor = error.closest('.description-edit-block')!;
+        return error.getBoundingClientRect().bottom <= editor.getBoundingClientRect().bottom + 1;
+    })).toBe(true);
+    await field.press('Control+Enter');
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await expect(panel.getByText('Via the lower bridge', { exact: true })).toBeVisible();
+    expect(attempts).toBe(2);
+});
+
 test('Back after deletion rechecks the track instead of displaying the cached card', async ({ page, baseURL }) => {
     let deleted = false;
     await installFixture(page, baseURL!, async (route, id) => {
