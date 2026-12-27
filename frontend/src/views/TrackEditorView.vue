@@ -69,7 +69,7 @@
           @update-segment-name="editor.setSegmentName"
           @update-segment-color="editor.setSegmentColor"
           @update:optimizer-target-ratio="editor.setOptimizerTargetRatio"
-          @add-segment="editor.addSegment"
+          @add-segment="handleAddSegment"
           @delete-segment="editor.deleteSegment"
           @reverse-segment="editor.reverseSegment"
           @set-active-segment="editor.setActiveSegment"
@@ -165,7 +165,7 @@
             @hover-segment="(i) => (highlightedSegmentIndex = i)"
             @leave-segment="() => (highlightedSegmentIndex = undefined)"
             @reverse-segment="handleReverseSegmentMap"
-            @join-segments-visual="handleJoinSegmentsVisual"
+            @join-segments-visual="handleJoinSegments"
             @shortcut-between-points="handleShortcutBetweenPoints"
           />
 
@@ -747,42 +747,38 @@ async function handleDeletePoi(poiIndex: number) {
   }
 }
 
-function handleJoinSegments() {
-  const idx = editor.activeSegmentIndex.value;
-  const segCount = editor.segments.value.length;
+function handleAddSegment() {
+  if (editor.addSegment() < 0) return showToast("Segment limit reached. Join or remove a segment first.", "warning");
+  handleTool("edit");
+  showToast("New segment", "info");
+}
+
+function handleJoinSegments(first?: number, second?: number) {
+  const segments = editor.segments.value;
+  const segCount = segments.length;
   if (segCount < 2) {
     showToast("You need at least 2 segments to merge", "warning");
     return;
   }
-  // Join active segment with next, or last two if active is the last
-  const a = idx < segCount - 1 ? idx : idx - 1;
-  editor.joinSegments(a, a + 1);
+  const start = first ?? Math.min(editor.activeSegmentIndex.value, segCount - 2);
+  const end = second ?? start + 1;
+  const a = Math.min(start, end);
+  const b = Math.max(start, end);
+  if (b !== a + 1 || !segments[a] || !segments[b]) {
+    showToast("Choose two adjacent segments to merge.", "warning");
+    return;
+  }
+  if (!segments[a].points.length && !segments[b].points.length) {
+    showToast("Add a point to either segment before merging.", "warning");
+    return;
+  }
+  if (!editor.joinSegments(a, b)) return;
   showToast("Segments merged", "success");
 }
 
 function handleReverseSegmentMap(segIndex: number) {
   editor.reverseSegment(segIndex);
   showToast("Segment reversed", "success");
-}
-
-function handleJoinSegmentsVisual(originSegIdx: number, targetSegIdx: number) {
-  const segCount = editor.segments.value.length;
-  if (segCount < 2) {
-    showToast("You need at least 2 segments to merge", "warning");
-    return;
-  }
-  // Make segments adjacent by sorting indices
-  const a = Math.min(originSegIdx, targetSegIdx);
-  const b = Math.max(originSegIdx, targetSegIdx);
-  if (b === a + 1) {
-    // Already adjacent
-    editor.joinSegments(a, b);
-    showToast("Segments joined", "success");
-  } else {
-    // Non-adjacent: move target next to origin then join
-    // For simplicity, join the two nearest: swap segments to make adjacent
-    showToast("Can only join adjacent segments. Reorder first.", "warning");
-  }
 }
 
 function handleShortcutBetweenPoints(segIdx: number, fromIdx: number, toIdx: number) {
@@ -907,14 +903,30 @@ async function handleDuplicateTrack() {
   router.push({ name: "Track", params: { id: result.id } });
 }
 
+let segmentTrackPending = false;
 async function handleNewTrackFromSegment(segIndex: number) {
-  const result = await editor.createTrackFromSegment(segIndex);
-  if (!result?.ok) {
-    showToast(result?.error || "Unable to create track", "error", 5000);
-    return;
+  if (segmentTrackPending) return;
+  const segment = editor.segmentStats.value[segIndex];
+  if (!segment || segment.pointCount < 2) return;
+  segmentTrackPending = true;
+  try {
+    const confirmed = await showConfirm({
+      title: "Create a public track?",
+      items: [`Segment ${segIndex + 1} · ${segment.displayName}`],
+      message: "Anyone will be able to view the new track. It will include this segment and the current description and categories. The original track stays unchanged.",
+      confirmText: "Create public track",
+    });
+    if (!confirmed) return;
+    const result = await editor.createTrackFromSegment(segIndex);
+    if (!result?.ok) {
+      showToast(result?.error || "Unable to create track", "error", 5000);
+      return;
+    }
+    showToast("New track created from segment", "success");
+    router.push({ name: "Track", params: { id: result.id } });
+  } finally {
+    segmentTrackPending = false;
   }
-  showToast("New track created from segment", "success");
-  router.push({ name: "Track", params: { id: result.id } });
 }
 
 function handleApplyOptimization() {
@@ -1054,11 +1066,7 @@ const shortcutsByKey: Record<string, () => void> = {
   v: () => handleTool("view"),
   p: handlePoiMode,
   r: handleReroute,
-  n: () => {
-    if (editor.addSegment() < 0) return showToast("Segment limit reached. Join or remove a segment first.", "warning");
-    handleTool("edit");
-    showToast("New segment", "info");
-  },
+  n: handleAddSegment,
   l: () => handleToolPanel("route", true),
   i: () => handleToolPanel("description", true),
   e: () => handleProfileExpanded(!profileExpanded.value),

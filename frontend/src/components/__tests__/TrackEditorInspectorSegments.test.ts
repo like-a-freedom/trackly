@@ -3,6 +3,28 @@ import { mount } from '@vue/test-utils';
 import TrackEditorInspectorSegments from '../editor/TrackEditorInspectorSegments.vue';
 
 describe('TrackEditorInspectorSegments', () => {
+    it('distinguishes the geometry count from editable anchors and labels actions without hover', () => {
+        const wrapper = mount(TrackEditorInspectorSegments, {
+            props: {
+                segmentStats: [
+                    { index: 0, name: 'Ridge', displayName: 'Ridge', pointCount: 7, distanceKm: 3.15, color: '#1976d2' },
+                    { index: 1, name: '', displayName: 'Day 2', pointCount: 1, distanceKm: 0, color: '#d32f2f' },
+                ],
+            },
+        });
+        const rows = wrapper.findAll('[data-testid="segment-item"]');
+        expect(rows[0].text()).toContain('7 geometry points');
+        expect(rows[1].text()).toContain('1 geometry point ·');
+        expect(rows[0].get('button[aria-pressed]').get('.sr-only').text()).toContain('Ridge');
+        expect(wrapper.find('h3').exists()).toBe(false);
+        expect(wrapper.get('[data-testid="add-segment-btn"]').text()).toBe('New segment');
+        expect(rows[0].get('[data-testid="join-segment-btn"]').text()).toBe('Merge with next');
+        expect(rows[0].get('[data-testid="new-track-from-segment-btn"]').text()).toBe('New track');
+        expect(rows[1].get('[aria-label="Reverse segment"]').attributes('disabled')).toBeDefined();
+        expect(rows[1].get('[data-testid="new-track-from-segment-btn"]').attributes('disabled')).toBeDefined();
+        expect(rows[1].text()).toContain('Add 1 more point');
+    });
+
     it('renders segment list and emits primary segment actions', async () => {
         const wrapper = mount(TrackEditorInspectorSegments, {
             props: {

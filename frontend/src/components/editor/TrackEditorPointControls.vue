@@ -138,8 +138,8 @@
     >
       <RefreshCw :size="17" aria-hidden="true" />Recalculate · {{ profileLabel }}
     </button>
-    <details class="mt-4 border-t border-line pt-3">
-      <summary class="min-h-11 cursor-pointer py-3 text-sm font-semibold">Edit points by coordinates</summary>
+    <details class="mt-4 border-t border-line open:pb-4">
+      <summary class="box-border min-h-11 cursor-pointer py-3 text-sm font-semibold">Edit points by coordinates</summary>
       <form class="mt-3 grid gap-3" @submit.prevent="handleAdd">
         <label class="grid gap-1 text-sm"
           >Latitude<input

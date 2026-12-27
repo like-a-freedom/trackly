@@ -92,7 +92,9 @@ export function useTrackGeometry({ initialSegments = null }: { initialSegments?:
             activeSegmentIndex.value = 0;
         } else {
             segments.value.splice(segIndex, 1);
-            if (activeSegmentIndex.value >= segments.value.length) {
+            if (activeSegmentIndex.value > segIndex) {
+                activeSegmentIndex.value--;
+            } else if (activeSegmentIndex.value >= segments.value.length) {
                 activeSegmentIndex.value = segments.value.length - 1;
             }
         }
@@ -203,9 +205,7 @@ export function useTrackGeometry({ initialSegments = null }: { initialSegments?:
         segA.waypoints = [...new Set(mergedWaypoints)].sort((a, b) => a - b);
 
         segments.value.splice(segIndexB, 1);
-        if (activeSegmentIndex.value >= segments.value.length) {
-            activeSegmentIndex.value = segments.value.length - 1;
-        }
+        if (activeSegmentIndex.value >= segIndexB) activeSegmentIndex.value--;
 
         return true;
     }

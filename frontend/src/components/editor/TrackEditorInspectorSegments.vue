@@ -1,97 +1,97 @@
 <template>
-  <section class="sidebar-section" data-testid="inspector-segments">
-    <div class="section-header">
-      <h3 class="section-title">Segments</h3>
-      <button
-        class="btn-icon"
-        v-tooltip="'New segment'"
-        aria-label="New segment"
-        aria-keyshortcuts="N"
-        data-testid="add-segment-btn"
-        @click="$emit('addSegment')"
-      >
-        <Plus :size="18" />
-      </button>
-    </div>
-
-    <ul class="segment-list">
+  <section data-testid="inspector-segments">
+    <button
+      class="editor-control mb-2 w-full gap-2 text-action"
+      v-tooltip="'New segment'"
+      aria-keyshortcuts="N"
+      data-testid="add-segment-btn"
+      @click="$emit('addSegment')"
+    >
+      <Plus :size="17" aria-hidden="true" /> New segment
+    </button>
+    <ul ref="list" class="m-0 list-none space-y-2 p-0">
       <li
         v-for="(stat, i) in segmentStats"
         :key="i"
-        class="segment-item"
+        class="segment-item rounded-lg border px-2 pb-1"
         :class="{
-          active: i === activeSegmentIndex,
+          'active border-action bg-soft': i === activeSegmentIndex,
+          'border-line bg-surface': i !== activeSegmentIndex,
           highlighted: i === highlightedSegmentIndex,
         }"
         data-testid="segment-item"
-        tabindex="0"
-        :aria-label="`Select ${stat.displayName}`"
-        @keydown.enter.self="$emit('setActiveSegment', i)"
-        @keydown.space.self.prevent="$emit('setActiveSegment', i)"
         @click="$emit('setActiveSegment', i)"
         @mouseenter="$emit('hoverSegment', i)"
         @mouseleave="$emit('leaveSegment')"
       >
-        <span class="segment-color" :style="{ background: stat.color }" />
-        <span class="segment-info">
-          {{ stat.displayName }}
-          <small>{{ stat.pointCount }} points · {{ formatDistance(stat.distanceKm) }}</small>
-          <div class="segment-meta">
-            <input
-              class="form-input segment-name-input ui-field"
-              type="text"
-              :value="stat.name"
-              :aria-label="`Segment ${i + 1} name`"
-              :placeholder="`Day ${i + 1}`"
-              maxlength="80"
-              @click.stop
-              @input="$emit('updateSegmentName', i, $event.target.value)"
-            />
-            <input
-              class="segment-color-input"
-              type="color"
-              :aria-label="`Segment ${i + 1} color`"
-              :value="stat.color"
-              @click.stop
-              @input="$emit('updateSegmentColor', i, $event.target.value)"
-            />
-          </div>
-        </span>
-        <div class="segment-actions">
+        <button
+          class="editor-control w-full flex-wrap justify-between gap-x-2 px-1 text-[13px]"
+          :aria-pressed="i === activeSegmentIndex"
+        >
+          <span class="inline-flex items-center gap-1 font-semibold text-action">
+            <Check v-if="i === activeSegmentIndex" :size="15" aria-hidden="true" />
+            {{ i === activeSegmentIndex ? "Active" : "Select" }}
+          </span>
+          <span class="font-normal tabular-nums text-muted">
+            {{ geometryLabel(stat.pointCount) }} · {{ formatDistance(stat.distanceKm) }}
+          </span>
+          <span class="sr-only">{{ stat.displayName }}</span>
+        </button>
+        <div class="flex items-center gap-2">
+          <input
+            class="segment-name-input ui-field box-border h-11 min-w-0"
+            type="text"
+            :value="stat.name"
+            :aria-label="`Segment ${i + 1} name`"
+            :placeholder="`Day ${i + 1}`"
+            maxlength="80"
+            @click.stop
+            @input="$emit('updateSegmentName', i, ($event.target as HTMLInputElement).value)"
+          />
+          <input
+            class="segment-color-input size-11 shrink-0 cursor-pointer rounded-control border border-line bg-surface p-1"
+            type="color"
+            :aria-label="`Segment ${i + 1} color`"
+            :value="stat.color"
+            @click.stop
+            @input="$emit('updateSegmentColor', i, ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+        <p v-if="stat.pointCount < 2" class="mx-1 mb-0 mt-2 text-[13px] text-muted">
+          {{ stat.pointCount ? "Add 1 more point" : "Add 2 points" }} to create a track or reverse this segment.
+        </p>
+        <div class="mt-1 grid" :class="i < segmentStats.length - 1 ? 'grid-cols-2' : 'grid-cols-3'">
           <button
-            v-if="i < segmentStats.length - 1"
-            class="btn-icon-sm"
-            v-tooltip="'Merge with next (Ctrl+J)'"
-            :aria-label="'Merge with next (Ctrl+J)'"
-            data-testid="join-segment-btn"
-            @click.stop="$emit('joinSegments', i, i + 1)"
-          >
-            <Merge :size="18" />
-          </button>
-          <button
-            class="btn-icon-sm"
-            v-tooltip="'New track from segment'"
-            :aria-label="'New track from segment'"
+            class="editor-control"
+            aria-label="New track from segment"
             data-testid="new-track-from-segment-btn"
-            @click.stop="$emit('newTrackFromSegment', i)"
+            :disabled="stat.pointCount < 2"
+            @click.stop="handleNewTrack($event, i)"
           >
-            <CopyPlus :size="18" />
+            New track
           </button>
           <button
-            class="btn-icon-sm"
-            v-tooltip="'Reverse'"
-            :aria-label="'Reverse'"
+            class="editor-control"
+            aria-label="Reverse segment"
+            :disabled="stat.pointCount < 2"
             @click.stop="$emit('reverseSegment', i)"
           >
-            <ArrowLeftRight :size="18" />
+            Reverse
           </button>
           <button
-            class="btn-icon-sm danger"
-            v-tooltip="'Delete segment'"
-            :aria-label="'Delete segment'"
-            @click.stop="$emit('deleteSegment', i)"
+            v-if="i < segmentStats.length - 1"
+            class="editor-control"
+            data-testid="join-segment-btn"
+            @click.stop="handleRowChange('merge', i)"
           >
-            <Trash2 :size="18" />
+            Merge with next
+          </button>
+          <button
+            class="editor-control text-danger"
+            aria-label="Delete segment"
+            @click.stop="handleRowChange('delete', i)"
+          >
+            Delete
           </button>
         </div>
       </li>
@@ -99,15 +99,18 @@
   </section>
 </template>
 
-<script setup>
-import { ArrowLeftRight, CopyPlus, Merge, Plus, Trash2 } from "lucide-vue-next";
-defineProps({
-  segmentStats: { type: Array, default: () => [] },
-  activeSegmentIndex: { type: Number, default: 0 },
-  highlightedSegmentIndex: { type: Number, default: null },
-});
+<script setup lang="ts">
+import { nextTick, ref } from "vue";
+import { Check, Plus } from "lucide-vue-next";
+import type { SegmentStats } from "@/types";
 
-defineEmits([
+const props = withDefaults(defineProps<{
+  segmentStats?: SegmentStats[];
+  activeSegmentIndex?: number;
+  highlightedSegmentIndex?: number | null;
+}>(), { segmentStats: () => [], activeSegmentIndex: 0, highlightedSegmentIndex: null });
+
+const emit = defineEmits([
   "addSegment",
   "setActiveSegment",
   "hoverSegment",
@@ -120,167 +123,42 @@ defineEmits([
   "deleteSegment",
 ]);
 
-function formatDistance(km) {
+const list = ref<HTMLUListElement>();
+async function handleRowChange(action: "merge" | "delete", index: number) {
+  const count = props.segmentStats.length;
+  if (action === "merge") emit("joinSegments", index, index + 1);
+  else emit("deleteSegment", index);
+  await nextTick();
+  if (action === "merge" && count === props.segmentStats.length) return;
+  const row = list.value?.children[Math.min(index, props.segmentStats.length - 1)];
+  row?.querySelector<HTMLButtonElement>("button[aria-pressed]")?.focus();
+}
+
+function handleNewTrack(event: MouseEvent, index: number) {
+  // Safari doesn't focus buttons on click. Give the dialog a return target.
+  (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true });
+  emit("newTrackFromSegment", index);
+}
+
+function geometryLabel(count: number) {
+  return `${count} geometry ${count === 1 ? "point" : "points"}`;
+}
+
+function formatDistance(km: number) {
   if (km < 1) return `${Math.round(km * 1000)} m`;
   return `${km.toFixed(2)} km`;
 }
 </script>
 
 <style scoped>
-.sidebar-section {
-  padding: 12px;
-  border-block-end: 1px solid oklch(95.5% 0 none);
+.segment-item .editor-control:disabled {
+  color: var(--color-muted);
+  opacity: 1;
+  font-weight: 400;
 }
 
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-ink);
-  margin: 0 0 8px;
-}
-
-.segment-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.segment-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background-color 0.15s var(--ease-out, ease-out);
-}
-
-.segment-item:active {
-  background: oklch(94.9% 0 none);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .segment-item:hover {
-    background: oklch(97% 0 none);
-  }
-}
-
-.segment-item.active {
-  background: oklch(95.3% 0.0207 261.8);
-}
-
-.segment-item.highlighted {
-  background: oklch(97.4% 0.0682 102.2);
-  outline: 2px solid oklch(59.2% 0.1211 88.9);
+.highlighted {
+  outline: 2px solid var(--color-action);
   outline-offset: -2px;
-}
-
-.segment-color {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.segment-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.segment-info small {
-  display: block;
-  color: var(--color-muted);
-  font-size: 13px;
-}
-
-.segment-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-block-start: 6px;
-}
-
-.segment-name-input {
-  padding: 4px 6px;
-  font-size: 16px;
-  min-width: 0;
-}
-
-.segment-color-input {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  border: 1px solid oklch(89.8% 0 none);
-  border-radius: 6px;
-  padding: 0;
-  background: var(--color-surface);
-}
-
-.segment-actions {
-  display: flex;
-  width: 100%;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.btn-icon,
-.btn-icon-sm {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-}
-
-.btn-icon {
-  border: 1px solid oklch(89.8% 0 none);
-  border-radius: 4px;
-  background: oklch(98.5% 0 none);
-  cursor: pointer;
-  font-size: 16px;
-  padding: 2px 6px;
-  line-height: 1;
-}
-
-.btn-icon:active {
-  transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .btn-icon:hover {
-    background: oklch(95.3% 0.0207 261.8);
-  }
-}
-
-.btn-icon-sm {
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font-size: 12px;
-  padding: 2px 4px;
-  border-radius: 2px;
-  color: var(--color-muted);
-}
-
-.btn-icon-sm:active {
-  transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .btn-icon-sm:hover {
-    background: oklch(90.7% 0 none);
-  }
-
-  .btn-icon-sm.danger:hover {
-    background: oklch(94.1% 0.0282 355.4);
-    color: var(--color-danger);
-  }
 }
 </style>

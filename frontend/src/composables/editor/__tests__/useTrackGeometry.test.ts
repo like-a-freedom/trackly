@@ -126,6 +126,28 @@ describe('useTrackGeometry', () => {
         expect(geometry.segments.value).toHaveLength(1);
     });
 
+    it('keeps the active route when an earlier segment is removed or merged', () => {
+        geometry.segments.value[0].points.push([50, 14]);
+        geometry.addSegment();
+        geometry.addSegment();
+        geometry.addSegment();
+        geometry.setActiveSegment(2);
+        const current = geometry.segments.value[2];
+        expect(geometry.joinSegments(0, 1)).toBe(true);
+        expect(geometry.segments.value[geometry.activeSegmentIndex.value]).toBe(current);
+        geometry.deleteSegment(0);
+        expect(geometry.segments.value[geometry.activeSegmentIndex.value]).toBe(current);
+    });
+
+    it('continues editing the merged line when the active segment was the second half', () => {
+        geometry.segments.value[0].points.push([50, 14]);
+        geometry.addSegment();
+        geometry.addSegment();
+        geometry.setActiveSegment(1);
+        expect(geometry.joinSegments(0, 1)).toBe(true);
+        expect(geometry.activeSegmentIndex.value).toBe(0);
+    });
+
     it('sets active segment', () => {
         geometry.addSegment();
         geometry.setActiveSegment(1);

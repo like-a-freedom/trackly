@@ -238,10 +238,132 @@ test('a different saved version explains the mismatch and keeps the local edits'
     await expect(name).toHaveValue('Changed route');
 });
 
+test('shortcut immediately after closing help opens Details', async ({ page }) => {
+    await page.goto('/tracks/' + id + '/edit');
+    await expect(page.getByTestId('top-bar-track-name')).toHaveText(track.name);
+    await page.keyboard.press('Shift+Slash');
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('i');
+    await expect(page.getByTestId('track-name-input')).toBeFocused();
+});
+
+for (const width of [390, 1366]) {
+    test(`segment controls explain the geometry count and label every action at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 768 });
+        await page.route('**/api/tracks/' + id + '/simplified', (route) =>
+            route.fulfill({
+                json: { ...track, waypoints: [track.waypoints[0], track.waypoints[2]] },
+            })
+        );
+        await page.goto('/tracks/' + id + '/edit');
+        await page.getByTestId('route-points').click();
+        await expect(page.getByText('2 anchors', { exact: true })).toBeVisible();
+        await page
+            .locator('summary')
+            .filter({ hasText: /^Segments/ })
+            .click();
+        const row = page.getByTestId('segment-item').first();
+        await expect(row).toContainText('3 geometry points');
+        await expect(row.getByRole('button', { pressed: true })).toHaveAccessibleName(
+            /^Active 3 geometry points · .*Day 1/
+        );
+        await page.getByTestId('add-segment-btn').click();
+        await expect(row.locator('button[aria-pressed="false"]')).toHaveAccessibleName(
+            /^Select 3 geometry points · .*Day 1/
+        );
+        for (const action of ['New track', 'Reverse', 'Merge with next', 'Delete']) {
+            const button = row.getByRole('button', { name: new RegExp('^' + action) });
+            await expect(button).toHaveText(action);
+            await button.scrollIntoViewIfNeeded();
+            await reachable(button);
+            const rect = await button.boundingBox();
+            expect(rect?.height).toBeGreaterThanOrEqual(44);
+        }
+        const panel = page.getByTestId('editor-left-panel');
+        expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    });
+}
+
+test('segment edits persist across panel changes and merge targets the clicked pair', async ({ page }) => {
+    await page.goto('/tracks/' + id + '/edit');
+    await page.getByTestId('route-points').click();
+    await page
+        .locator('summary')
+        .filter({ hasText: /^Segments/ })
+        .click();
+    const add = page.getByTestId('add-segment-btn');
+    await add.click();
+    await add.click();
+    const rows = page.getByTestId('segment-item');
+    await expect(rows).toHaveCount(3);
+    await page.getByLabel('Segment 1 name').fill('Pine ridge');
+    await page.getByLabel('Segment 1 color').fill('#cc5533');
+    await page.getByLabel('Segment 3 name').fill('Summit');
+    await page.getByRole('button', { name: 'Close panel' }).click();
+    await page.getByTestId('route-points').click();
+    await expect(page.getByLabel('Segment 1 name')).toHaveValue('Pine ridge');
+    await expect(page.getByLabel('Segment 1 color')).toHaveValue('#cc5533');
+    await rows.first().getByTestId('join-segment-btn').click();
+    await expect(rows).toHaveCount(2);
+    await expect(page.getByLabel('Segment 2 name')).toHaveValue('Summit');
+    await expect(page.getByText('Segments merged', { exact: true })).toBeVisible();
+    expect(await page.pageErrors()).toEqual([]);
+});
+
+test('public creation names the chosen segment even while another segment is active', async ({ page }) => {
+    await page.route('**/api/tracks/' + id + '/simplified', (route) =>
+        route.fulfill({
+            json: {
+                ...track,
+                geom_geojson: {
+                    type: 'MultiLineString',
+                    coordinates: [...track.geom_geojson.coordinates, ...track.geom_geojson.coordinates],
+                },
+                segment_meta: [{ name: 'Forest' }, { name: 'Summit' }],
+            },
+        })
+    );
+    await page.goto('/tracks/' + id + '/edit');
+    await page.getByTestId('route-points').click();
+    const rows = page.getByTestId('segment-item');
+    await expect(rows.first().getByRole('button', { pressed: true })).toBeVisible();
+    await rows.last().getByTestId('new-track-from-segment-btn').click();
+    const dialog = page.getByRole('dialog', { name: 'Create a public track?' });
+    await expect(dialog).toContainText('Segment 2');
+    await expect(dialog).toContainText('Summit');
+    await expect(dialog).toHaveAccessibleDescription(/Anyone.*Segment 2 · Summit/);
+    await expect(dialog).not.toContainText('Forest');
+});
+
+test('keyboard focus stays on a segment selector when a row action disappears', async ({ page }) => {
+    await page.goto('/tracks/' + id + '/edit');
+    await page.getByTestId('route-points').click();
+    await page
+        .locator('summary')
+        .filter({ hasText: /^Segments/ })
+        .click();
+    const add = page.getByTestId('add-segment-btn');
+    const rows = page.getByTestId('segment-item');
+    await add.click();
+    await add.click();
+    await rows.last().getByRole('button', { name: 'Delete segment' }).press('Enter');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.last().getByRole('button', { pressed: true })).toBeFocused();
+    await rows.first().getByTestId('join-segment-btn').press('Enter');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().getByRole('button', { pressed: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Segment 1 name')).toBeFocused();
+});
+
 test('the new segment hint shows its shortcut once', async ({ page }) => {
     await page.goto('/tracks/' + id + '/edit');
     await page.getByTestId('route-points').click();
-    await page.locator('summary').filter({ hasText: /^Segments/ }).click();
+    await page
+        .locator('summary')
+        .filter({ hasText: /^Segments/ })
+        .click();
     await page.getByTestId('add-segment-btn').focus();
     const hint = page.getByRole('tooltip');
     await expect(hint).toHaveAccessibleName('New segment');
@@ -258,4 +380,62 @@ test('closing a panel opened by a shortcut returns focus to its tool', async ({ 
     await page.keyboard.press('l');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('route-points')).toBeFocused();
+});
+
+test('creating a public track from a private segment explains copied details before writing', async ({ page }) => {
+    let writes = 0;
+    await page.route('**/api/tracks/' + id + '/simplified', (route) =>
+        route.fulfill({ json: { ...track, is_public: false } })
+    );
+    await page.route('**/api/tracks/create', (route) => {
+        if (route.request().method() === 'POST') {
+            writes++;
+            return route.fulfill({ status: 503 });
+        }
+        return route.fallback();
+    });
+    await page.goto('/tracks/' + id + '/edit');
+    await page.getByTestId('route-points').click();
+    await page
+        .locator('summary')
+        .filter({ hasText: /^Segments/ })
+        .click();
+    const action = page.getByTestId('new-track-from-segment-btn').first();
+    await action.click();
+    const dialog = page.getByRole('dialog', { name: 'Create a public track?' });
+    await expect(dialog).toContainText('Anyone will be able to view');
+    await expect(dialog).toContainText('description and categories');
+    expect(writes).toBe(0);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(action).toBeFocused();
+    expect(writes).toBe(0);
+    await action.click();
+    await dialog.getByRole('button', { name: 'Create public track', exact: true }).click();
+    await expect.poll(() => writes).toBe(1);
+    await expect(page.getByText(/Check your tracks before trying again\./)).toHaveCount(1);
+    await expect(page.getByText(/HTTP 503|Segment export error/)).toHaveCount(0);
+});
+
+test('a failed copy leaves the route open with one actionable message', async ({ page }) => {
+    await page.route('**/api/tracks/' + id + '/duplicate', (route) => route.fulfill({ status: 500 }));
+    await page.goto('/tracks/' + id + '/edit');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('button', { name: 'Route tools', exact: true }).click();
+    await page.getByTestId('duplicate-track-btn').click();
+    await expect(page.getByText(/Check your tracks before trying again\./)).toHaveCount(1);
+    await expect(page.getByText(/HTTP 500|Duplicate error/)).toHaveCount(0);
+    await expect(page.getByTestId('top-bar-track-name')).toHaveText(track.name);
+});
+
+test('an empty segment explains the point requirement without asking to publish', async ({ page }) => {
+    await page.goto('/tracks/' + id + '/edit');
+    await page.getByTestId('route-points').click();
+    await page
+        .locator('summary')
+        .filter({ hasText: /^Segments/ })
+        .click();
+    await page.getByTestId('add-segment-btn').click();
+    await expect(page.getByTestId('new-track-from-segment-btn').last()).toBeDisabled();
+    await expect(page.getByRole('dialog', { name: 'Create a public track?' })).toHaveCount(0);
+    await expect(page.getByText('Add 2 points to create a track or reverse this segment.')).toBeVisible();
 });

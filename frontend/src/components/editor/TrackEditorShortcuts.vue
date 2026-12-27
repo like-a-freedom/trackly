@@ -3,7 +3,7 @@
     ref="dialog"
     class="shortcuts rounded-xl border border-line bg-surface p-0 text-ink shadow-lg"
     aria-labelledby="editor-shortcuts-name"
-    @keydown.stop
+    @keydown.esc.stop.prevent="dialog?.close()"
     @click.self="dialog?.close()"
   >
     <div>
@@ -50,6 +50,7 @@ const rows = [
   ["P / T", "Place / freehand"],
   ["F / V", "Section / view only"],
   ["N", "New segment"],
+  [mod + " J", "Merge active segment with next or previous if last"],
   ["L / I", "Points / details"],
   ["E", "Elevation profile"],
   ["← / →", "Previous / next point"],

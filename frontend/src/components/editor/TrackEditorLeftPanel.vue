@@ -24,8 +24,12 @@
       <!-- Segments tab -->
       <div v-show="activeTab === 'route'" class="panel-tab-body ui-reveal">
         <slot name="context" />
-        <details class="mt-4 border-t border-line pt-2" :open="segmentStats.length > 1">
-          <summary class="min-h-11 cursor-pointer py-2 font-medium">Segments ({{ segmentStats.length }})</summary>
+        <details
+          class="border-t border-line"
+          :open="segmentsExpanded"
+          @toggle="segmentsExpanded = $event.target.open"
+        >
+          <summary class="box-border min-h-11 cursor-pointer py-3 text-sm font-semibold">Segments ({{ segmentStats.length }})</summary>
           <TrackEditorSegmentsCard
             :segment-stats="segmentStats"
             :active-segment-index="activeSegmentIndex"
@@ -34,9 +38,9 @@
             @set-active-segment="$emit('setActiveSegment', $event)"
             @hover-segment="$emit('hoverSegment', $event)"
             @leave-segment="$emit('leaveSegment')"
-            @update-segment-name="$emit('updateSegmentName', ...$event)"
-            @update-segment-color="$emit('updateSegmentColor', ...$event)"
-            @join-segments="$emit('joinSegments', ...$event)"
+            @update-segment-name="(index, name) => $emit('updateSegmentName', index, name)"
+            @update-segment-color="(index, color) => $emit('updateSegmentColor', index, color)"
+            @join-segments="(first, second) => $emit('joinSegments', first, second)"
             @new-track-from-segment="$emit('newTrackFromSegment', $event)"
             @reverse-segment="$emit('reverseSegment', $event)"
             @delete-segment="$emit('deleteSegment', $event)"
@@ -96,12 +100,13 @@
 </template>
 
 <script setup>
+import { ref, watch } from "vue";
 import { X } from "lucide-vue-next";
 import TrackEditorActionsCard from "./TrackEditorActionsCard.vue";
 import TrackEditorMetaCard from "./TrackEditorMetaCard.vue";
 import TrackEditorSegmentsCard from "./TrackEditorSegmentsCard.vue";
 
-defineProps({
+const props = defineProps({
   activeTab: { type: String, default: "route" },
   namePlaceholder: { type: String, default: "" },
   // Track identity
@@ -125,6 +130,11 @@ defineProps({
   optimizerStats: { type: Object, default: null },
   optimizerLoading: { type: Boolean, default: false },
   optimizerError: { type: String, default: null },
+});
+
+const segmentsExpanded = ref(props.segmentStats.length > 1);
+watch(() => props.segmentStats.length, (count, previous) => {
+  if (count > previous) segmentsExpanded.value = true;
 });
 
 defineEmits([

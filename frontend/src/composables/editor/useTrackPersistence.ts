@@ -137,8 +137,6 @@ ${trkpts}
             return { ok: false, error: 'Track name is required' };
         }
 
-        const headers = { 'Content-Type': 'application/json' };
-
         const waypointsPayload = (seg.waypoints || [])
             .filter((idx) => idx >= 0 && idx < seg.points.length)
             .map((idx) => ({
@@ -154,33 +152,16 @@ ${trkpts}
             },
         ];
 
-        try {
-            const resp = await http(`${API_BASE}/api/tracks/create`, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                    name: finalName,
-                    description: store.trackDescription.trim(),
-                    categories: store.trackCategories,
-                    geometry: segmentPayload.geometry,
-                    waypoints: waypointsPayload,
-                    segment_meta: segmentMetaPayload,
-                    session_id: getSessionId(),
-                    is_draft: false,
-                }),
-            });
-
-            if (!resp.ok) {
-                throw new Error(`HTTP ${resp.status}`);
-            }
-
-            const data = await resp.json();
-            return { ok: true, id: data.id };
-        } catch (e) {
-            const msg = e instanceof Error ? e.message : 'Unknown error';
-            error.value = `Segment export error: ${msg}`;
-            return { ok: false, error: error.value };
-        }
+        return createCopy(`${API_BASE}/api/tracks/create`, {
+            name: finalName,
+            description: store.trackDescription.trim(),
+            categories: store.trackCategories,
+            geometry: segmentPayload.geometry,
+            waypoints: waypointsPayload,
+            segment_meta: segmentMetaPayload,
+            session_id: getSessionId(),
+            is_draft: false,
+        });
     }
 
     async function duplicateTrack(
@@ -190,28 +171,24 @@ ${trkpts}
             return { ok: false, error: 'Save the track before duplicating' };
         }
 
+        return createCopy(`${API_BASE}/api/tracks/${store.savedTrackId}/duplicate`, { session_id: getSessionId() });
+    }
+
+    async function createCopy(url: string, payload: Record<string, unknown>) {
         try {
-            const headers = { 'Content-Type': 'application/json' };
-            const payload: Record<string, string> = {
-                session_id: getSessionId(),
-            };
-            const resp = await http(
-                `${API_BASE}/api/tracks/${store.savedTrackId}/duplicate`,
-                {
-                    method: 'POST',
-                    headers,
-                    body: JSON.stringify(payload),
-                },
-            );
-            if (!resp.ok) {
-                throw new Error(`HTTP ${resp.status}`);
-            }
-            const data = await resp.json();
+            const response = await http(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            if (typeof data?.id !== 'string' || !data.id.trim()) throw new Error('Missing track ID');
             return { ok: true, id: data.id };
-        } catch (e) {
-            const msg = e instanceof Error ? e.message : 'Unknown error';
-            error.value = `Duplicate error: ${msg}`;
-            return { ok: false, error: error.value };
+        } catch (cause) {
+            console.error('Could not confirm track creation', cause);
+            // A lost response can follow a successful write. Never retry a POST automatically.
+            return { ok: false, error: 'Could not confirm the new track. Check your tracks before trying again.' };
         }
     }
 

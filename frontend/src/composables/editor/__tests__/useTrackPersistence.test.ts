@@ -250,7 +250,8 @@ describe('useTrackPersistence', () => {
 
             const result = await persistence.createTrackFromSegment(store, 0);
             expect(result.ok).toBe(false);
-            expect(result.error).toContain('500');
+            expect(result.error).toContain('Check your tracks before trying again.');
+            expect(persistence.error.value).toBeNull();
         });
     });
 
@@ -280,7 +281,19 @@ describe('useTrackPersistence', () => {
             const store = createTestStore({ savedTrackId: 'original-123' });
             const result = await persistence.duplicateTrack(store);
             expect(result.ok).toBe(false);
-            expect(result.error).toContain('500');
+            expect(result.error).toContain('Check your tracks before trying again.');
+            expect(persistence.error.value).toBeNull();
+        });
+
+        it('does not navigate on an unconfirmed copy or replace a prior save failure', async () => {
+            const store = createTestStore({ savedTrackId: 'original-123' });
+            persistence.error.value = 'Retry save before leaving.';
+            mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+            expect((await persistence.duplicateTrack(store)).ok).toBe(false);
+            mockFetch.mockRejectedValue(new Error('internal network trace'));
+            const result = await persistence.duplicateTrack(store);
+            expect(result.error).not.toContain('internal network trace');
+            expect(persistence.error.value).toBe('Retry save before leaving.');
         });
     });
 
