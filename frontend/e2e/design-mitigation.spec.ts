@@ -52,6 +52,20 @@ test.afterEach(async ({page}) => { await page.unrouteAll({behavior:'ignoreErrors
 const editorViewports = [{width:1440,height:900},{width:1280,height:800},{width:768,height:1024},{width:390,height:844},{width:320,height:568},{width:844,height:390}];
 const coordinatePoints = [[56.04,37.83],[56.05,37.84],[56.045,37.85]];
 
+for (const activation of ['click', 'Enter']) {
+ test(`editor loads on first ${activation} from a map button with a visible hint`, async ({page}) => {
+  await page.goto('/');
+  const create = page.getByTestId('map-create-route');
+  if (activation === 'click') await create.hover();
+  else await create.focus();
+  await expect(page.getByRole('tooltip', {name:'Create route'})).toBeVisible();
+  if (activation === 'click') await create.click({timeout:5000});
+  else await create.press('Enter', {timeout:5000});
+  await expect(page.getByTestId('top-bar-save')).toBeVisible();
+  await expect(page.getByRole('tooltip', {name:'Create route'})).toBeHidden();
+ });
+}
+
 async function expectReachable(locator: Locator) {
  await expect(locator).toBeVisible();
  await locator.scrollIntoViewIfNeeded();

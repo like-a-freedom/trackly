@@ -25,6 +25,18 @@ test('every pull request runs browser smoke tests and the label selects the full
     }
 });
 
+test('the built editor is opened in WebKit before browser smoke tests', async () => {
+    const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as {
+        jobs: { e2e: { steps: Array<{ run?: string }> } };
+    };
+    const commands = workflow.jobs.e2e.steps.map(step => step.run ?? '');
+    const browsers = commands.findIndex(cmd => cmd.includes('playwright install') && cmd.includes('webkit'));
+    const check = commands.findIndex(cmd => cmd.includes('playwright.design.config.ts') &&
+        cmd.includes('--browser webkit') && cmd.includes('editor loads on first'));
+    expect(browsers).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(browsers);
+});
+
 test('the CI gate rejects skipped browser tests for pull requests', async () => {
     const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as {
         jobs: { passed: { steps: Array<{ name?: string; run?: string }> } };

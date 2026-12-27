@@ -170,7 +170,10 @@ jobs:
         run: cargo sqlx migrate run
       - name: Install Playwright browsers
         working-directory: ./frontend
-        run: bunx playwright install --with-deps chromium
+        run: bunx playwright install --with-deps chromium webkit
+      - name: Open the built editor in WebKit
+        working-directory: ./frontend
+        run: bun run test:e2e --config playwright.design.config.ts --browser webkit --grep "editor loads on first"
       - name: Build backend
         working-directory: ./backend
         run: cargo build

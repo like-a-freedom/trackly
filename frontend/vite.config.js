@@ -44,5 +44,8 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
+    // WebKit can stall when a popover closes while a route stylesheet loads.
+    // Load styles once and keep route JavaScript lazy.
+    cssCodeSplit: false,
   },
 });
