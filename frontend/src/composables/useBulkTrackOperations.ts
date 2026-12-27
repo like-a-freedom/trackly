@@ -13,7 +13,6 @@ interface UseBulkOperationsOptions {
   visibleTracks?: Ref<TrackItem[]>;
   selectedIds: Ref<string[]>;
   allVisibleSelected: Ref<boolean>;
-  someSelected: Ref<boolean>;
   removeTracks: (ids: string[]) => void;
   confirm: (options: { title: string; message: string; items: string[]; confirmText: string }) => Promise<boolean>;
 }
@@ -28,7 +27,7 @@ interface BulkOperationsState {
 }
 
 export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkOperationsState {
-  const { tracks, selectedIds, allVisibleSelected, someSelected, removeTracks, confirm } = options;
+  const { tracks, selectedIds, allVisibleSelected, removeTracks, confirm } = options;
 
   const bulkOperating = ref(false);
   const error = ref<string | null>(null);
@@ -46,7 +45,7 @@ export function useBulkTrackOperations(options: UseBulkOperationsOptions): BulkO
   }
 
   function toggleSelectAll(): void {
-    if (allVisibleSelected.value || someSelected.value) {
+    if (allVisibleSelected.value) {
       selectedIds.value = [];
     } else {
       selectedIds.value = (options.visibleTracks ?? tracks).value.map((t) => t.id);

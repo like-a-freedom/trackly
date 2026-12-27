@@ -11,7 +11,7 @@ async function mockAccount(page: Page) {
     const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
     await page.route('**/api/auth/refresh', route => route.fulfill({ json: { access_token: `fixture.${payload}.fixture` } }));
     await page.route('**/api/account/me', route => route.fulfill({ json: {
-        user_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Test User', nickname: 'Test User',
+        id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Test User', nickname: 'Test User',
         email: 'test@example.com', avatar_url: avatarUrl,
     } }));
     await page.route('**/api/account/tracks?**', route => route.fulfill({ json: { tracks, total: tracks.length } }));
@@ -492,4 +492,76 @@ test.describe('Account View - Accessibility', () => {
         const settingsBtn = page.locator('.settings-btn');
         await expect(settingsBtn).toHaveAttribute('data-tooltip', 'Settings');
     });
+});
+
+async function mockTrackPage(page: Page) {
+    await page.route(/https:\/\/.*\.tile\.openstreetmap\.org\//, route => route.fulfill({ status: 204 }));
+    await page.route('**/api/tracks/' + tracks[0].id + '**', route => route.fulfill({ json: {
+        ...tracks[0], geom_geojson: { type: 'MultiLineString', coordinates: [[[37.82, 56.04], [37.83, 56.05]]] },
+    } }));
+}
+
+test('returning from a track restores loaded pages, search and only selections still in the account', async ({ page }) => {
+    await mockAccount(page);
+    await page.route('**/api/account/tracks?**', route => {
+        const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+        return route.fulfill({ json: { tracks: [tracks[1 - offset]], total: 2 } });
+    });
+    await page.goto('/account');
+    await mockTrackPage(page);
+    await page.locator('.search-input').fill('ing');
+    await page.getByRole('button', { name: 'Load more tracks to search' }).click();
+    await page.getByLabel('Select Evening ride').check();
+    await page.getByLabel('Select Morning walk').check();
+    await page.getByRole('link', { name: /Morning walk/ }).click();
+    await expect(page.locator('.track-detail-flyout')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('link', { name: /Morning walk/ })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Delete (2)', exact: true })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.track-detail-flyout')).toBeVisible();
+    await page.route('**/api/account/tracks?**', route => route.fulfill({ json: { tracks: [tracks[0]], total: 1 } }));
+    await page.goBack();
+    await expect(page.locator('.search-input')).toHaveValue('ing');
+    await expect(page.getByLabel('Select Morning walk')).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Delete (1)', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Morning walk/ })).toBeFocused();
+});
+
+test('late account pages do not override a new search or select hidden tracks on Back', async ({ page }) => {
+    await openAccount(page);
+    await mockTrackPage(page);
+    await page.getByLabel('Select Evening ride').check();
+    await page.getByRole('link', { name: /Morning walk/ }).click();
+    await expect(page.locator('.track-detail-flyout')).toBeVisible();
+    let release!: () => void;
+    const secondPage = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/account/tracks?**', async route => {
+        const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+        if (offset > 0) await secondPage;
+        await route.fulfill({ json: { tracks: [tracks[offset]], total: 2 } });
+    });
+    await page.goBack();
+    const search = page.locator('.search-input');
+    await search.fill('Morning');
+    release();
+    await expect(page.getByText('1 of 2 tracks', { exact: true })).toBeVisible();
+    await expect(search).toBeFocused();
+    await expect(page.locator('.btn-bulk')).toHaveCount(0);
+});
+
+test('Retry after a failed return to the account restores the selection and focus', async ({ page }) => {
+    await openAccount(page);
+    await mockTrackPage(page);
+    await page.locator('.search-input').fill('Morning');
+    await page.getByLabel('Select Morning walk').check();
+    const link = page.getByRole('link', { name: /Morning walk/ });
+    await link.click();
+    await expect(page.locator('.track-detail-flyout')).toBeVisible();
+    await page.route('**/api/account/tracks?**', route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.goBack();
+    await page.getByRole('button', { name: 'Retry loading tracks' }).click();
+    await expect(page.locator('.search-input')).toHaveValue('Morning');
+    await expect(page.getByLabel('Select Morning walk')).toBeChecked();
+    await expect(link).toBeFocused();
 });

@@ -224,16 +224,16 @@ onMounted(() => {
 
 <style scoped>
 .auth-callback-container {
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: auto;
   box-sizing: border-box;
   display: flex;
-  align-items: center;
-  justify-content: center;
   background: var(--color-canvas);
   padding: 20px;
 }
 
 .auth-callback-card {
+  margin: auto;
   box-sizing: border-box;
   padding: 32px;
   max-width: 400px;

@@ -1,5 +1,5 @@
 <template>
-  <div class="account-page text-ink">
+  <div class="account-page text-ink" :style="{ '--tracks-toolbar-height': `${tracksToolbarHeight}px` }">
     <div v-if="accountActionError" role="alert" class="mx-4 mbs-4 flex items-center gap-3 rounded border border-danger bg-surface p-3 text-sm text-danger">
       <span>{{ accountActionError }}</span>
       <button v-if="failedAccountAction" type="button" class="ui-secondary shrink-0" :disabled="!!accountActionPending" @click="handleRetryAccountAction">Retry</button>
@@ -264,6 +264,7 @@
         <!-- Search and Bulk Actions Bar -->
         <div
           v-if="trackList.tracks.value.length > 0"
+          ref="tracksToolbar"
           class="tracks-toolbar"
         >
           <div class="search-box">
@@ -307,7 +308,7 @@
               class="btn-bulk ui-secondary"
               :aria-label="`Toggle visibility (${selectedTrackIds.length})`"
               :disabled="bulkOps.bulkOperating.value"
-              @click="bulkOps.bulkToggleVisibility"
+              @click="handleBulkAction($event, bulkOps.bulkToggleVisibility)"
             >
               <svg
                 width="14"
@@ -330,7 +331,7 @@
               v-if="selectedTrackIds.length > 0"
               class="btn-bulk btn-bulk-danger ui-secondary"
               :disabled="bulkOps.bulkOperating.value"
-              @click="bulkOps.bulkDelete"
+              @click="handleBulkAction($event, bulkOps.bulkDelete)"
             >
               <svg
                 width="14"
@@ -364,7 +365,10 @@
           <span>Loading tracks...</span>
         </div>
 
-        <div v-else-if="trackList.error.value" class="tracks-empty" role="alert"><p>{{ trackList.error.value }}</p><button class="btn-secondary ui-secondary" @click="trackList.loadTracks()">Retry loading tracks</button></div>
+        <div v-else-if="trackList.error.value" class="tracks-empty" role="alert">
+          <p>{{ trackList.error.value }}</p>
+          <button class="btn-secondary ui-secondary" @click="loadAccountTracks">Retry loading tracks</button>
+        </div>
         <div
           v-else-if="trackList.tracks.value.length === 0"
           class="tracks-empty"
@@ -433,7 +437,8 @@
                   @change="bulkOps.toggleSelection(track.id)"
                 >
               </label>
-              <a class="track-info min-w-0 text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-action" :href="`/track/${track.id}`">
+              <a class="track-info min-w-0 text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                 :href="`/track/${track.id}`" @click.exact.prevent="handleOpenTrack(track.id)">
                 <h3 class="track-name" :title="track.name || undefined">
                   {{ track.name || "Unnamed Track" }}
                 </h3>
@@ -561,8 +566,13 @@
   </div>
 </template>
 
+<script>
+// Keep one return point in memory, without persisting account searches or selections.
+let accountReturn = null;
+</script>
 <script setup>
 import { ref, computed, nextTick, onMounted } from "vue";
+import { useResizeObserver } from "@vueuse/core";
 import { Settings } from "lucide-vue-next";
 import { useRouter } from "vue-router";
 import { hasMetric } from "../domain/metricAvailability";
@@ -605,6 +615,11 @@ const handleEditNickname = () => {
   settingsMenu.buttonRef.value?.focus();
   nicknameEdit.open(user.value?.nickname || '');
 };
+const tracksToolbar = ref(null);
+const tracksToolbarHeight = ref(0);
+useResizeObserver(tracksToolbar, ([entry]) => {
+  tracksToolbarHeight.value = entry.borderBoxSize?.[0]?.blockSize ?? tracksToolbar.value?.getBoundingClientRect().height ?? 0;
+});
 const nicknameModalElement = ref(null);
 useModalFocus(nicknameEdit.showModal, nicknameModalElement, nicknameEdit.close);
 
@@ -636,10 +651,19 @@ const bulkOps = useBulkTrackOperations({
   visibleTracks: search.filteredTracks,
   selectedIds: selectedTrackIds,
   allVisibleSelected,
-  someSelected,
   removeTracks: trackList.removeTracks,
   confirm,
 });
+
+async function handleBulkAction(event, action) {
+  const trigger = event.currentTarget;
+  await action();
+  // The disabled trigger cannot receive focus until the confirmation has closed.
+  await nextTick();
+  if (trigger.isConnected && document.activeElement === document.body) {
+    trigger.focus({ preventScroll: true });
+  }
+}
 
 // Utility functions
 function formatDistance(km) {
@@ -715,6 +739,18 @@ async function confirmDeleteAccount() {
   } finally { accountActionPending.value = null; }
 }
 
+function handleOpenTrack(id) {
+  accountReturn = {
+    position: history.state?.position,
+    userId: user.value.id,
+    query: search.query.value,
+    selected: [...selectedTrackIds.value],
+    count: trackList.tracks.value.length,
+    id,
+  };
+  router.push(`/track/${id}`);
+}
+
 function goBack() {
   router.push("/");
 }
@@ -723,9 +759,40 @@ function goToUpload() {
   router.push("/");
 }
 
+let pendingReturn = null;
+
+async function loadAccountTracks() {
+  const saved = pendingReturn;
+  const stillReturning = () => saved && saved.userId === user.value?.id && saved.position === history.state?.position
+    && search.query.value === saved.query && !selectedTrackIds.value.length;
+  do {
+    const before = trackList.tracks.value.length;
+    if (before) await trackList.loadMore();
+    else await trackList.loadTracks();
+    if (trackList.error.value) return;
+    if (trackList.tracks.value.length === before) break;
+  } while (stillReturning() && trackList.hasMore.value && trackList.tracks.value.length < saved.count);
+
+  pendingReturn = null;
+  if (!stillReturning()) return;
+  const available = new Set(search.filteredTracks.value.map(track => track.id));
+  selectedTrackIds.value = saved.selected.filter(id => available.has(id));
+  await nextTick();
+  if (document.activeElement === document.body) {
+    document.querySelector(`.track-info[href="/track/${CSS.escape(saved.id)}"]`)?.focus();
+  }
+}
+
 onMounted(async () => {
+  pendingReturn = accountReturn;
+  accountReturn = null;
   await initialize();
-  if (user.value) await trackList.loadTracks();
+  if (!user.value) return;
+  if (pendingReturn && pendingReturn.userId === user.value.id && pendingReturn.position === history.state?.position
+    && history.state?.forward === `/track/${pendingReturn.id}`) {
+    search.query.value = pendingReturn.query;
+  } else pendingReturn = null;
+  await loadAccountTracks();
 });
 </script>
 
@@ -742,7 +809,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 24px;
+  padding: 16px max(24px, calc((100% - 1200px) / 2));
   background: var(--color-surface);
   border-block-end: 1px solid var(--color-line);
   position: sticky;
@@ -1122,6 +1189,19 @@ onMounted(async () => {
   background: var(--color-surface);
 }
 
+@media (min-width: 1024px) and (min-height: 480px) {
+  .account-page {
+    /* Each bar contains a 44px control, 16px padding on each side and a divider. */
+    --bar-height: calc(44px + 32px + 1px);
+    scroll-padding-block-start: calc(var(--bar-height) + var(--tracks-toolbar-height, var(--bar-height)) + 12px);
+  }
+  .tracks-toolbar {
+    position: sticky;
+    inset-block-start: var(--bar-height);
+    z-index: 1;
+  }
+}
+
 .search-scope,
 .search-more,
 .bulk-error {
@@ -1308,6 +1388,7 @@ onMounted(async () => {
   .track-card:hover {
     background: var(--color-canvas);
   }
+  .track-info:hover .track-name { color: var(--color-action); }
 }
 
 .track-card.selected {

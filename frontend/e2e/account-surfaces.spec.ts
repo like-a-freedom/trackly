@@ -501,3 +501,63 @@ for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 568 }
         expect(attempts).toBe(2);
     });
 }
+
+test('desktop selection actions remain usable at the end of a long list', async ({ page }) => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...tracks[i % 2], id: String(i), name: 'Route ' + i }));
+    await page.route('**/api/account/tracks?**', route => route.fulfill({ json: { tracks: many, total: many.length } }));
+    await page.setViewportSize({ width: 1366, height: 650 });
+    await page.goto('/account');
+    await page.getByRole('checkbox', { name: 'Select Route 39' }).check();
+    const actions = page.locator('.tracks-toolbar');
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    const header = (await page.locator('.account-header').boundingBox())!;
+    expect((await actions.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+    const remove = page.getByRole('button', { name: 'Delete (1)', exact: true });
+    const box = (await remove.boundingBox())!;
+    // Click the sticky action where it is displayed, without auto-scrolling the page.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByRole('dialog')).toContainText('Route 39');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('link').last()).toBeInViewport({ ratio: 1 });
+    await expect(remove).toBeFocused();
+});
+
+for (const path of ['/auth/callback?error=access_denied', '/auth/google/callback']) {
+    test('a zoomed browser can scroll to recovery on ' + path, async ({ page }) => {
+        await page.setViewportSize({ width: 680, height: 230 });
+        await page.goto(path);
+        const back = page.getByRole('button', { name: 'Back to map' });
+        await expect(back).toBeVisible();
+        await page.mouse.move(260, 100);
+        await page.mouse.wheel(0, 550);
+        await expect(back).toBeInViewport({ ratio: 1 });
+    });
+}
+
+test('partial account selection selects every shown track then clears consistently', async ({page}) => {
+ await page.goto('/account');
+ await page.locator('.track-checkbox input').first().check();
+ const all=page.getByRole('checkbox',{name:'Select shown tracks',exact:true});
+ await all.check();
+ await expect(page.locator('.track-checkbox input:checked')).toHaveCount(2);
+ await expect(all).toBeChecked();
+ await all.uncheck();
+ await expect(page.locator('.track-checkbox input:checked')).toHaveCount(0);
+ await expect(all).not.toBeChecked();
+});
+
+test('backward keyboard navigation clears the variable account toolbar', async ({page}) => {
+ await page.setViewportSize({width:1024,height:600});
+ await page.route('**/api/account/tracks*',r=>r.fulfill({json:{tracks:Array.from({length:20},(_,i)=>({...tracks[0],id:`route-${i}`,name:`Route ${i+1}`})),total:35}}));
+ await page.goto('/account');
+ await page.getByRole('textbox',{name:'Search tracks',exact:true}).fill('Route');
+ await page.locator('.track-checkbox input').last().check();
+ for(let i=0;i<7;i++) {
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(()=>page.evaluate(()=>{
+   const e=document.activeElement; if(!(e instanceof HTMLElement))return false;
+   const b=e.getBoundingClientRect();
+   return [b.top+2,b.top+b.height/2,b.bottom-2].every(y=>e.contains(document.elementFromPoint(b.x+b.width/2,y)));
+  })).toBe(true);
+ }
+});

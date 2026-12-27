@@ -8,7 +8,7 @@ describe('bulk selection', () => {
  it('selects only the filtered visible tracks', () => {
   const visible = { id: 'visible', is_public: false };
   const selectedIds = ref<string[]>([]);
-  const operations = useBulkTrackOperations({ tracks: ref([visible, { id:'hidden', is_public:false }]), visibleTracks: ref([visible]), selectedIds, allVisibleSelected:ref(false), someSelected:ref(false), removeTracks:vi.fn(), confirm:vi.fn() });
+  const operations = useBulkTrackOperations({ tracks: ref([visible, { id:'hidden', is_public:false }]), visibleTracks: ref([visible]), selectedIds, allVisibleSelected:ref(false), removeTracks:vi.fn(), confirm:vi.fn() });
   operations.toggleSelectAll();
   expect(selectedIds.value).toEqual(['visible']);
  });
@@ -19,7 +19,7 @@ describe('selection scope follows the visible set', () => {
   const tracks = ref([{ id: 'a', is_public: false }, { id: 'b', is_public: false }]);
   const visibleTracks = ref(visible);
   const selectedIds = ref<string[]>(ids);
-  const operations = useBulkTrackOperations({ tracks, visibleTracks, selectedIds, allVisibleSelected: ref(false), someSelected: ref(false), removeTracks: vi.fn(), confirm: vi.fn() });
+  const operations = useBulkTrackOperations({ tracks, visibleTracks, selectedIds, allVisibleSelected: ref(false), removeTracks: vi.fn(), confirm: vi.fn() });
   return { visibleTracks, selectedIds, operations };
  };
 
@@ -47,7 +47,7 @@ describe('selection scope follows the visible set', () => {
 
  it('leaves the selection untouched when the caller provides no visible set', async () => {
   const selectedIds = ref<string[]>(['a']);
-  useBulkTrackOperations({ tracks: ref([{ id: 'a', is_public: false }]), selectedIds, allVisibleSelected: ref(true), someSelected: ref(true), removeTracks: vi.fn(), confirm: vi.fn() });
+  useBulkTrackOperations({ tracks: ref([{ id: 'a', is_public: false }]), selectedIds, allVisibleSelected: ref(true), removeTracks: vi.fn(), confirm: vi.fn() });
   selectedIds.value = ['a', 'hidden'];
   await nextTick();
   expect(selectedIds.value).toEqual(['a', 'hidden']);
@@ -56,7 +56,7 @@ describe('selection scope follows the visible set', () => {
 
 it('retains selection and reports a rejected bulk action', async () => {
  vi.mocked(http).mockResolvedValue({ok:false,status:403} as Response);
- const ids=ref(['one']); const ops=useBulkTrackOperations({tracks:ref([{id:'one',is_public:false}]),selectedIds:ids,allVisibleSelected:ref(true),someSelected:ref(true),removeTracks:vi.fn(),confirm:vi.fn()});
+ const ids=ref(['one']); const ops=useBulkTrackOperations({tracks:ref([{id:'one',is_public:false}]),selectedIds:ids,allVisibleSelected:ref(true),removeTracks:vi.fn(),confirm:vi.fn()});
  await ops.bulkToggleVisibility();
  expect(ids.value).toEqual(['one']); expect(ops.error.value).toContain('Could not');
 });
@@ -65,7 +65,7 @@ it('sends selected IDs to the current account bulk endpoints',async()=>{
  vi.mocked(http).mockClear();
  vi.mocked(http).mockResolvedValue(new Response(JSON.stringify({updated:[{id:"one",is_public:true}],count:1}),{status:200}));
  const ids=ref(['one']); const remove=vi.fn(); const tracks=ref([{id:'one',is_public:false}]);
- const ops=useBulkTrackOperations({tracks,selectedIds:ids,allVisibleSelected:ref(true),someSelected:ref(true),removeTracks:remove,confirm:vi.fn().mockResolvedValue(true)});
+ const ops=useBulkTrackOperations({tracks,selectedIds:ids,allVisibleSelected:ref(true),removeTracks:remove,confirm:vi.fn().mockResolvedValue(true)});
  await ops.bulkToggleVisibility();
  expect(http).toHaveBeenCalledWith('/api/account/tracks/bulk/visibility',expect.objectContaining({method:'PATCH',body:JSON.stringify({track_ids:['one']})}));
  expect(tracks.value[0].is_public).toBe(true);
@@ -79,7 +79,7 @@ it('invalidates only confirmed deletions in the cached map and track cards', asy
   vi.mocked(http).mockResolvedValue(Response.json({ deleted: ['one'] }));
   const selectedIds = ref(['one', 'two']);
   const operations = useBulkTrackOperations({
-    tracks: ref([]), selectedIds, allVisibleSelected: ref(true), someSelected: ref(true),
+    tracks: ref([]), selectedIds, allVisibleSelected: ref(true),
     removeTracks: vi.fn(), confirm: vi.fn().mockResolvedValue(true),
   });
   const deleted = vi.fn();
@@ -97,7 +97,7 @@ it('explains mixed visibility changes and publishes nothing when confirmation is
     const confirm = vi.fn().mockResolvedValue(false);
     const operations = useBulkTrackOperations({
         tracks: ref([{ id: 'public', name: 'River', is_public: true }, { id: 'private', name: 'Forest', is_public: false }]),
-        selectedIds, allVisibleSelected: ref(true), someSelected: ref(true), removeTracks: vi.fn(), confirm,
+        selectedIds, allVisibleSelected: ref(true), removeTracks: vi.fn(), confirm,
     });
     await operations.bulkToggleVisibility();
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
@@ -106,4 +106,11 @@ it('explains mixed visibility changes and publishes nothing when confirmation is
     }));
     expect(http).not.toHaveBeenCalled();
     expect(selectedIds.value).toEqual(['public', 'private']);
+});
+
+it('selects every shown track from a partial selection', () => {
+ const selectedIds=ref(['a']);
+ const ops=useBulkTrackOperations({tracks:ref([{id:'a',is_public:false},{id:'b',is_public:false}]),selectedIds,allVisibleSelected:ref(false),removeTracks:vi.fn(),confirm:vi.fn()});
+ ops.toggleSelectAll();
+ expect(selectedIds.value).toEqual(['a','b']);
 });
