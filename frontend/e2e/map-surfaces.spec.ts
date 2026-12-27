@@ -18,6 +18,7 @@ async function openMap(page: Page) {
                 json: Array.from({ length: 14 }, (_, i) => ({
                     ...route,
                     id: String(i),
+                    categories: ['mtb', 'hiking'],
                     name: route.name + ' ' + (i + 1),
                 })),
             });
@@ -447,6 +448,7 @@ for (const [width, height] of [[320, 568], [1024, 550], [1440, 900]]) {
         await field.press('ArrowUp');
         const selected = dialog.getByRole('option', { selected: true });
         await expect(selected).toContainText('Лесной маршрут 14');
+        await expect(selected).toContainText('MTB, Hiking');
         await expect(selected).toBeInViewport({ ratio: 1 });
         expect(await selected.evaluate(el => getComputedStyle(el).backgroundColor))
             .not.toBe(await dialog.getByRole('option').first().evaluate(el => getComputedStyle(el).backgroundColor));

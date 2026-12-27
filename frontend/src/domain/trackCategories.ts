@@ -1,3 +1,5 @@
+import { capitalize } from '../utils/string';
+
 /** Shared supported categories; user-defined categories remain valid. */
 export const TRACK_CATEGORIES = [
     {value:'hiking',label:'Hiking'},
@@ -7,6 +9,10 @@ export const TRACK_CATEGORIES = [
     {value:'skiing',label:'Skiing'},
     {value:'other',label:'Other'},
 ];
+
+export function trackCategoryLabel(category: string): string {
+    return category === 'mtb' ? 'MTB' : capitalize(category);
+}
 
 export function validateCategories(categories: readonly string[]): string | null {
     if (categories.length > 50) return 'Choose at most 50 categories.';

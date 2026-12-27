@@ -224,7 +224,7 @@
                     class="category-checkbox"
                   >
                   <span>
-                    {{ capitalize(category) }}
+                    {{ trackCategoryLabel(category) }}
                   </span>
                 </label>
               </div>
@@ -333,7 +333,7 @@
 </template>
 
 <script setup>
-import { TRACK_CATEGORIES } from '../domain/trackCategories';
+import { TRACK_CATEGORIES, trackCategoryLabel } from '../domain/trackCategories';
 const supportedCategories = values => (values ?? []).filter(value => TRACK_CATEGORIES.some(option => option.value === value));
 import { formatFilterRange as formatRange } from "../utils/filterRange";
 import { ref, reactive, watch, onMounted, onUnmounted, computed, nextTick } from 'vue';
@@ -342,7 +342,6 @@ import '@vueform/slider/themes/default.css';
 // Import debouncing functionality to prevent excessive filter updates
 import { useAdvancedDebounce } from '../composables/useAdvancedDebounce';
 import { useUnitsStore } from '../stores/units.js';
-import { capitalize } from '../utils/string';
 
 const props = defineProps({
   tracksError: String,

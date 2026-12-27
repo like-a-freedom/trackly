@@ -68,7 +68,7 @@
             v-for="cat in data.categories"
             :key="cat"
             class="category-tag track-tag"
-          >{{ capitalize(cat) }}</span>
+          >{{ trackCategoryLabel(cat) }}</span>
         </span>
       </div>
     </div>
@@ -77,7 +77,7 @@
 <script setup lang="ts">
 import { computed, toRefs } from 'vue';
 import { formatDateTime } from '../utils/format';
-import { capitalize } from '../utils/string';
+import { trackCategoryLabel } from '../domain/trackCategories';
 
 interface TrackData {
   name?: string;

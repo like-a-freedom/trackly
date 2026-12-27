@@ -26,7 +26,7 @@ describe('TrackTooltip', () => {
         avg_hr: 145,
         avg_speed: 12.5,
         elevation_gain: 250,
-        categories: ['running', 'park', 'morning']
+        categories: ['running', 'park', 'mtb']
     };
 
     beforeEach(() => {
@@ -323,7 +323,7 @@ describe('TrackTooltip', () => {
             expect(categoryTags).toHaveLength(3);
             expect(categoryTags[0].text()).toBe('Running');
             expect(categoryTags[1].text()).toBe('Park');
-            expect(categoryTags[2].text()).toBe('Morning');
+            expect(categoryTags[2].text()).toBe('MTB');
         });
 
         it('does not display categories section when categories are empty', () => {

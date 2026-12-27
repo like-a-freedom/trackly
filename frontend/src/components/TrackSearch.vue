@@ -133,7 +133,7 @@
                 v-if="track.categories && track.categories.length > 0"
                 class="track-categories"
               >
-                {{ track.categories?.map(capitalize).join(", ") }}
+                {{ track.categories?.map(trackCategoryLabel).join(", ") }}
               </span>
             </div>
           </div>
@@ -197,7 +197,7 @@ import { ref, computed, watch, nextTick, onBeforeUnmount, toRef } from "vue";
 import { useModalIsolation } from "../composables/useModalIsolation";
 import { storeToRefs } from "pinia";
 import { useSearchStore } from "../stores/search";
-import { capitalize } from "../utils/string";
+import { trackCategoryLabel } from "../domain/trackCategories";
 import { getSessionId, sessionHeaders } from "../utils/session";
 import { http } from "../http-instance";
 
