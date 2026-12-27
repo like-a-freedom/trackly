@@ -99,7 +99,7 @@
             :class="{ 'drag-active': dragActive }"
             type="button"
             :aria-expanded="uploadFormExpanded"
-            aria-label="Upload track file"
+            aria-label="Upload file"
             @click="toggleUploadForm"
           >
             <svg

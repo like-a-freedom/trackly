@@ -3,7 +3,7 @@
     v-if="isVisible"
     class="search-overlay ui-reveal"
     @click.self="closeSearch"
-    @keydown.esc.stop="closeSearch"
+    @keydown.esc.stop="!$event.isComposing && closeSearch()"
   >
     <div
       ref="searchModal"
@@ -43,9 +43,9 @@
           :aria-controls="searchResults.length && !isLoading ? 'track-search-results' : undefined"
           :aria-activedescendant="isLoading ? undefined : activeResultId || undefined"
           aria-autocomplete="list"
-          @keydown.enter.prevent="onEnter"
-          @keydown.down.prevent="moveActive(1)"
-          @keydown.up.prevent="moveActive(-1)"
+          @keydown.enter="handleSearchKey($event)"
+          @keydown.down="handleSearchKey($event, 1)"
+          @keydown.up="handleSearchKey($event, -1)"
         >
         <button
           v-if="searchQuery"
@@ -76,8 +76,8 @@
             />
           </svg>
         </button>
-        <button type="button" class="dismiss-button ui-control" aria-label="Cancel" aria-keyshortcuts="Escape" @click="closeSearch">
-          <kbd>Esc</kbd>
+        <button type="button" class="dismiss-button ui-control" aria-keyshortcuts="Escape" @click="closeSearch">
+          <kbd>Esc<span class="sr-only"> Cancel search</span></kbd>
           <span>Cancel</span>
         </button>
       </div>
@@ -365,6 +365,13 @@ watch(searchQuery, (query, previous) => {
   if (query.trim() !== previous.trim()) onInputChange();
 }, { flush: 'sync' });
 
+function handleSearchKey(event: KeyboardEvent, direction?: 1 | -1) {
+  if (event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (direction) moveActive(direction);
+  else onEnter();
+}
+
 // Enter selects the highlighted result if there is one, otherwise it searches.
 const onEnter = (): void => {
   if (searchController || !props.isVisible) return;
@@ -513,7 +520,7 @@ onBeforeUnmount(() => { disposed = true; invalidateSearch(); });
   border-radius: 5px;
   background: var(--color-canvas);
 }
-.dismiss-button span { display: none; }
+.dismiss-button > span { display: none; }
 .dismiss-button:hover kbd, .search-modal .clear-button:hover { background: var(--color-soft); }
 .search-loading, .no-results, .search-error {
   border-block-start: 1px solid var(--color-line);
@@ -592,7 +599,7 @@ onBeforeUnmount(() => { disposed = true; invalidateSearch(); });
   .search-icon { margin-inline-end: 8px; }
   .search-icon svg { width: 20px; height: 20px; }
   .search-input { font-size: 1rem; }
-  .dismiss-button span { display: inline; }
+  .dismiss-button > span { display: inline; }
   .dismiss-button kbd { display: none; }
   .search-result-item { padding-inline: 10px; }
 }

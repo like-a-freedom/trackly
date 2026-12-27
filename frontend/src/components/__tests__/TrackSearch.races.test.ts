@@ -83,7 +83,7 @@ describe('search during navigation and rapid keyboard input', () => {
         await wrapper.setProps({ isVisible: true });
         await flushPromises();
         const signal = mockHttp.mock.calls[0]![1]!.signal;
-        await wrapper.get('button[aria-label="Cancel"]').trigger('click');
+        await wrapper.get('button[aria-keyshortcuts="Escape"]').trigger('click');
         expect(signal?.aborted).toBe(true);
         pending.resolve(response([oldTrack]));
         await flushPromises();

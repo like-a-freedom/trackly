@@ -19,7 +19,7 @@ test('upload form shows duplicate and navigates to the exact existing track', as
         await page.context().addCookies([{ name: 'session_id', value: session, domain: 'localhost', path: '/' }]);
         await page.addInitScript(value => localStorage.setItem('trackly_session_id', value), session);
         await page.goto('/');
-        await page.getByRole('button', { name: 'Upload track file', exact: true }).click();
+        await page.getByRole('button', { name: 'Upload file', exact: true }).click();
         await page.getByLabel('Choose GPX or KML track').setInputFiles({
             name: 'duplicate.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx),
         });

@@ -16,7 +16,7 @@ for (const viewport of [{width:1280,height:800},{width:393,height:852}]) {
                 });
             });
             await page.goto('/');
-            await page.getByRole('button',{name:'Upload track file',exact:true}).click();
+            await page.getByRole('button',{name:'Upload file',exact:true}).click();
             const input = page.getByLabel('Choose GPX or KML track', {exact:true});
             await input.setInputFiles({name:'my-route.gpx',mimeType:'application/gpx+xml',buffer:Buffer.from('<gpx/>')});
             await page.getByRole('checkbox',{name:'Hiking',exact:true}).check();
@@ -39,10 +39,10 @@ for (const viewport of [{width:1280,height:800},{width:393,height:852}]) {
             expect(box!.x).toBeGreaterThanOrEqual(0);
             expect(box!.x+box!.width).toBeLessThanOrEqual(viewport.width);
             expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-            const a11y = await new AxeBuilder({page}).include('.upload-form').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+            const a11y = await new AxeBuilder({page}).include('.upload-form').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
             expect(a11y.violations).toEqual([]);
             await testInfo.attach('inline-upload-error',{body:await page.screenshot(),contentType:'image/png'});
-            await upload.click();
+            await page.getByRole('button',{name:'Retry upload',exact:true}).click();
             await expect(notice).toHaveCount(0);
             await expect(page.getByText('Track uploaded successfully!',{exact:true})).toBeVisible();
             expect(requests).toBe(2);
@@ -51,14 +51,14 @@ for (const viewport of [{width:1280,height:800},{width:393,height:852}]) {
         test('turns a proxy HTML error into readable feedback', async ({page}) => {
             await page.route('**/api/tracks/upload', route => route.fulfill({status:502, contentType:'text/html', body:'<html>Private proxy diagnostics</html>'}));
             await page.goto('/');
-            await page.getByRole('button',{name:'Upload track file',exact:true}).click();
+            await page.getByRole('button',{name:'Upload file',exact:true}).click();
             await page.getByLabel('Choose GPX or KML track',{exact:true}).setInputFiles({name:'route.gpx',mimeType:'application/gpx+xml',buffer:Buffer.from('<gpx/>')});
             await page.getByRole('checkbox',{name:'Hiking',exact:true}).check();
             await page.getByRole('button',{name:'Upload track',exact:true}).click();
             const notice = page.getByRole('alert').filter({hasText:'Track was not uploaded'});
             await expect(notice).toContainText('The server could not complete this request.');
             await expect(page.getByText('Private proxy diagnostics',{exact:false})).toHaveCount(0);
-            await expect(page.getByRole('button',{name:'Upload track',exact:true})).toBeEnabled();
+            await expect(page.getByRole('button',{name:'Retry upload',exact:true})).toBeEnabled();
         });
     });
 }

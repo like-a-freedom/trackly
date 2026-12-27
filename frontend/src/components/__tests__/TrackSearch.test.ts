@@ -100,8 +100,29 @@ describe('TrackSearch recovery and query identity', () => {
             expect(wrapper.get('input').element.value).toBe('Новый');
             await wrapper.get('[aria-label="Clear search query"]').trigger('click');
             expect(wrapper.get('input').element.value).toBe('');
-            await wrapper.get('button[aria-label="Cancel"]').trigger('click');
+            await wrapper.get('button[aria-keyshortcuts="Escape"]').trigger('click');
             expect(wrapper.emitted('close')).toHaveLength(1);
         } finally { wrapper.unmount(); }
     });
+});
+
+it('leaves navigation and selection to the input method while composing a query', async () => {
+    vi.useFakeTimers();
+    mockHttp.mockResolvedValueOnce(Response.json([{id:'one'}, {id:'two'}]));
+    const wrapper = await openSearch();
+    try {
+        const input = wrapper.get('input');
+        await input.setValue('ridge');
+        await vi.advanceTimersByTimeAsync(300);
+        await flushPromises();
+        for (const key of ['ArrowDown','Enter','Escape']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles:true, cancelable:true, isComposing:true });
+            input.element.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(false);
+        }
+        expect(wrapper.emitted('track-selected')).toBeUndefined();
+        expect(wrapper.emitted('close')).toBeUndefined();
+        await input.trigger('keydown', {key:'Enter'});
+        expect(wrapper.emitted('track-selected')?.[0]).toEqual([{id:'one'}]);
+    } finally { wrapper.unmount(); }
 });

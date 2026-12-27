@@ -233,7 +233,7 @@ test('development map fixture can render without a tile provider', async ({ page
 test('the upload collapse hint stays inside the panel in wide landscape', async ({ page }) => {
     await page.setViewportSize({ width: 844, height: 390 });
     await openMap(page);
-    await page.getByRole('button', { name: 'Upload track file' }).press('Enter');
+    await page.getByRole('button', { name: 'Upload file' }).press('Enter');
     const collapse = page.getByRole('button', { name: 'Collapse upload form' });
     await collapse.focus();
     const hint = page.getByRole('tooltip');
@@ -288,7 +288,7 @@ for (const [width, height] of [[320, 568], [390, 844], [568, 320], [667, 375], [
     test(`keyboard import keeps the public notice, failure and next action reachable at ${width}px`, async ({ page }, info) => {
         await page.setViewportSize({ width, height });
         await openMap(page);
-        const upload = page.getByRole('button', { name: 'Upload track file' });
+        const upload = page.getByRole('button', { name: 'Upload file' });
         await upload.press('Enter');
         const file = page.getByLabel('Choose GPX or KML track');
         await expect(file).toBeFocused();
@@ -328,7 +328,7 @@ for (const [width, height] of [[320, 568], [390, 844], [568, 320], [667, 375], [
 test('focused import collapse keeps its title unobscured on a narrow phone', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await openMap(page);
-    await page.getByRole('button', { name: 'Upload track file' }).click();
+    await page.getByRole('button', { name: 'Upload file' }).click();
     const collapse = page.getByRole('button', { name: 'Collapse upload form' });
     await collapse.focus();
     await expect(collapse).toBeFocused();
@@ -339,7 +339,7 @@ test('focused import collapse keeps its title unobscured on a narrow phone', asy
         return element.contains(document.elementFromPoint(box.right - 1, box.y + box.height / 2));
     })).toBe(true);
     await collapse.press('Enter');
-    await expect(page.getByRole('button', { name: 'Upload track file' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Upload file' })).toBeFocused();
 });
 
 for (const [width, height] of [[568, 320], [640, 360], [844, 390]]) {
@@ -349,7 +349,7 @@ for (const [width, height] of [[568, 320], [640, 360], [844, 390]]) {
         const backward = browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab';
         await page.setViewportSize({ width, height });
         await openMap(page);
-        await page.getByRole('button', { name: 'Upload track file' }).press('Enter');
+        await page.getByRole('button', { name: 'Upload file' }).press('Enter');
         await page.getByLabel('Choose GPX or KML track').setInputFiles({
             name: 'River.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from('<gpx/>'),
         });
@@ -452,7 +452,7 @@ for (const [width, height] of [[320, 568], [1024, 550], [1440, 900]]) {
         await expect(selected).toBeInViewport({ ratio: 1 });
         expect(await selected.evaluate(el => getComputedStyle(el).backgroundColor))
             .not.toBe(await dialog.getByRole('option').first().evaluate(el => getComputedStyle(el).backgroundColor));
-        await expectTarget(dialog.getByRole('button', { name: 'Cancel' }));
+        await expectTarget(dialog.getByRole('button', { name: width === 320 ? 'Cancel' : 'Esc' }));
         await dialog.getByRole('button', { name: 'Clear search query' }).click();
         await expect(field).toBeFocused();
         expect((await dialog.boundingBox())!.height).toBeCloseTo(box.height);
@@ -502,4 +502,19 @@ test('Escape dismisses Spotlight while a retry is still in flight', async ({ pag
     } finally {
         release();
     }
+});
+
+test('Spotlight keeps the highlighted result and dialog during text composition', async ({page}) => {
+    await openMap(page);
+    await page.keyboard.press('/');
+    const field = page.getByRole('textbox', {name:'Search tracks by name'});
+    await field.fill('лес');
+    await expect(page.getByRole('option')).toHaveCount(14);
+    for (const key of ['ArrowDown','Enter','Escape']) {
+        await field.dispatchEvent('keydown', {key, isComposing:true});
+        await expect(field).toBeFocused();
+        await expect(field).toHaveAttribute('aria-activedescendant','search-result-0');
+    }
+    await field.press('ArrowDown');
+    await expect(field).toHaveAttribute('aria-activedescendant','search-result-1');
 });

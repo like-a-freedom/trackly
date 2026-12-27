@@ -16,7 +16,7 @@ for (const fixture of [
     await page.addInitScript(value => localStorage.setItem('trackly_session_id', value), session);
     try {
         await page.goto(origin);
-        await page.getByRole('button', { name: 'Upload track file', exact: true }).click();
+        await page.getByRole('button', { name: 'Upload file', exact: true }).click();
         await page.getByLabel('Choose GPX or KML track', { exact: true }).setInputFiles({ name: fixture.name, mimeType: fixture.type, buffer });
         await page.getByLabel('Track name', { exact: true }).fill(`Source acceptance ${session}`);
         await page.getByRole('checkbox', { name: 'Hiking', exact: true }).check();
@@ -41,7 +41,7 @@ for (const fixture of [
             expect(data.geom_geojson.coordinates[0]).toHaveLength(1948);
         }
         await page.reload();
-        await page.getByRole('button', { name: 'Upload track file', exact: true }).click();
+        await page.getByRole('button', { name: 'Upload file', exact: true }).click();
         await page.getByLabel('Choose GPX or KML track', { exact: true }).setInputFiles({ name: fixture.name, mimeType: fixture.type, buffer });
         await page.getByRole('checkbox', { name: 'Hiking', exact: true }).check();
         const duplicateUpload = page.waitForResponse(r => r.url().endsWith('/api/tracks/upload') && r.request().method() === 'POST');

@@ -178,7 +178,7 @@ describe('HomeView', () => {
         it('should show expand button in collapsed state', () => {
             const compactButton = wrapper.find('.upload-button-compact');
             expect(compactButton.exists()).toBe(true);
-            expect(compactButton.attributes('aria-label')).toBe('Upload track file');
+            expect(compactButton.attributes('aria-label')).toBe('Upload file');
         });
 
         it('should show upload icon in compact state', () => {
