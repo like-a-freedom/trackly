@@ -329,6 +329,7 @@ describe('AccountView', () => {
                     body: JSON.stringify({ is_public: false }), // Toggle from true to false
                 })
             );
+            expect(wrapper.find('[role="status"]').text()).toContain('Morning Run is now private.');
         });
     });
 

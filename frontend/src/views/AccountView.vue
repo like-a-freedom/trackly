@@ -358,7 +358,7 @@
           <p v-if="bulkOps.error.value" class="bulk-error text-sm text-danger" role="alert">{{ bulkOps.error.value }}</p>
         </div>
 
-        <p v-if="bulkOps.success.value" class="bulk-error text-sm text-muted" role="status">{{ bulkOps.success.value }}</p>
+        <p v-if="visibilityStatus || bulkOps.success.value" class="bulk-error text-sm text-muted" role="status">{{ visibilityStatus || bulkOps.success.value }}</p>
 
         <div
           v-if="trackList.loading.value"
@@ -662,6 +662,7 @@ const selectShownControl = ref(null);
 const tracksHeading = ref(null);
 
 async function handleBulkAction(event, action) {
+  visibilityStatus.value = '';
   const trigger = event.currentTarget;
   await action();
   // The disabled trigger cannot receive focus until the confirmation has closed.
@@ -688,11 +689,19 @@ function formatDate(dateStr) {
   });
 }
 
+const visibilityStatus = ref('');
+
 async function handleToggleVisibility(track, event) {
   const trigger = event?.currentTarget;
   const row = trigger?.closest('.track-card');
   if (togglingVisibility.value) return;
   togglingVisibility.value = track.id;
+  visibilityStatus.value = '';
+  bulkOps.success.value = null;
+  let focusMoved = false;
+  const noteFocusMove = (event) => {
+    if (event.target !== document.body && event.target !== trigger) focusMoved = true;
+  };
   try {
     if (!track.is_public) {
       const accepted = await confirm({
@@ -703,15 +712,22 @@ async function handleToggleVisibility(track, event) {
       });
       if (!accepted) return;
     }
+    document.addEventListener('focusin', noteFocusMove);
     await trackList.toggleVisibility(track.id, !track.is_public);
+    if (trackList.visibilityError?.value?.trackId !== track.id) {
+      visibilityStatus.value = `${track.name || 'Unnamed Track'} is now ${track.is_public ? 'public' : 'private'}.`;
+    }
   } finally {
     togglingVisibility.value = null;
     await nextTick();
-    if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
+    document.removeEventListener('focusin', noteFocusMove);
+    if (!focusMoved && row?.isConnected && document.activeElement === document.body) {
+      row.querySelector('.visibility-toggle')?.focus({ preventScroll: true });
+    }
   }
   if (trackList.visibilityError?.value?.trackId !== track.id) return;
   await nextTick();
-  if (!row?.isConnected) return;
+  if (focusMoved || !row?.isConnected) return;
   const failure = row.querySelector('.track-visibility-error');
   failure?.focus({ preventScroll: true });
   failure?.scrollIntoView?.({ block: 'nearest' });
@@ -1432,6 +1448,7 @@ onMounted(async () => {
 }
 
 .track-info {
+  min-height: 44px;
   flex: 1;
   min-width: 0;
   cursor: pointer;

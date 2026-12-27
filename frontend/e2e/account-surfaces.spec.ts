@@ -457,6 +457,8 @@ test('visibility failure stays beside the track and retries the visibility actio
     await row.getByRole('button', { name: 'Retry visibility change', exact: true }).click();
     await expect(row.getByRole('alert')).toHaveCount(0);
     await expect(row.getByRole('button', { name: /Make public:/ })).toBeVisible();
+    await expect(row.getByRole('button', { name: /Make public:/ })).toBeFocused();
+    await expect(page.getByRole('status')).toContainText(`${tracks[0].name} is now private.`);
     expect(attempts).toBe(2);
 });
 
@@ -638,6 +640,7 @@ test('single private track publication can be cancelled and confirmed before wri
     const dialog = page.getByRole('dialog', { name: 'Make track public?' });
     await expect(dialog).toContainText('Anyone will be able to view this track.');
     await expect(dialog).toContainText('Evening ride');
+    await expect(dialog).toHaveAccessibleDescription(/Anyone.*Evening ride/);
     expect(writes).toBe(0);
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(control).toBeFocused();
@@ -646,4 +649,56 @@ test('single private track publication can be cancelled and confirmed before wri
     await dialog.getByRole('button', { name: 'Make public', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Public. Make private: Evening ride', exact: true })).toBeVisible();
     expect(writes).toBe(1);
+});
+
+test('visibility completion preserves a deliberate move to search', async ({ page }) => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route('**/api/tracks/*/visibility', async (route) => {
+        await pending;
+        await route.fulfill({ status: 204 });
+    });
+    await page.goto('/account');
+    await page
+        .locator('.track-card')
+        .first()
+        .getByRole('button', { name: /Make private:/ })
+        .click();
+    const search = page.getByRole('textbox', { name: 'Search tracks', exact: true });
+    await search.focus();
+    release();
+    await expect(page.getByRole('status')).toContainText(`${tracks[0].name} is now private.`);
+    await expect(search).toBeFocused();
+});
+
+test('a late visibility error does not take focus from the same track checkbox', async ({ page }) => {
+    let respond!: () => void;
+    await page.route('**/api/tracks/*/visibility', async (route) => {
+        await new Promise<void>((resolve) => { respond = resolve; });
+        await route.fulfill({ status: 503 });
+    });
+    await page.goto('/account');
+    const row = page.locator('.track-card').first();
+    const checkbox = row.getByRole('checkbox');
+    for (const name of [/Make private:/, /Retry visibility change/]) {
+        const request = page.waitForRequest('**/api/tracks/*/visibility');
+        await row.getByRole('button', { name }).click();
+        await request;
+        await expect(row.getByRole('alert')).toHaveCount(0);
+        await checkbox.press('Space');
+        await expect(checkbox).toBeFocused();
+        respond();
+        await expect(row.getByRole('alert')).toContainText('Could not change visibility');
+        await expect(checkbox).toBeFocused();
+    }
+});
+
+test('desktop track links provide a full 44px target', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/account');
+    const link = page.locator('.track-card .track-info').last();
+    const rect = await link.boundingBox();
+    expect(rect!.height).toBeGreaterThanOrEqual(44);
 });

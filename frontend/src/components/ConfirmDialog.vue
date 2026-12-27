@@ -8,7 +8,7 @@
       <div
         ref="dialogElement"
         class="dialog ui-surface"
-        :aria-describedby="messageId"
+        :aria-describedby="items?.length === 1 ? `${messageId} ${messageId}-items` : messageId"
         role="dialog"
         aria-modal="true"
         :aria-label="title || 'Confirm action'"
@@ -26,7 +26,7 @@
           <p :id="messageId" class="dialog-message">
             {{ message }}
           </p>
-          <ul v-if="items?.length" class="mt-2 mb-0 ps-5 text-sm">
+          <ul v-if="items?.length" :id="`${messageId}-items`" class="mt-2 mb-0 ps-5 text-sm">
             <li v-for="(item, index) in items" :key="index" class="mt-1">{{ item }}</li>
           </ul>
         </div>
