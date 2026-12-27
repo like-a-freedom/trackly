@@ -689,12 +689,25 @@ function formatDate(dateStr) {
 }
 
 async function handleToggleVisibility(track, event) {
-  const row = event?.currentTarget?.closest('.track-card');
+  const trigger = event?.currentTarget;
+  const row = trigger?.closest('.track-card');
+  if (togglingVisibility.value) return;
   togglingVisibility.value = track.id;
   try {
+    if (!track.is_public) {
+      const accepted = await confirm({
+        title: 'Make track public?',
+        message: 'Anyone will be able to view this track. You can make it private again from your account.',
+        items: [track.name || 'Unnamed Track'],
+        confirmText: 'Make public',
+      });
+      if (!accepted) return;
+    }
     await trackList.toggleVisibility(track.id, !track.is_public);
   } finally {
     togglingVisibility.value = null;
+    await nextTick();
+    if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
   }
   if (trackList.visibilityError?.value?.trackId !== track.id) return;
   await nextTick();

@@ -295,6 +295,21 @@ describe('AccountView', () => {
             expect(visibilityButtons[1].text()).toContain('Private');
         });
 
+        it('explains single-track publication before writing and preserves it when cancelled', async () => {
+            mockConfirmFn.mockResolvedValue(false);
+            const wrapper = mount(AccountView);
+            await flushPromises();
+            mockHttp.mockClear();
+            await wrapper.findAll('.visibility-toggle')[1].trigger('click');
+            await flushPromises();
+            expect(mockConfirmFn).toHaveBeenCalledWith(expect.objectContaining({
+                title: 'Make track public?', items: ['Evening Walk'],
+                message: 'Anyone will be able to view this track. You can make it private again from your account.',
+                confirmText: 'Make public',
+            }));
+            expect(mockHttp).not.toHaveBeenCalled();
+        });
+
         it('calls API to toggle visibility when clicked', async () => {
             const wrapper = mount(AccountView);
             await flushPromises();

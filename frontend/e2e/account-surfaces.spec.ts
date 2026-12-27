@@ -489,6 +489,7 @@ for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 568 }
         await page.goto('/account');
         const row = page.locator('.track-card').last();
         await row.getByRole('button', { name: /Make public:/ }).click();
+        await page.getByRole('dialog', { name: 'Make track public?' }).getByRole('button', { name: 'Make public', exact: true }).click();
         const failure = row.getByRole('alert');
         await expect(failure).toContainText('Could not change visibility. Please retry.');
         await expect(failure).toBeInViewport({ ratio: 1 });
@@ -497,6 +498,7 @@ for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 568 }
         await expect(retry).toBeInViewport({ ratio: 1 });
         await page.screenshot({ path: info.outputPath('account-feedback.png'), animations: 'disabled' });
         await retry.click();
+        await page.getByRole('dialog', { name: 'Make track public?' }).getByRole('button', { name: 'Make public', exact: true }).click();
         await expect(failure).toHaveCount(0);
         expect(attempts).toBe(2);
     });
@@ -623,3 +625,25 @@ for(const width of [390,1280]) {
   }
  });
 }
+
+test('single private track publication can be cancelled and confirmed before writing', async ({ page }) => {
+    let writes = 0;
+    await page.route('**/api/tracks/*/visibility', (route) => {
+        writes++;
+        return route.fulfill({ status: 204 });
+    });
+    await page.goto('/account');
+    const control = page.getByRole('button', { name: 'Private. Make public: Evening ride', exact: true });
+    await control.click();
+    const dialog = page.getByRole('dialog', { name: 'Make track public?' });
+    await expect(dialog).toContainText('Anyone will be able to view this track.');
+    await expect(dialog).toContainText('Evening ride');
+    expect(writes).toBe(0);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(control).toBeFocused();
+    expect(writes).toBe(0);
+    await control.click();
+    await dialog.getByRole('button', { name: 'Make public', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Public. Make private: Evening ride', exact: true })).toBeVisible();
+    expect(writes).toBe(1);
+});
