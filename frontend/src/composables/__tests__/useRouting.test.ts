@@ -249,3 +249,17 @@ describe('useRouting', () => {
         });
     });
 });
+
+it('discards an edit cancelled before WASM finishes initializing', async () => {
+    let finish;
+    const loadWasm = () => new Promise(resolve=>{finish=resolve;});
+    const loadGraph = vi.fn();
+    const routing = useRouting({loadWasm,loadGraph});
+    const pending = routing.prepareRoads([[50,30],[50,31]]);
+    routing.cancelArea();
+    finish({FastPathsRouter:class {}});
+    await pending;
+    expect(loadGraph).not.toHaveBeenCalled();
+    expect(routing.graphLoading.value).toBe(false);
+    expect(routing.graphError.value).toBeNull();
+});

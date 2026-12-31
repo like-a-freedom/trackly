@@ -1,8 +1,14 @@
 # Local routing data
 
-Coverage: Dmitrov–Pravdinsky, Moscow region, bbox south/west/north/east
+Bundled coverage: Dmitrov–Pravdinsky, Moscow region, bbox south/west/north/east
 `55.95,37.30,56.48,38.03`. Six profiles: hiking, walking, running, cycling,
-MTB, driving. The UI identifies coverage and rejects points outside it.
+MTB, driving. Outside these bounds, Auto requests highway geometry from
+Overpass in overlapping windows along the route. A browser worker merges
+shared OSM nodes before building one Fast Paths graph. The worker and
+offline builder share `wasm/fast_paths_wasm/src/builder.rs`. Run
+`bun run build:wasm` from frontend after changing Rust. Deploy the matching
+JS and WASM files together. See [browser routing](../../../docs/adr/0050-browser-road-graphs.md)
+for request limits, caching and privacy.
 
 The default download uses the VK Overpass mirror and retries other public
 mirrors on failure. If all attempts fail, the build stops. Supply a complete

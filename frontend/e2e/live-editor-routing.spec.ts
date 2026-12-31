@@ -94,7 +94,7 @@ test('editor routes fast clicks on the real road pack, one straight leg and keyb
     await expect.poll(async () => (await readDraft(page, 4)).track.segments[0]).toEqual(continued);
 });
 
-test('out-of-coverage routing keeps the first point and offers Straight', async ({ page }) => {
+test('unavailable road extracts keep the first point and offer Straight', async ({ page }) => {
     await page.addInitScript(() =>
         localStorage.setItem('trackly_map_position', JSON.stringify({ center: [50, 30] })),
     );
@@ -108,10 +108,12 @@ test('out-of-coverage routing keeps the first point and offers Straight', async 
         if (test.info().project.use.hasTouch) await map.tap({ position });
         else await map.click({ position });
     };
+    await expect(page.getByText('Loading roads…')).toHaveCount(0);
+    await page.context().setOffline(true);
     await add(0.35);
     await add(0.65);
     const warning = page.getByTestId('route-unavailable');
-    await expect(warning).toContainText('Road routing only covers');
+    await expect(warning).toContainText('Could not load roads here');
     await expect(page.getByTestId('top-bar-save')).toBeDisabled();
     await warning.getByRole('button', { name: 'Draw straight' }).click();
     await add(0.65);

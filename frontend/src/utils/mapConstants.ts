@@ -38,3 +38,14 @@ export const POLYLINE_OPACITY_ACTIVE = 1;
 export const POLYLINE_OPACITY_HOVER_DIM = 0.75;
 export const POLYLINE_OPACITY_SELECTED_DETAIL = 1;
 export const POLYLINE_OPACITY_DEFAULT = 0.85;
+
+/** The map and its initial road pack must use the same starting position. */
+export function editorMapCenter(): [number, number] {
+    try {
+        const center = JSON.parse(localStorage.getItem('trackly_map_position') ?? 'null')?.center;
+        if (Array.isArray(center) && center.length === 2 && center.every(Number.isFinite)) {
+            return [center[0], center[1]];
+        }
+    } catch { /* Local storage may be unavailable. */ }
+    return [56.04028, 37.83185];
+}

@@ -397,6 +397,7 @@ import {
   LCircleMarker,
   LTooltip,
 } from "@vue-leaflet/vue-leaflet";
+import { editorMapCenter } from "../utils/mapConstants";
 import { getLatLngFromTouch } from "../utils/touch.js";
 import { OPTIMIZED_MAP_OPTIONS } from "../utils/mapPerformance.js";
 import { downsamplePoints } from "../utils/trackGeometry.js";
@@ -457,11 +458,7 @@ const emit = defineEmits([
 
 const mapRef = ref(null);
 const mapInstance = ref(null);
-const mapCenter = ref([56.04028, 37.83185]);
-try {
-  const position = JSON.parse(localStorage.getItem('trackly_map_position') ?? 'null');
-  if (Array.isArray(position?.center) && position.center.length === 2 && position.center.every(Number.isFinite)) mapCenter.value = position.center;
-} catch { /* Use the shared default when stored position is invalid. */ }
+const mapCenter = ref(editorMapCenter());
 const mapZoom = ref(14);
 const mapOptions = {
   ...OPTIMIZED_MAP_OPTIONS,

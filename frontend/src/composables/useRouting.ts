@@ -1,3 +1,5 @@
+import { buildArea } from './roadArea';
+import { covers, roadAreas, type Area, type RoadPoint } from './roadWindows';
 import { ref, type Ref } from 'vue';
 import { openDB, type IDBPDatabase } from 'idb';
 import { haversineDistance } from '../utils/haversine';
@@ -77,7 +79,6 @@ interface WasmModule {
     FastPathsRouter?: new (graphBytes: Uint8Array) => {
         calc_path(from: number, to: number): number[];
     };
-    validate_graph_bytes?: (bytes: Uint8Array) => Promise<void>;
     default?: () => Promise<void>;
 }
 
@@ -203,12 +204,15 @@ function resolveGraphFiles({ mode, manifest }: { mode: string; manifest: Record<
     };
 }
 
-async function loadGraphData(mode: string, onProgress: ((pct: number) => void) | null): Promise<GraphData> {
-    const db = await openGraphDb();
-    const manifest = await fetchManifest();
+function manifestCoverage(manifest: Record<string, unknown> | null) {
     const rawCoverage = manifest?.coverage as { name?: unknown; bounds?: unknown } | undefined;
-    const coverage = typeof rawCoverage?.name === 'string' && Array.isArray(rawCoverage.bounds) && rawCoverage.bounds.length === 4 && rawCoverage.bounds.every(n => typeof n === 'number' && Number.isFinite(n))
+    return typeof rawCoverage?.name === 'string' && Array.isArray(rawCoverage.bounds) && rawCoverage.bounds.length === 4 && rawCoverage.bounds.every(n => typeof n === 'number' && Number.isFinite(n))
         ? { name: rawCoverage.name, bounds: rawCoverage.bounds as number[] } : null;
+}
+
+async function loadGraphData(mode: string, onProgress: ((pct: number) => void) | null, manifest: Record<string, unknown> | null = null): Promise<GraphData> {
+    const db = await openGraphDb();
+    const coverage = manifestCoverage(manifest);
     const files = resolveGraphFiles({ mode, manifest });
     const cacheKey = `${GRAPH_REGION}_${mode}_${files.version || GRAPH_VERSION}`;
     const cached = await db.get(GRAPH_STORE, cacheKey) as CachedGraphData | undefined;
@@ -305,7 +309,7 @@ interface UseRoutingOptions {
     loadGraph?: typeof loadGraphData;
 }
 
-export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGraph = loadGraphData }: UseRoutingOptions = {}) {
+export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGraph }: UseRoutingOptions = {}) {
     /** Current routing mode: 'manual' | 'auto' */
     const mode: Ref<RoutingMode> = ref('auto');
 
@@ -350,18 +354,56 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
     /** Last routing timing metrics. */
     const lastRouteMetrics: Ref<RouteMetrics> = ref({ snapMs: 0, routeMs: 0, totalMs: 0 });
 
-    let router: { calc_path(from: number, to: number): number[] } | null = null;
+    let router: { free?(): void; calc_path(from: number, to: number): number[] } | null = null;
     let nodeCoords: Float32Array | Float64Array | null = null;
     let spatialIndex: SpatialIndex | null = null;
     let surfaceByNode: Uint8Array | Uint16Array | null = null;
     let loadGeneration = 0;
 
-    async function ensureGraphLoaded(): Promise<void> {
-        if (graphReady.value || graphLoading.value) return;
+    let manifest: Record<string, unknown> | null = null;
+    let center: RoadPoint | undefined;
+    let lastAreas: Area[] = [];
+    let pendingArea: AbortController | undefined;
+    const areaError = ref('');
+    const onDemand = ref(false);
+
+    function cancelArea() {
+        if (!pendingArea) return;
+        pendingArea.abort();
+        pendingArea = undefined;
+        loadGeneration++;
+        graphLoading.value = false;
+    }
+
+    function prepareRoads(points: RoadPoint[]) {
+        if (mode.value !== 'auto' || graphLoading.value || !points.length) return;
+        const local = manifestCoverage(manifest);
+        if (graphError.value && (!local || covers(local.bounds, points))) return;
+        if (graphReady.value) {
+            if (onDemand.value) {
+                if (lastAreas.some(area => covers(area, points))) return;
+                // The queue replays a pending click when its graph arrives. A
+                // long leg spans several windows, so no single one covers it.
+                const windows = roadAreas(points);
+                const sameWindows = windows.length === lastAreas.length &&
+                    windows.every((area, i) => area.every((edge, j) => edge === lastAreas[i][j]));
+                if (sameWindows) return;
+            }
+            if (!onDemand.value && (!graphCoverage.value || covers(graphCoverage.value.bounds, points))) return;
+        }
+        return ensureGraphLoaded(points);
+    }
+
+    async function ensureGraphLoaded(points?: RoadPoint[]): Promise<void> {
+        if ((!points && graphReady.value) || graphLoading.value) return;
         if (typeof fetch !== 'function') return;
         const generation = ++loadGeneration;
         const requestedProfile = profile.value;
+        const request = points ? new AbortController() : undefined;
+        pendingArea = request;
+        let areas: Area[] = [];
 
+        areaError.value = '';
         graphLoading.value = true;
         graphError.value = null;
         graphProgress.value = 0;
@@ -380,27 +422,67 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
                 throw new Error('Routing WASM module is unavailable');
             }
 
-            const { graphBytes, nodeBytes, nodesFormat, surfacesBytes, surfacesFormat, coverage } = await loadGraph(
-                requestedProfile,
-                updateProgress
-            );
-            const graphArray = new Uint8Array(graphBytes);
-
-            if (typeof wasm.validate_graph_bytes === 'function') {
-                await wasm.validate_graph_bytes(graphArray);
+            if (!loadGraph && !manifest) {
+                const loaded = await fetchManifest();
+                if (generation !== loadGeneration) return;
+                manifest = loaded;
+            }
+            const bundled = manifestCoverage(manifest);
+            const requested = points ?? (center ? [center] : []);
+            const outside = bundled && !covers(bundled.bounds, requested);
+            let data: GraphData;
+            if (outside || (points && !manifest && !loadGraph)) {
+                if (!points || !request) {
+                    onDemand.value = true;
+                    return;
+                }
+                const known = lastAreas.find(area => covers(area, points));
+                areas = known ? [known] : roadAreas(points);
+                if (!areas.length) {
+                    areaError.value = 'Invalid route coordinates.';
+                    return;
+                }
+                const pack = await buildArea(areas, requestedProfile, request.signal, updateProgress);
+                if (generation !== loadGeneration) return;
+                data = {
+                    graphBytes: pack.graph.buffer,
+                    nodeBytes: pack.nodes.buffer,
+                    nodesFormat: 'f64',
+                    surfacesBytes: null,
+                    surfacesFormat: 'u8',
+                    coverage: { name: 'OpenStreetMap', bounds: areas[0] },
+                };
+            } else {
+                data = loadGraph
+                    ? await loadGraph(requestedProfile, updateProgress)
+                    : await loadGraphData(requestedProfile, updateProgress, manifest);
             }
             if (generation !== loadGeneration) return;
-
-            router = new wasm.FastPathsRouter(graphArray);
-            graphCoverage.value = coverage;
-            nodeCoords = parseNodeCoords(nodeBytes, nodesFormat);
-            spatialIndex = buildSpatialIndex(nodeCoords);
-            surfaceByNode = parseSurfaceData(surfacesBytes, surfacesFormat);
-
+            const graphArray = new Uint8Array(data.graphBytes);
+            const coords = parseNodeCoords(data.nodeBytes, data.nodesFormat);
+            const index = buildSpatialIndex(coords);
+            const next = new wasm.FastPathsRouter(graphArray);
+            router?.free?.();
+            router = next;
+            graphCoverage.value = data.coverage;
+            nodeCoords = coords;
+            spatialIndex = index;
+            surfaceByNode = parseSurfaceData(data.surfacesBytes, data.surfacesFormat);
+            onDemand.value = areas.length > 0;
+            lastAreas = areas;
+            if (points) center = points[0];
             graphReady.value = true;
             graphProgress.value = 100;
         } catch (e: unknown) {
             if (generation !== loadGeneration) return;
+            if (areas.length) {
+                areaError.value = e instanceof Error && e.message === 'empty'
+                    ? 'No roads for this activity here. Try another point or draw straight.'
+                    : e instanceof Error && e.message === 'dense'
+                        ? 'Too many roads. Choose a closer point.'
+                        : 'Could not load roads here. Try again or draw straight.';
+                return;
+            }
             graphReady.value = false;
             // Never surface the raw JS message. A failed dynamic import of the
             // WASM bundle reads as "Failed to fetch dynamically imported
@@ -409,7 +491,10 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
             graphError.value = describeGraphError(e);
             graphProgress.value = 0;
         } finally {
-            if (generation === loadGeneration) graphLoading.value = false;
+            if (generation === loadGeneration) {
+                pendingArea = undefined;
+                graphLoading.value = false;
+            }
         }
     }
 
@@ -417,6 +502,8 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
         if (!nodeCoords || !spatialIndex) return null;
         const { cells, cellSize } = spatialIndex;
         const maxCellOffset = Math.ceil((maxDistanceM / 111000) / cellSize);
+        const longitudeScale = Math.max(0.01, Math.cos(lat * Math.PI / 180));
+        const maxLongitudeOffset = Math.ceil(maxDistanceM / (111000 * cellSize * longitudeScale));
         const baseLat = Math.floor(lat / cellSize);
         const baseLng = Math.floor(lng / cellSize);
 
@@ -424,7 +511,7 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
         let bestDist = Infinity;
 
         for (let dx = -maxCellOffset; dx <= maxCellOffset; dx++) {
-            for (let dy = -maxCellOffset; dy <= maxCellOffset; dy++) {
+            for (let dy = -maxLongitudeOffset; dy <= maxLongitudeOffset; dy++) {
                 const key = `${baseLat + dx}:${baseLng + dy}`;
                 const candidates = cells.get(key);
                 if (!candidates) continue;
@@ -487,7 +574,9 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
         const coverage = graphCoverage.value;
         if (coverage) {
             const [south, west, north, east] = coverage.bounds;
-            if ([from, to].some(point => point.lat < south || point.lat > north || point.lng < west || point.lng > east)) {
+            if ([from, to].some(point => onDemand.value
+                ? !lastAreas.some(area => covers(area, [[point.lat, point.lng]]))
+                : point.lat < south || point.lat > north || point.lng < west || point.lng > east)) {
                 onNotAvailable?.(`Road routing only covers ${coverage.name}.`);
                 return null;
             }
@@ -585,6 +674,7 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
 
     function setMode(newMode: string): void {
         if (newMode === 'manual' || newMode === 'auto') {
+            if (newMode === 'manual') cancelArea();
             mode.value = newMode;
             if (newMode === 'auto' && autoLoad) {
                 ensureGraphLoaded();
@@ -593,17 +683,17 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
     }
 
     function toggleMode(): void {
-        mode.value = mode.value === 'manual' ? 'auto' : 'manual';
-        if (mode.value === 'auto' && autoLoad) {
-            ensureGraphLoaded();
-        }
+        setMode(mode.value === 'manual' ? 'auto' : 'manual');
     }
 
     function setProfile(newProfile: string): void {
         const validProfiles: RoutingProfile[] = ['hiking', 'walking', 'running', 'cycling', 'mtb', 'driving'];
         if (validProfiles.includes(newProfile as RoutingProfile)) {
             if (newProfile === profile.value) return;
+            cancelArea();
             loadGeneration++;
+            graphCoverage.value = null;
+            router?.free?.();
             graphReady.value = false;
             graphLoading.value = false;
             graphProgress.value = 0;
@@ -621,7 +711,8 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
         }
     }
 
-    function initialize(): void {
+    function initialize(initialCenter?: RoadPoint): void {
+        center = initialCenter;
         if (autoLoad && mode.value === 'auto') {
             ensureGraphLoaded();
         }
@@ -660,6 +751,10 @@ export function useRouting({ autoLoad = true, loadWasm = loadWasmModule, loadGra
         setProfile,
         initialize,
         ensureGraphLoaded,
+        prepareRoads,
+        cancelArea,
+        areaError,
+        onDemand,
         __setTestGraph,
     };
 }

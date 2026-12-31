@@ -105,7 +105,10 @@ export function useTrackWaypoints(ctx: WaypointEditorContext): WaypointOperation
 
             if (routeData && routeData.points.length >= 2) {
                 const route = routeData.points;
-                if (geometry.totalPoints.value + route.length - 1 > MAX_TRACK_POINTS) return false;
+                if (geometry.totalPoints.value + route.length - 1 > MAX_TRACK_POINTS) {
+                    onRoutingNotAvailable?.('This leg would exceed 100,000 points. Save this track and start another.');
+                    return false;
+                }
                 saveUndoState();
                 seg.surfaceTypes ??= [];
                 seg.surfaceTypes.length = Math.min(seg.surfaceTypes.length, seg.points.length);

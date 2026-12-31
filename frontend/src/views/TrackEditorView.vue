@@ -7,7 +7,7 @@
       :total-points="editor.totalPoints.value"
       :suggested-track-name="editor.suggestedTrackName?.value"
       :save-reason="saveReason"
-      :can-save="editor.canSave.value && !pendingPoints.length"
+      :can-save="editor.canSave.value && !pendingPoints.length && !preparingEdit"
       :can-undo="editor.canUndo.value || !!pendingPoints.length"
       :can-redo="editor.canRedo.value"
       @undo="handleUndo"
@@ -23,7 +23,7 @@
       :show-distance-markers="showDistanceMarkers"
       :graph-error="editor.routing.graphError.value"
       :point-error="routeError"
-      :graph-coverage="editor.routing.graphCoverage?.value?.name ?? ''"
+      :graph-coverage="roadCoverage"
       @save="handleSave"
       @export="handleExport"
       @set-snap-to-road-mode="editor.setSnapToRoadMode"
@@ -100,7 +100,7 @@
             <TrackEditorPointControls
               :key="editor.activeSegmentIndex.value"
               :selected-point-index="selectedPoint?.segIndex === editor.activeSegmentIndex.value ? selectedPoint.pointIndex : undefined"
-              :can-reroute="editor.routing.mode.value === 'auto' && editor.routing.graphReady?.value"
+              :can-reroute="canReroute"
               :routing-profile="editor.routing.profile.value"
               @reorder="handleReorder"
               @reroute="handleReroute"
@@ -182,7 +182,7 @@
               :routing-mode="editor.routing.mode.value"
               :routing-profile="editor.routing.profile.value"
               :follow-activity="editor.followActivity?.value"
-              :graph-coverage="editor.routing.graphCoverage?.value?.name"
+              :graph-coverage="roadCoverage"
               @set-tool="handleTool"
               @set-routing-profile="editor.setRoutingProfile"
               @toggle-poi-mode="handlePoiMode"
@@ -309,6 +309,7 @@
 
 <script setup lang="ts">
 import { validateTrackName } from '@/domain/trackMetadata';
+import { editorMapCenter } from "@/utils/mapConstants";
 import type { LatLngTuple, Poi } from "@/types";
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
@@ -414,12 +415,17 @@ const segmentStarts = computed(() => {
   }
   return starts;
 });
+const roadCoverage = computed(() => editor.routing.graphCoverage?.value?.name ??
+  (editor.routing.onDemand?.value ? "On demand" : ""));
+const canReroute = computed(() => editor.routing.mode.value === "auto" &&
+  !editor.routing.graphLoading.value && (editor.routing.graphReady.value || !!editor.routing.onDemand?.value));
+const preparingEdit = ref(false);
 const pendingPoints = ref<[number,number,boolean][]>([]);
 const routeError = ref("");
 const saveReason = computed(() => {
   const nameError = validateTrackName(editor.trackName.value);
   if (nameError) return nameError;
-  if (pendingPoints.value.length) return "Waiting for road routing";
+  if (pendingPoints.value.length || preparingEdit.value) return "Waiting for road routing";
   if (editor.loading?.value) return "Loading track…";
   if (editor.loadFailed?.value) return "Reload the track before saving";
   if (editor.canSave.value) return "";
@@ -443,8 +449,11 @@ const drawingHint = computed(() => {
     return fragmentInfo.value?.complete ? "Open Tools to edit this section" : "Choose two points on the route";
   if (editor.routing.mode.value === "auto") {
     if (editor.routing.graphError.value) return "";
-    if (editor.routing.graphLoading.value)
+    if (editor.routing.graphLoading.value) {
+      const progress = editor.routing.graphProgress?.value;
+      if (editor.routing.onDemand?.value && progress && progress < 100) return `Preparing roads… ${progress}%`;
       return pendingPoints.value.length ? "Calculating route…" : "Loading roads…";
+    }
   }
   return editor.totalPoints.value >= 2 ? saveReason.value : "";
 });
@@ -509,8 +518,56 @@ function handlePointFocus(index: number) {
   const global = findGlobalIndexBySegment(editor.activeSegmentIndex.value, index);
   if (global !== null) setKeyboardFocusByIndex(global);
 }
-function handleReorder(index: number, direction: -1 | 1) {
+// Keep the geometry transaction synchronous. Only fetch the roads needed by
+// the changed legs, and discard the edit if the user moved on in the meantime.
+async function roadsForEdit(segIndex: number, points: LatLngTuple[]) {
+  if (editor.routing.mode.value !== "auto" || points.length < 2) return true;
+  if (editor.routing.graphLoading.value || pendingPoints.value.length) {
+    showToast("Wait for roads to load.", "info");
+    return false;
+  }
+  routeError.value = "";
+  const task = editor.routing.prepareRoads?.(points);
+  if (!task) return true;
+  preparingEdit.value = true;
+  const seg = editor.segments.value[segIndex];
+  let stale = false;
+  const stop = watch([editor.activeSegmentIndex, editor.routing.mode, editor.routing.profile,
+    editor.editorMode, () => editor.segments.value[segIndex], () => seg.points, () => seg.points.length,
+    () => seg.waypoints, () => seg.waypoints.length], () => { stale = true; }, {flush:"sync"});
+  try {
+    await task;
+    if (stale || !preparingEdit.value) return false;
+    if (editor.routing.areaError.value) routeError.value = editor.routing.areaError.value;
+    return !editor.routing.areaError.value && editor.routing.graphReady.value;
+  } finally {
+    stop();
+    preparingEdit.value = false;
+  }
+}
+
+function adjacentRoads(segIndex: number, index: number, replacement?: LatLngTuple, insert = false) {
+  const seg = editor.segments.value[segIndex];
+  const next = seg.waypoints.find(i => i > index);
+  let prev: number | undefined;
+  for (const i of seg.waypoints) {
+    if (i > index || (!insert && i === index)) break;
+    prev = i;
+  }
+  if (!insert && !seg.waypoints.includes(index)) return [];
+  return [...(prev === undefined ? [] : [seg.points[prev]]), ...(replacement ? [replacement] : []),
+    ...(next === undefined ? [] : [seg.points[next]])];
+}
+
+async function handleReorder(index: number, direction: -1 | 1) {
   const position = activeSegment.value.waypoints.indexOf(index);
+  const start = Math.min(position, position + direction);
+  const seg = activeSegment.value;
+  if (position < 0 || start < 0 || start + 1 >= seg.waypoints.length) return;
+  const order = seg.waypoints.slice();
+  [order[start], order[start + 1]] = [order[start + 1], order[start]];
+  if (!await roadsForEdit(editor.activeSegmentIndex.value,
+    order.slice(Math.max(0, start - 1), start + 3).map(i => seg.points[i]))) return;
   if (editor.reorderWaypoint(editor.activeSegmentIndex.value, index, direction)) {
     const next = activeSegment.value.waypoints[position + direction];
     if (next !== undefined) handlePointFocus(next);
@@ -520,7 +577,7 @@ function handleReorder(index: number, direction: -1 | 1) {
 }
 async function handleReroute() {
   if ((activeSegment.value?.waypoints.length ?? 0) < 2) return showToast("Add two route points first.", "info");
-  if (editor.routing.mode.value !== "auto" || !editor.routing.graphReady.value)
+  if (!canReroute.value)
     return showToast("Select Auto and wait for roads to load.", "info");
   const index = editor.activeSegmentIndex.value;
   const profile = editor.routing.profile.value;
@@ -537,12 +594,19 @@ async function handleReroute() {
   )
     return;
   if (editor.routing.profile.value !== profile || index !== editor.activeSegmentIndex.value) return;
+  const seg = activeSegment.value;
+  if (!await roadsForEdit(index, seg.waypoints.map(i => seg.points[i]))) return;
   if (!editor.rerouteSegment(index))
     showToast("Could not connect all points. The existing line is unchanged.", "warning");
 }
 function handleUndo() {
-  if (pendingPoints.value.length) pendingPoints.value.pop();
-  else editor.handleUndo();
+  if (!discardPendingPoint()) editor.handleUndo();
+}
+function discardPendingPoint() {
+  if (!pendingPoints.value.length) return false;
+  pendingPoints.value.pop();
+  if (!pendingPoints.value.length) editor.routing.cancelArea?.();
+  return true;
 }
 // Keep fast clicks while a road pack is downloading. They belong to this exact
 // mode, profile and endpoint, never to a later segment or a restored draft.
@@ -556,6 +620,7 @@ watch(
     poiMode,
   ],
   () => {
+    editor.routing.cancelArea?.();
     pendingPoints.value = [];
     routeError.value = "";
     if (toastStore.message === "New segment") toastStore.message = "";
@@ -568,7 +633,11 @@ watch(
     if (!pendingPoints.value.length || loading) return;
     const queue = pendingPoints.value;
     pendingPoints.value = [];
-    if (!ready || error) {
+    if (editor.routing.areaError?.value) {
+      routeError.value = editor.routing.areaError.value;
+      return;
+    }
+    if ((!ready && !editor.routing.onDemand?.value) || error) {
       if (error) routeError.value = queue.length > 1 ? "Points not added." : "Point not added.";
       return;
     }
@@ -578,12 +647,17 @@ watch(
   },
 );
 function handleAddWaypoint(lat: number, lng: number, straight = false) {
-  if (editor.loading?.value || editor.loadFailed?.value) return false;
+  if (preparingEdit.value || editor.loading?.value || editor.loadFailed?.value) return false;
   if (
     activeSegment.value?.points.length &&
     (!straight || pendingPoints.value.length) &&
     editor.routing.mode.value === "auto"
   ) {
+    const last = activeSegment.value.points.at(-1)!;
+    if (!straight && !editor.routing.graphLoading.value) {
+      routeError.value = "";
+      editor.routing.prepareRoads?.([last, [lat, lng]]);
+    }
     if (editor.routing.graphLoading.value) {
       pendingPoints.value.push([lat, lng, straight]);
       return true;
@@ -604,7 +678,8 @@ function handleAddWaypoint(lat: number, lng: number, straight = false) {
   return added;
 }
 
-function handleMoveWaypoint(segIndex: number, pointIndex: number, lat: number, lng: number) {
+async function handleMoveWaypoint(segIndex: number, pointIndex: number, lat: number, lng: number) {
+  if (!await roadsForEdit(segIndex, adjacentRoads(segIndex, pointIndex, [lat, lng]))) return;
   const position = editor.segments.value[segIndex]?.waypoints.indexOf(pointIndex);
   const ok = editor.moveWaypoint(segIndex, pointIndex, lat, lng, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
@@ -616,7 +691,8 @@ function handleMoveWaypoint(segIndex: number, pointIndex: number, lat: number, l
   }
 }
 
-function handleDeleteWaypoint(segIndex: number, pointIndex: number) {
+async function handleDeleteWaypoint(segIndex: number, pointIndex: number) {
+  if (!await roadsForEdit(segIndex, adjacentRoads(segIndex, pointIndex))) return;
   const ok = editor.deleteWaypoint(segIndex, pointIndex, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
   });
@@ -628,7 +704,8 @@ function handleDeleteWaypoint(segIndex: number, pointIndex: number) {
   }
 }
 
-function handleInsertWaypoint(segIndex: number, afterIndex: number, lat: number, lng: number) {
+async function handleInsertWaypoint(segIndex: number, afterIndex: number, lat: number, lng: number) {
+  if (!await roadsForEdit(segIndex, adjacentRoads(segIndex, afterIndex, [lat, lng], true))) return;
   const ok = editor.insertWaypoint(segIndex, afterIndex, lat, lng, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
   });
@@ -637,7 +714,8 @@ function handleInsertWaypoint(segIndex: number, afterIndex: number, lat: number,
   }
 }
 
-function handleCutSegment(segIndex: number, afterIndex: number, lat: number, lng: number) {
+async function handleCutSegment(segIndex: number, afterIndex: number, lat: number, lng: number) {
+  if (!await roadsForEdit(segIndex, adjacentRoads(segIndex, afterIndex, [lat, lng], true))) return;
   const ok = editor.cutSegmentAt(segIndex, afterIndex, lat, lng, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
   });
@@ -829,9 +907,11 @@ function handleReverseFragment() {
   }
 }
 
-function handleRerouteFragment() {
+async function handleRerouteFragment() {
   const range = editor.getFragmentRange();
   if (!range) return;
+  const points = editor.segments.value[range.segIndex].points;
+  if (!await roadsForEdit(range.segIndex, [points[range.startIdx], points[range.endIdx]])) return;
   const ok = editor.rerouteFragment(range.segIndex, range.startIdx, range.endIdx, {
     onRoutingNotAvailable: (msg) => showToast(msg, "warning", 5000),
   });
@@ -860,7 +940,9 @@ function handleCloseLoopSameWay() {
   }
 }
 
-function handleCloseLoopDifferentRoute() {
+async function handleCloseLoopDifferentRoute() {
+  const points = activeSegment.value.points;
+  if (points.length < 2 || !await roadsForEdit(editor.activeSegmentIndex.value, [points[0], points.at(-1)!])) return;
   const ok = editor.closeLoopDifferentRoute({
     onRoutingNotAvailable: () => showToast("Routing data not loaded yet — try again.", "warning"),
   });
@@ -1084,8 +1166,7 @@ const shortcutsByKey: Record<string, () => void> = {
   arrowleft: () => navigatePoint(-1),
 };
 function deleteEnd() {
-  if (pendingPoints.value.length) pendingPoints.value.pop();
-  else editor.deleteLastPoint();
+  if (!discardPendingPoint()) editor.deleteLastPoint();
 }
 function navigatePoint(direction: -1 | 1) {
   const count = editor.coordinateData.value?.length || 0;
@@ -1167,7 +1248,7 @@ onMounted(async () => {
 
   checkBrowserSupport();
 
-  editor.routing.initialize();
+  editor.routing.initialize(editorMapCenter());
 
   if (trackId.value) {
     await handleLoadTrack(trackId.value);
@@ -1191,6 +1272,8 @@ async function handleLoadTrack(id: string) {
 }
 
 onBeforeUnmount(() => {
+  preparingEdit.value = false;
+  editor.routing.cancelArea?.();
   document.removeEventListener("keydown", onKeyDown);
   window.removeEventListener("resize", handleResize);
 });

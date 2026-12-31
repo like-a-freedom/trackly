@@ -320,3 +320,18 @@ describe('useTrackWaypoints', () => {
         });
     });
 });
+
+it('explains why a long leg would exceed the track budget without truncating it', () => {
+    const ctx = createMockContext();
+    ctx.routing.mode.value='auto';
+    ctx.geometry.totalPoints=ref(99_999);
+    const before = JSON.stringify(ctx.geometry.segments.value);
+    const report = vi.fn();
+    vi.mocked(ctx.routing.findRouteDetailed).mockReturnValueOnce({
+        points:[[50.002,30.002],[50.003,30.003],[50.004,30.004]],surfaceTypes:[]
+    });
+    expect(useTrackWaypoints(ctx).addWaypoint(50.004,30.004,{onRoutingNotAvailable:report})).toBe(false);
+    expect(report).toHaveBeenCalledWith(expect.stringContaining('100,000'));
+    expect(JSON.stringify(ctx.geometry.segments.value)).toEqual(before);
+    expect(ctx.saveUndoState).not.toHaveBeenCalled();
+});
