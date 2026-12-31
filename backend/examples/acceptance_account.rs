@@ -30,8 +30,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     } else {
         let identity = format!("acceptance-{}", uuid::Uuid::new_v4());
-        let (user, _) = db::upsert_user(
+        let (user, _) = db::upsert_identity(
             &pool,
+            backend::auth::config::GOOGLE_ISSUER,
             &OAuthUser {
                 google_sub: identity.clone(),
                 email: format!("{identity}@example.invalid"),

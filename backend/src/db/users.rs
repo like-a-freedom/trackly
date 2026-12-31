@@ -37,11 +37,6 @@ impl User {
     }
 }
 
-/// Store an identity from Google's trusted issuer.
-pub async fn upsert_user(pool: &Arc<PgPool>, user: &OAuthUser) -> Result<(User, bool)> {
-    upsert_identity(pool, crate::auth::config::GOOGLE_ISSUER, user).await
-}
-
 /// Atomically update only the verified issuer and subject pair.
 pub async fn upsert_identity(
     pool: &Arc<PgPool>,
@@ -92,33 +87,6 @@ pub async fn get_user_by_id(pool: &Arc<PgPool>, user_id: Uuid) -> Result<Option<
         "#,
     )
     .bind(user_id)
-    .fetch_optional(&**pool)
-    .await?;
-
-    Ok(user)
-}
-
-/// Get a user by their Google subject ID.
-pub async fn get_user_by_google_sub(pool: &Arc<PgPool>, google_sub: &str) -> Result<Option<User>> {
-    let user: Option<User> = sqlx::query_as(
-        r#"
-        SELECT
-            user_id AS id,
-            google_sub,
-            email,
-            name,
-            nickname,
-            avatar_url,
-            roles,
-            created_at,
-            updated_at,
-            last_login_at
-        FROM users
-        WHERE google_sub = $1 AND oidc_issuer = $2
-        "#,
-    )
-    .bind(google_sub)
-    .bind(crate::auth::config::GOOGLE_ISSUER)
     .fetch_optional(&**pool)
     .await?;
 

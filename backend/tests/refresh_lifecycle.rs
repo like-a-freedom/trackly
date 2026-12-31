@@ -8,8 +8,9 @@ async fn setup() -> (Arc<sqlx::PgPool>, uuid::Uuid) {
             .unwrap(),
     );
     let suffix = uuid::Uuid::new_v4();
-    let (user, _) = db::upsert_user(
+    let (user, _) = db::upsert_identity(
         &pool,
+        backend::auth::config::GOOGLE_ISSUER,
         &auth::OAuthUser {
             google_sub: suffix.to_string(),
             email: format!("{suffix}@example.invalid"),

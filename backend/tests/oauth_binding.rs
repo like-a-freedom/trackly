@@ -284,10 +284,16 @@ async fn account_identity_is_google_subject_and_never_automatically_linked_by_em
         family_name: None,
         picture: None,
     };
-    let (created, is_new) = backend::db::upsert_user(&pool, &identity).await.unwrap();
+    let (created, is_new) =
+        backend::db::upsert_identity(&pool, backend::auth::config::GOOGLE_ISSUER, &identity)
+            .await
+            .unwrap();
     assert!(is_new);
     identity.email = format!("oidc-updated-{suffix}@example.invalid");
-    let (updated, is_new) = backend::db::upsert_user(&pool, &identity).await.unwrap();
+    let (updated, is_new) =
+        backend::db::upsert_identity(&pool, backend::auth::config::GOOGLE_ISSUER, &identity)
+            .await
+            .unwrap();
     assert!(!is_new);
     assert_eq!(created.id, updated.id);
     assert_eq!(updated.email, identity.email);
@@ -297,10 +303,11 @@ async fn account_identity_is_google_subject_and_never_automatically_linked_by_em
             .unwrap();
     assert!(new);
     assert_ne!(other.id, created.id);
-    let same_google = backend::db::get_user_by_google_sub(&pool, &identity.google_sub)
-        .await
-        .unwrap()
-        .unwrap();
+    let (same_google, is_new) =
+        backend::db::upsert_identity(&pool, backend::auth::config::GOOGLE_ISSUER, &identity)
+            .await
+            .unwrap();
+    assert!(!is_new);
     assert_eq!(same_google.id, created.id);
     sqlx::query("DELETE FROM users WHERE user_id=$1")
         .bind(other.id)
@@ -308,7 +315,8 @@ async fn account_identity_is_google_subject_and_never_automatically_linked_by_em
         .await
         .unwrap();
     identity.google_sub = format!("different-{suffix}");
-    let cannot_link = backend::db::upsert_user(&pool, &identity).await;
+    let cannot_link =
+        backend::db::upsert_identity(&pool, backend::auth::config::GOOGLE_ISSUER, &identity).await;
     sqlx::query("DELETE FROM users WHERE user_id=$1")
         .bind(created.id)
         .execute(&*pool)
