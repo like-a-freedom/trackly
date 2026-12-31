@@ -8,6 +8,7 @@ export EXPECT_EDITOR=true EXPECT_AUTH=false TRACKLY_CADDY_PORT=80
 export COMPOSE_PROJECT_NAME="trackly-upgrade-$$" COMPOSE_FILE="$tmp/compose.json"
 export POSTGRES_DB=fixture POSTGRES_USER=fixture POSTGRES_PASSWORD=fixture
 export TRACKLY_INIT_DB=false TRACKLY_DB_SYSTEM_ID="" FEATURE_EDITOR=true
+export OIDC_ISSUER="" OIDC_CLIENT_ID="" OIDC_CLIENT_SECRET="" OIDC_REDIRECT_URI="" OIDC_DISPLAY_NAME=""
 export GOOGLE_CLIENT_ID="" GOOGLE_CLIENT_SECRET="" JWT_SECRET="" GOOGLE_REDIRECT_URI=""
 prod=${PROD_FILE:-docker-compose.amd64.prod.yaml}
 mount=/var/lib/postgresql

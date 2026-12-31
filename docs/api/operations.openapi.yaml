@@ -24,7 +24,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [auth, editor]
+                required: [auth, editor, google, oidc]
                 properties:
                   auth: { type: boolean }
                   editor: { type: boolean }
+                  google: { type: boolean }
+                  oidc:
+                    type: [object, "null"]
+                    required: [issuer, name]
+                    additionalProperties: false
+                    properties:
+                      issuer: { type: string, format: uri }
+                      name: { type: string }

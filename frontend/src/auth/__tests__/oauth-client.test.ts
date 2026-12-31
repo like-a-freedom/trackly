@@ -173,4 +173,25 @@ describe('oauth-client', () => {
             expect(sessionStorage.getItem('pending_migration_session_id')).toBeNull();
         });
     });
+
+    it('pins custom OIDC to the issuer origin and rejects callbacks on the Google path', async () => {
+        const issuer = 'https://id.example.org/auth/v1';
+        const mock = vi.mocked(fetch);
+        for (const host of ['https://id.example.org.evil.invalid', 'http://id.example.org']) {
+            mock.mockResolvedValueOnce(Response.json({ authorization_url: host + '/authorize?state=s', state: 's' }));
+            await expect(startLogin({ issuer })).rejects.toThrow();
+        }
+        mock.mockResolvedValueOnce(Response.json({ authorization_url: issuer + '/oidc/authorize?state=s', state: 's' }));
+        await startLogin({ issuer });
+        expect(mock).toHaveBeenLastCalledWith('/api/auth/oidc/login', { credentials: 'include' });
+        mock.mockClear();
+        vi.stubGlobal('location', { pathname: '/auth/google/callback' });
+        await expect(handleCallback('abc', 's')).rejects.toThrow('Unexpected sign-in provider');
+        expect(mock).not.toHaveBeenCalled();
+        vi.stubGlobal('location', { pathname: '/auth/oidc/callback' });
+        mock.mockResolvedValueOnce(Response.json({ access_token: 'jwt' }));
+        await handleCallback('abc', 's');
+        expect(mock).toHaveBeenLastCalledWith('/api/auth/oidc/callback', expect.anything());
+        expect(sessionStorage.getItem('oauth_provider')).toBeNull();
+    });
 });

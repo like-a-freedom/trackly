@@ -1,9 +1,4 @@
-//! Google OpenID Connect authorization-code integration using oauth2.
-//!
-//! Implements FR-AUTH-002: OAuth2/OIDC Flow (Google Provider)
-//!
-//! Identity comes from a verified Google ID token; UserInfo enriches the same subject.
-
+//! Authorization code flow for Google and a configured OIDC issuer.
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge,
     PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, TokenUrl, basic::BasicClient,
@@ -12,20 +7,20 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::sync::Arc;
 
-use super::config::get_config;
 use super::errors::AuthError;
+use super::{
+    config::{GOOGLE_ISSUER, Provider, get_config},
+    discovery::{discover, http_client},
+};
 
-/// Google OAuth endpoints.
-const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
-const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 #[derive(Debug, Deserialize, Serialize)]
-struct GoogleTokenFields {
+struct IdTokenFields {
     id_token: Option<String>,
 }
-impl oauth2::ExtraTokenFields for GoogleTokenFields {}
-type GoogleClient = oauth2::Client<
+impl oauth2::ExtraTokenFields for IdTokenFields {}
+type OidcClient = oauth2::Client<
     oauth2::basic::BasicErrorResponse,
-    oauth2::StandardTokenResponse<GoogleTokenFields, oauth2::basic::BasicTokenType>,
+    oauth2::StandardTokenResponse<IdTokenFields, oauth2::basic::BasicTokenType>,
     oauth2::basic::BasicTokenIntrospectionResponse,
     oauth2::StandardRevocableToken,
     oauth2::basic::BasicRevocationErrorResponse,
@@ -40,19 +35,19 @@ pub struct AuthorizationUrl {
     pub nonce: String,
 }
 
-/// Generate an authorization URL for Google OAuth.
+/// Generate an authorization URL for an OIDC provider.
 ///
 /// Returns the URL to redirect the user to, plus PKCE and state values
 /// that must be stored (e.g., in session or cookie) for verification.
-pub fn generate_authorization_url() -> Result<AuthorizationUrl, AuthError> {
-    let config = get_config();
-
-    let auth_url = AuthUrl::new(GOOGLE_AUTH_URL.to_string())
+pub async fn generate_authorization_url(config: &Provider) -> Result<AuthorizationUrl, AuthError> {
+    let http_client = http_client()?;
+    let metadata = discover(config, &http_client).await?;
+    let auth_url = AuthUrl::new(metadata.authorization_endpoint)
         .map_err(|e| AuthError::OAuth2Error(e.to_string()))?;
-    let redirect_url = RedirectUrl::new(config.google_redirect_uri.clone())
+    let redirect_url = RedirectUrl::new(config.redirect_uri.clone())
         .map_err(|e| AuthError::OAuth2Error(e.to_string()))?;
 
-    let client = BasicClient::new(ClientId::new(config.google_client_id.clone()))
+    let client = BasicClient::new(ClientId::new(config.client_id.clone()))
         .set_auth_uri(auth_url)
         .set_redirect_uri(redirect_url);
 
@@ -125,33 +120,35 @@ fn apply_user_info(mut user: OAuthUser, profile: GoogleUserInfo) -> Result<OAuth
 /// # Returns
 /// * `OAuthUser` - Verified user information
 pub async fn exchange_code_for_user(
+    config: &Provider,
     code: &str,
     nonce: &str,
     pkce_verifier: &str,
 ) -> Result<OAuthUser, AuthError> {
-    let config = get_config();
+    let http_client = http_client()?;
+    let metadata = discover(config, &http_client).await?;
+    exchange(config, &metadata, http_client, code, nonce, pkce_verifier).await
+}
 
-    let auth_url = AuthUrl::new(GOOGLE_AUTH_URL.to_string())
+pub(super) async fn exchange(
+    config: &Provider,
+    metadata: &super::discovery::Metadata,
+    http_client: reqwest::Client,
+    code: &str,
+    nonce: &str,
+    pkce_verifier: &str,
+) -> Result<OAuthUser, AuthError> {
+    let token_url = TokenUrl::new(metadata.token_endpoint.clone())
         .map_err(|e| AuthError::OAuth2Error(e.to_string()))?;
-    let token_url = TokenUrl::new(GOOGLE_TOKEN_URL.to_string())
-        .map_err(|e| AuthError::OAuth2Error(e.to_string()))?;
-    let redirect_url = RedirectUrl::new(config.google_redirect_uri.clone())
+    let redirect_url = RedirectUrl::new(config.redirect_uri.clone())
         .map_err(|e| AuthError::OAuth2Error(e.to_string()))?;
 
-    let client = GoogleClient::new(ClientId::new(config.google_client_id.clone()))
-        .set_client_secret(ClientSecret::new(config.google_client_secret.clone()))
-        .set_auth_uri(auth_url)
+    let client = OidcClient::new(ClientId::new(config.client_id.clone()))
+        .set_client_secret(ClientSecret::new(config.client_secret.clone()))
         .set_token_uri(token_url)
         .set_redirect_uri(redirect_url);
 
     let pkce_verifier = PkceCodeVerifier::new(pkce_verifier.to_string());
-
-    // Create HTTP client for oauth2
-    let http_client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| AuthError::OAuth2Error(format!("HTTP client error: {}", e)))?;
 
     // Exchange authorization code for tokens
     let token_result = client
@@ -169,13 +166,12 @@ pub async fn exchange_code_for_user(
         .id_token
         .as_deref()
         .ok_or(AuthError::MissingIdToken)?;
-    let user = super::oidc::verify_google_id_token(
-        id_token,
-        &config.google_client_id,
-        nonce,
-        &http_client,
-    )
-    .await?;
+    let user =
+        super::oidc::verify_id_token(metadata, id_token, &config.client_id, nonce, &http_client)
+            .await?;
+    if config.issuer != GOOGLE_ISSUER {
+        return Ok(user);
+    }
     let profile = http_client
         .get("https://openidconnect.googleapis.com/v1/userinfo")
         .bearer_auth(token_result.access_token().secret())
@@ -192,6 +188,7 @@ pub async fn exchange_code_for_user(
 
 /// Track login attempt for rate limiting.
 pub async fn record_login_attempt(
+    provider: &Provider,
     pool: &Arc<PgPool>,
     ip_address: Option<&str>,
     user_id: Option<uuid::Uuid>,
@@ -200,14 +197,19 @@ pub async fn record_login_attempt(
 ) -> Result<(), AuthError> {
     sqlx::query(
         r#"
-        INSERT INTO login_attempts (ip_address, user_id, success, failure_reason)
-        VALUES ($1::inet, $2, $3, $4)
+        INSERT INTO login_attempts (ip_address, user_id, success, failure_reason, method)
+        VALUES ($1::inet, $2, $3, $4, $5)
         "#,
     )
     .bind(ip_address)
     .bind(user_id)
     .bind(success)
     .bind(failure_reason)
+    .bind(if provider.issuer == GOOGLE_ISSUER {
+        "google_oauth"
+    } else {
+        "oidc"
+    })
     .execute(&**pool)
     .await?;
 
@@ -470,8 +472,7 @@ mod tests {
 
     #[test]
     fn token_response_preserves_id_token_and_supports_missing_token_rejection() {
-        type Response =
-            oauth2::StandardTokenResponse<GoogleTokenFields, oauth2::basic::BasicTokenType>;
+        type Response = oauth2::StandardTokenResponse<IdTokenFields, oauth2::basic::BasicTokenType>;
         let response: Response = serde_json::from_str(
             r#"{"access_token":"access","token_type":"Bearer","id_token":"signed-id"}"#,
         )

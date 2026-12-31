@@ -2,11 +2,12 @@
 //!
 //! This module provides:
 //! - JWT access token generation and validation
-//! - OAuth2/OIDC integration with Google
+//! - OAuth2/OIDC integration with Google and one custom issuer
 //! - Refresh token management with rotation
 //! - Authentication middleware for protected routes
 
 pub mod config;
+mod discovery;
 pub mod errors;
 pub mod jwt;
 pub mod middleware;

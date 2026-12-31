@@ -4,41 +4,77 @@ use std::env;
 use std::sync::LazyLock;
 use tracing::warn;
 
-/// Minimum accepted length, in bytes, of the JWT signing secret.
-///
-/// An HMAC-SHA256 key shorter than the digest adds no security margin. `from_env`
-/// documents this minimum, but nothing enforced it, so a short key was accepted.
+/// Minimum signing key size for HS256.
 const MIN_JWT_SECRET_BYTES: usize = 32;
 
-/// Read an environment variable, treating a blank value as unset.
-///
-/// `env::var` yields `Ok("")` for a variable that is present but empty, so emptiness
-/// must be checked explicitly: a blank credential has to mean "not configured",
-/// never "configured with an empty value". Present-but-blank values are logged,
-/// because silently disabling authentication would hide a misconfiguration.
+/// Blank values are the Compose defaults for an unused provider.
 fn non_blank_env(name: &str) -> Option<String> {
-    match env::var(name) {
-        Ok(value) if value.trim().is_empty() => {
-            warn!(
-                variable = name,
-                "blank auth credential ignored; authentication stays disabled"
-            );
-            None
+    env::var(name).ok().filter(|value| !value.trim().is_empty())
+}
+
+pub const GOOGLE_ISSUER: &str = "https://accounts.google.com";
+
+#[derive(Clone)]
+pub struct Provider {
+    pub issuer: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub redirect_uri: String,
+    pub name: String,
+}
+
+pub(super) fn https_url(value: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(value).ok()?;
+    (url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && url.query().is_none())
+    .then_some(url)
+}
+
+impl Provider {
+    fn google() -> Option<Self> {
+        Some(Self {
+            issuer: GOOGLE_ISSUER.into(),
+            name: "Google".into(),
+            client_id: non_blank_env("GOOGLE_CLIENT_ID")?,
+            client_secret: non_blank_env("GOOGLE_CLIENT_SECRET")?,
+            redirect_uri: non_blank_env("GOOGLE_REDIRECT_URI")?,
+        })
+    }
+
+    fn custom() -> Option<Self> {
+        let issuer = non_blank_env("OIDC_ISSUER")?;
+        let redirect_uri = non_blank_env("OIDC_REDIRECT_URI")?;
+        if https_url(&issuer)?.host_str() == Some("accounts.google.com")
+            || https_url(&redirect_uri)?.path() != "/auth/oidc/callback"
+        {
+            return None;
         }
-        Ok(value) => Some(value),
-        Err(_) => None,
+        Some(Self {
+            issuer,
+            redirect_uri,
+            name: non_blank_env("OIDC_DISPLAY_NAME").unwrap_or_else(|| "SSO".into()),
+            client_id: non_blank_env("OIDC_CLIENT_ID")?,
+            client_secret: non_blank_env("OIDC_CLIENT_SECRET")?,
+        })
+    }
+
+    pub fn key(&self) -> &'static str {
+        if self.issuer == GOOGLE_ISSUER {
+            "google"
+        } else {
+            "oidc"
+        }
     }
 }
 
 /// Authentication configuration loaded from environment variables.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AuthConfig {
-    /// Google OAuth2 Client ID
-    pub google_client_id: String,
-    /// Google OAuth2 Client Secret
-    pub google_client_secret: String,
-    /// Google OAuth2 Redirect URI
-    pub google_redirect_uri: String,
+    pub google: Option<Provider>,
+    pub oidc: Option<Provider>,
     /// JWT secret key for signing tokens (min 32 bytes)
     pub jwt_secret: String,
     /// JWT expiry in seconds (default: 1800 = 30 minutes)
@@ -58,25 +94,15 @@ pub struct AuthConfig {
 }
 
 impl AuthConfig {
-    /// Load configuration from environment variables.
-    ///
-    /// Prefer [`Self::try_from_env`], which validates the credentials. This
-    /// constructor is private so the fail-closed check cannot be bypassed.
-    ///
-    /// # Panics
-    /// Panics if required environment variables are missing.
-    fn from_env() -> Self {
+    fn from_env(google: Option<Provider>, oidc: Option<Provider>, jwt_secret: String) -> Self {
         let jwt_expiry = env::var("JWT_EXPIRY_SECS")
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(1800); // 30 minutes
         Self {
-            google_client_id: env::var("GOOGLE_CLIENT_ID").expect("GOOGLE_CLIENT_ID must be set"),
-            google_client_secret: env::var("GOOGLE_CLIENT_SECRET")
-                .expect("GOOGLE_CLIENT_SECRET must be set"),
-            google_redirect_uri: env::var("GOOGLE_REDIRECT_URI")
-                .expect("GOOGLE_REDIRECT_URI must be set"),
-            jwt_secret: env::var("JWT_SECRET").expect("JWT_SECRET must be set (min 32 bytes)"),
+            google,
+            oidc,
+            jwt_secret,
             jwt_expiry_secs: jwt_expiry,
             access_token_expiry_secs: jwt_expiry, // Same as JWT expiry
             refresh_token_expiry_secs: env::var("REFRESH_TOKEN_EXPIRY_SECS")
@@ -100,17 +126,16 @@ impl AuthConfig {
         }
     }
 
-    /// Load configuration from environment, returning None if auth is not configured.
-    /// This allows the application to run without auth in development.
-    ///
-    /// Fails closed. Absent variables are the normal "dev without auth" case; a
-    /// variable that is *present but blank*, or a `JWT_SECRET` shorter than
-    /// [`MIN_JWT_SECRET_BYTES`], also disables auth instead of enabling it with an
-    /// empty client id / signing key, or panicking at startup on a partial setup.
+    /// Each provider needs a complete configuration. Both use the same Trackly signing key.
     pub fn try_from_env() -> Option<Self> {
-        non_blank_env("GOOGLE_CLIENT_ID")?;
-        non_blank_env("GOOGLE_CLIENT_SECRET")?;
-        non_blank_env("GOOGLE_REDIRECT_URI")?;
+        let google = Provider::google();
+        let oidc = Provider::custom();
+        if oidc.is_none() && env::var("OIDC_ISSUER").is_ok_and(|v| !v.is_empty()) {
+            warn!("Invalid or incomplete custom OIDC configuration, custom login disabled");
+        }
+        if google.is_none() && oidc.is_none() {
+            return None;
+        }
 
         // The signing key must be at least as long as the HMAC-SHA256 digest.
         let jwt_secret = non_blank_env("JWT_SECRET")?;
@@ -123,7 +148,7 @@ impl AuthConfig {
             return None;
         }
 
-        Some(Self::from_env())
+        Some(Self::from_env(google, oidc, jwt_secret))
     }
 }
 
@@ -132,9 +157,7 @@ pub static AUTH_CONFIG: LazyLock<Option<AuthConfig>> = LazyLock::new(AuthConfig:
 
 /// Get the auth configuration, panicking if not configured.
 pub fn get_config() -> &'static AuthConfig {
-    AUTH_CONFIG
-        .as_ref()
-        .expect("Auth not configured - set GOOGLE_CLIENT_ID and JWT_SECRET")
+    AUTH_CONFIG.as_ref().expect("Auth not configured")
 }
 
 /// Check if authentication is configured.
@@ -190,8 +213,8 @@ mod tests {
                 ("JWT_EXPIRY_SECS", Some("3600")),
             ],
             || {
-                let config = AuthConfig::from_env();
-                assert_eq!(config.google_client_id, "test-client-id");
+                let config = AuthConfig::try_from_env().unwrap();
+                assert_eq!(config.google.as_ref().unwrap().client_id, "test-client-id");
                 assert_eq!(config.jwt_expiry_secs, 3600);
                 assert_eq!(config.refresh_token_expiry_secs, 604800); // default
             },
@@ -261,7 +284,57 @@ mod tests {
         let config = with_override("JWT_SECRET", &secret, AuthConfig::try_from_env)
             .expect("a 32-byte secret must configure auth");
 
-        assert_eq!(config.google_client_id, "test-client-id");
+        assert_eq!(config.google.as_ref().unwrap().client_id, "test-client-id");
         assert_eq!(config.jwt_secret, secret);
+    }
+}
+
+#[cfg(test)]
+mod provider_tests {
+    use super::*;
+    #[test]
+    fn configures_oidc_alone_or_alongside_google() {
+        temp_env::with_vars(
+            [
+                ("JWT_SECRET", Some("01234567890123456789012345678901")),
+                ("GOOGLE_CLIENT_ID", None),
+                ("OIDC_ISSUER", Some("https://id.example.org/auth/v1")),
+                ("OIDC_CLIENT_ID", Some("trackly")),
+                ("OIDC_CLIENT_SECRET", Some("secret")),
+                (
+                    "OIDC_REDIRECT_URI",
+                    Some("https://tracks.example.org/auth/oidc/callback"),
+                ),
+            ],
+            || {
+                let config = AuthConfig::try_from_env().unwrap();
+                assert!(config.google.is_none());
+                assert_eq!(config.oidc.unwrap().client_id, "trackly");
+                temp_env::with_vars(
+                    [
+                        ("GOOGLE_CLIENT_ID", Some("g")),
+                        ("GOOGLE_CLIENT_SECRET", Some("s")),
+                        (
+                            "GOOGLE_REDIRECT_URI",
+                            Some("https://tracks.example.org/auth/callback"),
+                        ),
+                    ],
+                    || {
+                        let both = AuthConfig::try_from_env().unwrap();
+                        assert!(both.oidc.is_some() && both.google.is_some());
+                        for bad in [
+                            "http://id.example.org",
+                            "https://id.example.org?x=1",
+                            "https://a@id.example.org",
+                            "https://accounts.google.com",
+                        ] {
+                            temp_env::with_var("OIDC_ISSUER", Some(bad), || {
+                                assert!(AuthConfig::try_from_env().unwrap().oidc.is_none())
+                            });
+                        }
+                    },
+                );
+            },
+        );
     }
 }

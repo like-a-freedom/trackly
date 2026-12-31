@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { ref, computed } from 'vue';
+import { createPinia, setActivePinia } from 'pinia';
 import LoginButton from '../LoginButton.vue';
 
 // Mock useAuth composable
@@ -35,6 +36,7 @@ let mockAuthState = {
 
 describe('LoginButton.vue', () => {
     beforeEach(() => {
+        setActivePinia(createPinia());
         // Reset mock state
         mockAuthState = {
             isAuthenticated: false,

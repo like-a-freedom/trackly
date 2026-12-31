@@ -49,11 +49,12 @@ export const useAuthStore = defineStore('auth', () => {
         try { await initialization; } finally { initialization = null; }
     }
 
-    async function login(): Promise<void> {
+    async function login(issuer?: string): Promise<void> {
         isLoading.value = true;
         error.value = null;
         try {
             await oauthStartLogin({
+                issuer,
                 onStateSet: () => {
                     const sessionId = getSessionId();
                     if (sessionId) {

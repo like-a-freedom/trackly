@@ -43,7 +43,15 @@ fn bucket_zoom_level(zoom: Option<f64>) -> &'static str {
 #[derive(Serialize)]
 pub struct FeatureFlagsResponse {
     pub auth: bool,
+    pub google: bool,
+    pub oidc: Option<PublicProvider>,
     pub editor: bool,
+}
+
+#[derive(Serialize)]
+pub struct PublicProvider {
+    name: &'static str,
+    issuer: &'static str,
 }
 
 pub async fn get_feature_flags() -> Json<FeatureFlagsResponse> {
@@ -51,7 +59,15 @@ pub async fn get_feature_flags() -> Json<FeatureFlagsResponse> {
         .ok()
         .is_none_or(|v| v != "false");
 
+    let config = crate::auth::config::AUTH_CONFIG.as_ref();
     Json(FeatureFlagsResponse {
+        google: config.is_some_and(|c| c.google.is_some()),
+        oidc: config
+            .and_then(|c| c.oidc.as_ref())
+            .map(|p| PublicProvider {
+                name: &p.name,
+                issuer: &p.issuer,
+            }),
         auth: crate::auth::config::is_auth_configured(),
         editor,
     })

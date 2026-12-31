@@ -473,9 +473,8 @@ fn test_callback_request_with_special_characters() {
 #[test]
 fn refresh_cookie_targets_the_public_api_prefix() {
     let config = crate::auth::AuthConfig {
-        google_client_id: "test".into(),
-        google_client_secret: "test".into(),
-        google_redirect_uri: "https://example.invalid/api/auth/callback".into(),
+        google: None,
+        oidc: None,
         jwt_secret: "test-secret-with-more-than-thirty-two-bytes".into(),
         jwt_expiry_secs: 1800,
         access_token_expiry_secs: 1800,

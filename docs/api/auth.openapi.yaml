@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Trackly browser login and session renewal
   version: 1.0.0
-  description: Browser endpoints for Google sign-in and renewal. All three send Cache-Control no-store.
+  description: Browser endpoints for Google and custom OIDC sign-in and renewal. All send Cache-Control no-store.
 paths:
   /api/auth/google/login:
     get:
@@ -55,6 +55,28 @@ paths:
         '422': { description: Missing or incorrectly typed callback fields }
         '429': { description: Login rate limited }
         '500': { $ref: '#/components/responses/Internal' }
+  /api/auth/oidc/login:
+    get:
+      operationId: beginOidcLogin
+      description: Starts a login with the configured issuer and scopes the flow cookie to /api/auth/oidc.
+      responses:
+        '200': { $ref: '#/paths/~1api~1auth~1google~1login/get/responses/200' }
+        '400': { description: Discovery failed or returned untrusted metadata }
+        '500': { $ref: '#/components/responses/Internal' }
+  /api/auth/oidc/callback:
+    post:
+      operationId: completeOidcLogin
+      parameters:
+        - $ref: '#/paths/~1api~1auth~1google~1callback/post/parameters/0'
+      requestBody:
+        $ref: '#/paths/~1api~1auth~1google~1callback/post/requestBody'
+      responses:
+        '200': { $ref: '#/paths/~1api~1auth~1google~1callback/post/responses/200' }
+        '400': { $ref: '#/paths/~1api~1auth~1google~1callback/post/responses/400' }
+        '415': { $ref: '#/paths/~1api~1auth~1google~1callback/post/responses/415' }
+        '422': { $ref: '#/paths/~1api~1auth~1google~1callback/post/responses/422' }
+        '429': { $ref: '#/paths/~1api~1auth~1google~1callback/post/responses/429' }
+        '500': { $ref: '#/paths/~1api~1auth~1google~1callback/post/responses/500' }
   /api/auth/refresh:
     post:
       operationId: renewSession

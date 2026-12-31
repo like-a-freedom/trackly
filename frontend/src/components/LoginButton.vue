@@ -42,9 +42,10 @@
       :class="showLabel ? 'px-4' : 'px-2'"
       :disabled="isLoading"
       :aria-busy="isLoading"
-      v-tooltip="showLabel ? undefined : 'Sign in with Google'"
-      aria-label="Sign in with Google"
-      @click="handleLogin"
+      v-tooltip="showLabel ? undefined : label"
+      :aria-label="label"
+      :aria-haspopup="chooseProvider ? 'dialog' : undefined"
+      @click="chooseProvider ? chooser?.showModal() : handleLogin(flags.oidc?.issuer)"
     >
       <svg
         v-if="isLoading"
@@ -64,6 +65,7 @@
           stroke-dashoffset="10"
         />
       </svg>
+      <LogIn v-else-if="flags.oidc" :size="20" aria-hidden="true" />
       <!-- Google G icon -->
       <svg
         v-else
@@ -88,8 +90,24 @@
           d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
         />
       </svg>
-      <span class="whitespace-nowrap">{{ showLabel ? 'Sign in with Google' : 'Sign in' }}</span>
+      <span class="whitespace-nowrap">{{ showLabel ? label : 'Sign in' }}</span>
     </button>
+    <dialog
+      v-if="chooseProvider && !isAuthenticated"
+      ref="chooser"
+      aria-label="Sign in"
+      class="ui-surface m-auto w-[min(21rem,92vw)] p-5 backdrop:bg-black/25"
+      @click.self="chooser?.close()"
+    >
+      <div class="grid gap-3">
+        <h2 class="text-lg font-semibold">Sign in</h2>
+        <button class="ui-secondary min-h-11" @click="handleLogin()">Sign in with Google</button>
+        <button class="ui-secondary min-h-11 break-words" @click="handleLogin(flags.oidc?.issuer)">
+          Sign in with {{ flags.oidc?.name }}
+        </button>
+        <button class="min-h-11" @click="chooser?.close()">Cancel</button>
+      </div>
+    </dialog>
     <p
       v-if="(error || loginFailed) && !isAuthenticated"
       role="alert"
@@ -102,7 +120,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import { LogIn } from "lucide-vue-next";
+import { useFeatureFlagsStore } from "../stores/featureFlags";
 import { useRouter } from "vue-router";
 import { useAuth } from "../composables/useAuth";
 
@@ -110,8 +130,13 @@ defineProps<{ showLabel?: boolean }>();
 const router = useRouter();
 const { isAuthenticated, isLoading, user, login, error } = useAuth();
 
+const flags = useFeatureFlagsStore();
+const chooser = ref<HTMLDialogElement>();
+const chooseProvider = computed(() => flags.google && !!flags.oidc);
+const label = computed(() => chooseProvider.value ? "Sign in" : `Sign in with ${flags.oidc?.name ?? "Google"}`);
 const loginFailed = ref(false);
-async function handleLogin() {
+async function handleLogin(issuer?: string) {
+  chooser.value?.close();
   loginFailed.value = false;
   try {
     // Store current route for redirect after login
@@ -119,7 +144,7 @@ async function handleLogin() {
       "auth_return_to",
       router.currentRoute.value.fullPath
     );
-    await login();
+    await login(issuer);
   } catch {
     loginFailed.value = true;
   }

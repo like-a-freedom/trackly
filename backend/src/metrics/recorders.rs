@@ -284,6 +284,7 @@ pub fn observe_track_pipeline_latency(outcome: &str, seconds: f64) {
 pub fn record_auth_login_attempt(method: &str, success: bool) {
     let method_label = match method {
         "google" => "google",
+        "oidc" => "oidc",
         "github" => "github",
         _ => "unknown",
     };
@@ -333,6 +334,7 @@ pub fn dec_auth_active_sessions() {
 pub fn record_auth_user_registration(method: &str) {
     let method_label = match method {
         "google" => "google",
+        "oidc" => "oidc",
         "github" => "github",
         _ => "unknown",
     };

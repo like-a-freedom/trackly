@@ -37,7 +37,7 @@ test('CI rehearses an upgrade, not only a blank database', () => {
 
 test('smoke rejects lost flags and a legacy proxy that intercepts the editor', () => {
     const script = new URL('../check-frontend-api.sh', import.meta.url).pathname;
-    const run = (editor: string, legacy = '') => Bun.spawnSync(['bash', '-c', `
+    const run = (editor: string, legacy = '', issuer = '') => Bun.spawnSync(['bash', '-c', `
         curl() {
           local file
           while [ "$1" != -o ]; do shift; done
@@ -51,10 +51,11 @@ test('smoke rejects lost flags and a legacy proxy that intercepts the editor', (
         }
         export -f curl
         bash "$1" https://example.invalid
-    `, 'smoke', script], {env:{...process.env, EXPECT_EDITOR:editor, LEGACY:legacy}}).exitCode;
+    `, 'smoke', script], {env:{...process.env, EXPECT_EDITOR:editor, LEGACY:legacy, EXPECT_OIDC_ISSUER:issuer}}).exitCode;
     expect(run('true')).toBe(0);
     expect(run('false')).not.toBe(0);
     expect(run('true','legacy')).not.toBe(0);
+    expect(run('true', '', 'https://id.example/auth/v1')).not.toBe(0);
 });
 
 test('migration policy and version tags are enforced before promotion', () => {

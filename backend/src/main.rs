@@ -240,6 +240,8 @@ async fn main() {
             axum::routing::delete(handlers::unlink_track_poi),
         )
         // Auth routes
+        .route("/api/auth/oidc/login", get(handlers::oidc_login))
+        .route("/api/auth/oidc/callback", post(handlers::oidc_callback))
         .route("/api/auth/google/login", get(handlers::google_login))
         .route("/api/auth/google/callback", post(handlers::google_callback))
         .route("/api/auth/refresh", post(handlers::refresh_token))

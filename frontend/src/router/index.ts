@@ -48,6 +48,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/auth/callback',
+    alias: '/auth/oidc/callback',
     name: 'AuthCallback',
     component: AuthCallbackView,
     meta: { feature: 'auth' } satisfies RouteMeta

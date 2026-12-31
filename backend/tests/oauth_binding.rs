@@ -64,8 +64,15 @@ async fn malformed_callback_clears_the_flow_cookie_and_cannot_be_cached() {
     .await;
 }
 
-fn auth_env() -> [(&'static str, Option<&'static str>); 5] {
+fn auth_env() -> [(&'static str, Option<&'static str>); 9] {
     [
+        ("OIDC_ISSUER", Some("https://id.example.org/auth/v1")),
+        ("OIDC_CLIENT_ID", Some("trackly")),
+        ("OIDC_CLIENT_SECRET", Some("private-fixture")),
+        (
+            "OIDC_REDIRECT_URI",
+            Some("https://trackly.test/auth/oidc/callback"),
+        ),
         ("GOOGLE_CLIENT_ID", Some("test")),
         ("GOOGLE_CLIENT_SECRET", Some("test")),
         ("GOOGLE_REDIRECT_URI", Some("http://localhost/callback")),
@@ -152,6 +159,19 @@ async fn login_binds_state_to_a_cookie_and_rejects_mismatch_replay_and_expiratio
                 ))
                 .unwrap()
         };
+        let wrong_provider = Router::new()
+            .route("/callback", post(backend::handlers::oidc_callback))
+            .with_state(pool.clone())
+            .oneshot(callback(state, &cookie_pair))
+            .await
+            .unwrap();
+        assert_eq!(wrong_provider.status(), 400);
+        assert!(
+            wrong_provider.headers()["set-cookie"]
+                .to_str()
+                .unwrap()
+                .contains("Path=/api/auth/oidc")
+        );
         let mismatch = app
             .clone()
             .oneshot(callback("wrong", &cookie_pair))
@@ -271,6 +291,22 @@ async fn account_identity_is_google_subject_and_never_automatically_linked_by_em
     assert!(!is_new);
     assert_eq!(created.id, updated.id);
     assert_eq!(updated.email, identity.email);
+    let (other, new) =
+        backend::db::upsert_identity(&pool, "https://id.example.org/auth/v1", &identity)
+            .await
+            .unwrap();
+    assert!(new);
+    assert_ne!(other.id, created.id);
+    let same_google = backend::db::get_user_by_google_sub(&pool, &identity.google_sub)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(same_google.id, created.id);
+    sqlx::query("DELETE FROM users WHERE user_id=$1")
+        .bind(other.id)
+        .execute(&*pool)
+        .await
+        .unwrap();
     identity.google_sub = format!("different-{suffix}");
     let cannot_link = backend::db::upsert_user(&pool, &identity).await;
     sqlx::query("DELETE FROM users WHERE user_id=$1")
@@ -279,4 +315,17 @@ async fn account_identity_is_google_subject_and_never_automatically_linked_by_em
         .await
         .unwrap();
     assert!(cannot_link.is_err());
+}
+
+#[tokio::test]
+async fn flags_expose_only_public_provider_metadata() {
+    temp_env::async_with_vars(auth_env(), async {
+        let flags = serde_json::to_value(backend::handlers::get_feature_flags().await.0).unwrap();
+        assert_eq!(flags["google"], true);
+        assert_eq!(flags["auth"], true);
+        assert_eq!(flags["oidc"]["issuer"], "https://id.example.org/auth/v1");
+        assert_eq!(flags["oidc"].as_object().unwrap().len(), 2);
+        assert!(!flags.to_string().contains("private-fixture"));
+    })
+    .await;
 }

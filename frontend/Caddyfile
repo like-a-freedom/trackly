@@ -21,7 +21,7 @@
 		-Server
 	}
 
-	@oauthCallback path /auth/callback /auth/google/callback
+	@oauthCallback path /auth/callback /auth/google/callback /auth/oidc/callback
 	header @oauthCallback {
 		>Referrer-Policy "no-referrer"
 		Cache-Control "no-store"

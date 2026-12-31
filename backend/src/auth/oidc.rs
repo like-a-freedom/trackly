@@ -1,4 +1,5 @@
-//! Google ID token verification. Keys come only from Google's pinned HTTPS endpoint.
+//! ID token verification with separate trust and key caches per issuer.
+use super::config::GOOGLE_ISSUER;
 use std::time::{Duration, Instant};
 
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
@@ -8,7 +9,7 @@ use tokio::sync::Mutex;
 
 use super::{errors::AuthError, oauth::OAuthUser};
 
-const GOOGLE_JWKS_URL: &str = "https://www.googleapis.com/oauth2/v3/certs";
+static CUSTOM_KEYS: Mutex<Option<CachedKeys>> = Mutex::const_new(None);
 static GOOGLE_KEYS: LazyLock<Mutex<Option<CachedKeys>>> = LazyLock::new(|| Mutex::new(None));
 
 struct CachedKeys {
@@ -39,14 +40,29 @@ struct IdClaims {
     picture: Option<String>,
 }
 
+#[cfg(test)]
 fn validate_id_token(
     token: &str,
     keys: &JwkSet,
     client_id: &str,
     nonce: &str,
 ) -> Result<OAuthUser, AuthError> {
+    validate_for_issuer(token, keys, client_id, nonce, GOOGLE_ISSUER)
+}
+
+fn supported_algorithm(alg: Algorithm, issuer: &str) -> bool {
+    alg == Algorithm::RS256 || (issuer != GOOGLE_ISSUER && alg == Algorithm::EdDSA)
+}
+
+fn validate_for_issuer(
+    token: &str,
+    keys: &JwkSet,
+    client_id: &str,
+    nonce: &str,
+    issuer: &str,
+) -> Result<OAuthUser, AuthError> {
     let header = decode_header(token).map_err(|_| AuthError::InvalidIdToken)?;
-    if header.alg != Algorithm::RS256 {
+    if !supported_algorithm(header.alg, issuer) {
         return Err(AuthError::InvalidIdToken);
     }
     let key = header
@@ -54,9 +70,33 @@ fn validate_id_token(
         .as_deref()
         .and_then(|kid| keys.find(kid))
         .ok_or(AuthError::InvalidIdToken)?;
+    use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, PublicKeyUse};
+    if key
+        .common
+        .key_algorithm
+        .is_some_and(|alg| alg != header.alg.into())
+        || key
+            .common
+            .public_key_use
+            .as_ref()
+            .is_some_and(|usage| *usage != PublicKeyUse::Signature)
+        || !match (&key.algorithm, header.alg) {
+            (AlgorithmParameters::RSA(_), Algorithm::RS256) => true,
+            (AlgorithmParameters::OctetKeyPair(pair), Algorithm::EdDSA) => {
+                pair.curve == EllipticCurve::Ed25519
+            }
+            _ => false,
+        }
+    {
+        return Err(AuthError::InvalidIdToken);
+    }
     let key = DecodingKey::from_jwk(key).map_err(|_| AuthError::InvalidIdToken)?;
-    let mut validation = Validation::new(Algorithm::RS256);
-    validation.set_issuer(&["https://accounts.google.com", "accounts.google.com"]);
+    let mut validation = Validation::new(header.alg);
+    if issuer == GOOGLE_ISSUER {
+        validation.set_issuer(&[GOOGLE_ISSUER, "accounts.google.com"]);
+    } else {
+        validation.set_issuer(&[issuer]);
+    }
     validation.set_audience(&[client_id]);
     validation.set_required_spec_claims(&["iss", "aud", "sub", "exp", "iat"]);
     validation.leeway = 0;
@@ -110,10 +150,11 @@ async fn verify_with_cache(
     nonce: &str,
     http: &reqwest::Client,
     endpoint: &str,
+    issuer: &str,
     cache: &Mutex<Option<CachedKeys>>,
 ) -> Result<OAuthUser, AuthError> {
     let header = decode_header(token).map_err(|_| AuthError::InvalidIdToken)?;
-    if header.alg != Algorithm::RS256 {
+    if !supported_algorithm(header.alg, issuer) {
         return Err(AuthError::InvalidIdToken);
     }
     let kid = header.kid.as_deref().ok_or(AuthError::InvalidIdToken)?;
@@ -155,16 +196,31 @@ async fn verify_with_cache(
         });
     }
     let entry = cached.as_ref().ok_or(AuthError::InvalidIdToken)?;
-    validate_id_token(token, &entry.keys, client_id, nonce)
+    validate_for_issuer(token, &entry.keys, client_id, nonce, issuer)
 }
 
-pub(super) async fn verify_google_id_token(
+pub(super) async fn verify_id_token(
+    metadata: &super::discovery::Metadata,
     token: &str,
     client_id: &str,
     nonce: &str,
     http: &reqwest::Client,
 ) -> Result<OAuthUser, AuthError> {
-    verify_with_cache(token, client_id, nonce, http, GOOGLE_JWKS_URL, &GOOGLE_KEYS).await
+    let cache = if metadata.issuer == GOOGLE_ISSUER {
+        &*GOOGLE_KEYS
+    } else {
+        &CUSTOM_KEYS
+    };
+    verify_with_cache(
+        token,
+        client_id,
+        nonce,
+        http,
+        &metadata.jwks_uri,
+        &metadata.issuer,
+        cache,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -196,6 +252,99 @@ mod tests {
     ) -> Result<super::super::oauth::OAuthUser, super::super::errors::AuthError> {
         let keys = serde_json::from_str(include_str!("testdata/oidc-test-jwks.json")).unwrap();
         validate_id_token(&token(claims), &keys, "client", "nonce")
+    }
+
+    #[tokio::test]
+    async fn custom_exchange_uses_basic_auth_pkce_and_signed_claims_without_google() {
+        use crate::auth::{config::Provider, discovery::Metadata};
+        let mut server = mockito::Server::new_async().await;
+        let issuer = "https://id.example.org/auth/v1";
+        let provider = Provider {
+            issuer: issuer.into(),
+            client_id: "client".into(),
+            client_secret: "secret".into(),
+            redirect_uri: "https://trackly.test/auth/oidc/callback".into(),
+            name: "Rauthy".into(),
+        };
+        let metadata = Metadata {
+            issuer: issuer.into(),
+            authorization_endpoint: format!("{issuer}/authorize"),
+            token_endpoint: format!("{}/token", server.url()),
+            jwks_uri: format!("{}/keys", server.url()),
+        };
+        let mut c = claims();
+        c["iss"] = json!(issuer);
+        let token_response = server
+            .mock("POST", "/token")
+            .match_header("authorization", "Basic Y2xpZW50OnNlY3JldA==")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::UrlEncoded("code_verifier".into(), "verifier".into()),
+                mockito::Matcher::UrlEncoded("redirect_uri".into(), provider.redirect_uri.clone()),
+                mockito::Matcher::UrlEncoded("code".into(), "code".into()),
+            ]))
+            .with_header("content-type", "application/json")
+            .with_body(
+                json!({"access_token":"fixture","token_type":"Bearer","id_token":token(&c)})
+                    .to_string(),
+            )
+            .create_async()
+            .await;
+        let keys = server
+            .mock("GET", "/keys")
+            .with_body(include_str!("testdata/oidc-test-jwks.json"))
+            .create_async()
+            .await;
+        let user = super::super::oauth::exchange(
+            &provider,
+            &metadata,
+            reqwest::Client::new(),
+            "code",
+            "nonce",
+            "verifier",
+        )
+        .await
+        .unwrap();
+        assert_eq!(user.google_sub, "subject");
+        token_response.assert_async().await;
+        keys.assert_async().await;
+    }
+
+    #[test]
+    fn rauthy_ed25519_is_accepted_only_for_custom_issuers() {
+        let keys =
+            serde_json::from_value(json!({"keys":[{"kty":"OKP","alg":"EdDSA","crv":"Ed25519",
+            "x":"sMhmnWJlgCV-7iT2-ARLFWXKiY5gP6mDCLWSDp_vQMI","use":"sig","kid":"test-ed"}]}))
+            .unwrap();
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some("test-ed".into());
+        let key =
+            EncodingKey::from_ed_pem(include_bytes!("testdata/oidc-test-ed25519.pem")).unwrap();
+        let mut c = claims();
+        assert!(
+            validate_id_token(
+                &encode(&header, &c, &key).unwrap(),
+                &keys,
+                "client",
+                "nonce"
+            )
+            .is_err()
+        );
+        let issuer = "https://id.example.org/auth/v1";
+        c["iss"] = json!(issuer);
+        let signed = encode(&header, &c, &key).unwrap();
+        assert!(validate_for_issuer(&signed, &keys, "client", "nonce", issuer).is_ok());
+        assert!(validate_for_issuer(&signed, &keys, "client", "wrong", issuer).is_err());
+    }
+
+    #[test]
+    fn custom_tokens_require_the_exact_configured_issuer() {
+        let keys = serde_json::from_str(include_str!("testdata/oidc-test-jwks.json")).unwrap();
+        let mut c = claims();
+        let issuer = "https://id.example.org/auth/v1";
+        assert!(validate_for_issuer(&token(&c), &keys, "client", "nonce", issuer).is_err());
+        c["iss"] = json!(issuer);
+        assert!(validate_for_issuer(&token(&c), &keys, "client", "nonce", issuer).is_ok());
+        assert!(verify(&c).is_err());
     }
 
     #[test]
@@ -307,6 +456,7 @@ mod tests {
                     "nonce",
                     &http,
                     &endpoint,
+                    GOOGLE_ISSUER,
                     &cache
                 )
                 .await
@@ -332,6 +482,7 @@ mod tests {
                 "nonce",
                 &http,
                 &endpoint,
+                GOOGLE_ISSUER,
                 &cache
             )
             .await
@@ -353,6 +504,7 @@ mod tests {
                 "nonce",
                 &http,
                 &endpoint,
+                GOOGLE_ISSUER,
                 &cache
             )
             .await
@@ -382,6 +534,7 @@ mod tests {
                     "nonce",
                     &reqwest::Client::new(),
                     &format!("{}/keys", server.url()),
+                    GOOGLE_ISSUER,
                     &cache
                 )
                 .await

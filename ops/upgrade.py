@@ -100,13 +100,19 @@ def check_settings(services, old):
     dsn = "postgres://{POSTGRES_USER}:{POSTGRES_PASSWORD}@db:5432/{POSTGRES_DB}".format(**db_env)
     require(env["DATABASE_URL"] == dsn and env["TRACKLY_MIGRATION_MODE"] == "verify", "Check DB target and verify mode")
     require(env["FEATURE_EDITOR"] in ["true", "false"], "Invalid FEATURE_EDITOR")
-    creds = [env[key].strip() for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI", "JWT_SECRET")]
-    require(not any(creds) or (all(creds) and len(creds[-1].encode()) >= 32), "Incomplete authentication configuration")
-    auth = str(all(creds)).lower()
+    google = [env[key].strip() for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI")]
+    oidc = [env.get(key, "").strip() for key in ("OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URI")]
+    for provider in [google, oidc]:
+        require(not any(provider) or all(provider), "Incomplete authentication configuration")
+    enabled = all(google) or all(oidc)
+    secret = env["JWT_SECRET"].strip()
+    require(len(secret.encode()) >= 32 if enabled else not secret, "Check JWT_SECRET and provider configuration")
+    auth = str(enabled).lower()
     require(os.getenv("EXPECT_AUTH", auth) == auth and os.getenv("EXPECT_EDITOR", env["FEATURE_EDITOR"]) == env["FEATURE_EDITOR"],
             "Feature settings differ from expectations")
 
-    return {"EXPECT_AUTH": auth, "EXPECT_EDITOR": env["FEATURE_EDITOR"]}
+    return {"EXPECT_AUTH": auth, "EXPECT_EDITOR": env["FEATURE_EDITOR"],
+            "EXPECT_GOOGLE": str(all(google)).lower(), "EXPECT_OIDC_ISSUER": oidc[0]}
 
 
 def check_proxy(services, old, manifest):

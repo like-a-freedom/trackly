@@ -20,6 +20,8 @@ failed=0
 check '/api/tracks?bbox=0,0,0.001,0.001&zoom=16&mode=overview' '.type == "FeatureCollection" and (.features | type == "array")' || failed=1
 check /api/feature-flags '(.auth | type == "boolean") and (.editor | type == "boolean")
   and ((env.EXPECT_EDITOR // "") == "" or (.editor|tostring) == env.EXPECT_EDITOR)
+  and ((env.EXPECT_GOOGLE // "") == "" or (.google|tostring) == env.EXPECT_GOOGLE)
+  and (env.EXPECT_OIDC_ISSUER == null or (.oidc.issuer // "") == env.EXPECT_OIDC_ISSUER)
   and ((env.EXPECT_AUTH // "") == "" or (.auth|tostring) == env.EXPECT_AUTH)' || failed=1
 for path in /tracks/new /tracks/00000000-0000-4000-8000-000000000001/edit; do
   result=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{content_type}' "${origin%/}$path")

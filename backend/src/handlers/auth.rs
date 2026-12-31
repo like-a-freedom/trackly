@@ -1,8 +1,8 @@
 //! Authentication API handlers.
 //!
 //! Implements the authentication REST API endpoints:
-//! - GET /api/auth/google/login - Get OAuth authorization URL
-//! - POST /api/auth/google/callback - Exchange auth code for tokens
+//! - GET /api/auth/{google,oidc}/login - Get OAuth authorization URL
+//! - POST /api/auth/{google,oidc}/callback - Exchange auth code for tokens
 //! - POST /api/auth/refresh - Refresh access token
 //! - POST /api/auth/logout - Revoke refresh token
 //! - POST /api/auth/logout-all - Revoke all refresh tokens
@@ -26,6 +26,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tracing::info;
 
+use crate::auth::config::{AUTH_CONFIG, Provider};
 use crate::auth::{
     self, AuthError, AuthUser, OptionalAuthUser, TokenUser, check_suspicious_activity,
     create_access_token, create_refresh_token, exchange_code_for_user, generate_authorization_url,
@@ -166,13 +167,11 @@ pub struct RefreshResponse {
     pub expires_in: u64,
 }
 
-/// Initiate Google OAuth login.
-///
-/// GET /api/auth/google/login
-///
-/// Returns the OAuth authorization URL to redirect the user to.
 #[derive(Serialize, Deserialize)]
 struct OAuthFlowClaims {
+    issuer: String,
+    client_id: String,
+    redirect_uri: String,
     state: String,
     verifier: String,
     nonce: String,
@@ -180,14 +179,14 @@ struct OAuthFlowClaims {
     aud: String,
 }
 
-fn oauth_cookie(value: String, expires: bool) -> Cookie<'static> {
+fn oauth_cookie(provider: &Provider, value: String, expires: bool) -> Cookie<'static> {
     Cookie::build(("oauth_flow", value))
-        .path("/api/auth/google")
+        .path(format!("/api/auth/{}", provider.key()))
         .http_only(true)
         .same_site(SameSite::Lax)
         .secure(
             get_config().frontend_base_url.starts_with("https://")
-                || get_config().google_redirect_uri.starts_with("https://"),
+                || provider.redirect_uri.starts_with("https://"),
         )
         .max_age(if expires {
             cookie::time::Duration::ZERO
@@ -211,16 +210,24 @@ fn no_store(response: impl IntoResponse) -> axum::response::Response {
 }
 
 pub async fn google_login(pool: State<Arc<PgPool>>) -> axum::response::Response {
-    no_store(complete_google_login(pool).await)
+    no_store(complete_login(pool, AUTH_CONFIG.as_ref().and_then(|c| c.google.as_ref())).await)
 }
 
-async fn complete_google_login(State(pool): State<Arc<PgPool>>) -> Result<impl IntoResponse> {
-    if !is_auth_configured() {
-        return Err(AppError::from(AuthError::AuthNotConfigured));
-    }
-    let auth_url = generate_authorization_url()?;
+pub async fn oidc_login(pool: State<Arc<PgPool>>) -> axum::response::Response {
+    no_store(complete_login(pool, AUTH_CONFIG.as_ref().and_then(|c| c.oidc.as_ref())).await)
+}
+
+async fn complete_login(
+    State(pool): State<Arc<PgPool>>,
+    provider: Option<&Provider>,
+) -> Result<impl IntoResponse> {
+    let provider = provider.ok_or(AuthError::AuthNotConfigured)?;
+    let auth_url = generate_authorization_url(provider).await?;
     db::register_oauth_flow(&pool, &auth_url.state).await?;
     let claims = OAuthFlowClaims {
+        issuer: provider.issuer.clone(),
+        client_id: provider.client_id.clone(),
+        redirect_uri: provider.redirect_uri.clone(),
         state: auth_url.state.clone(),
         verifier: auth_url.pkce_verifier,
         nonce: auth_url.nonce,
@@ -234,7 +241,7 @@ async fn complete_google_login(State(pool): State<Arc<PgPool>>) -> Result<impl I
     let mut headers = HeaderMap::new();
     headers.append(
         SET_COOKIE,
-        oauth_cookie(token, false)
+        oauth_cookie(provider, token, false)
             .to_string()
             .parse()
             .map_err(|_| AppError::BadRequest("OAuth initiation failed".into()))?,
@@ -260,31 +267,66 @@ pub async fn google_callback(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     request: std::result::Result<Json<CallbackRequest>, axum::extract::rejection::JsonRejection>,
 ) -> axum::response::Response {
+    callback(
+        AUTH_CONFIG.as_ref().and_then(|c| c.google.as_ref()),
+        pool,
+        headers,
+        peer,
+        request,
+    )
+    .await
+}
+
+pub async fn oidc_callback(
+    pool: State<Arc<PgPool>>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    request: std::result::Result<Json<CallbackRequest>, axum::extract::rejection::JsonRejection>,
+) -> axum::response::Response {
+    callback(
+        AUTH_CONFIG.as_ref().and_then(|c| c.oidc.as_ref()),
+        pool,
+        headers,
+        peer,
+        request,
+    )
+    .await
+}
+
+async fn callback(
+    provider: Option<&Provider>,
+    pool: State<Arc<PgPool>>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    request: std::result::Result<Json<CallbackRequest>, axum::extract::rejection::JsonRejection>,
+) -> axum::response::Response {
+    let Some(provider) = provider else {
+        return no_store(AppError::from(AuthError::AuthNotConfigured));
+    };
     let peer = peer.map(|Extension(ConnectInfo(address))| address);
     let mut response = match request {
-        Ok(request) => complete_google_callback(pool, headers, peer, request)
+        Ok(request) => complete_callback(provider, pool, headers, peer, request)
             .await
             .into_response(),
         Err(rejection) => rejection.into_response(),
     };
     // Always clear the browser binding, including rejected or failed exchanges.
-    if is_auth_configured()
-        && let Ok(value) = oauth_cookie(String::new(), true).to_string().parse()
+    if let Ok(value) = oauth_cookie(provider, String::new(), true)
+        .to_string()
+        .parse()
     {
         response.headers_mut().append(SET_COOKIE, value);
     }
     no_store(response)
 }
 
-async fn complete_google_callback(
+async fn complete_callback(
+    provider: &Provider,
     State(pool): State<Arc<PgPool>>,
     headers: HeaderMap,
     peer: Option<SocketAddr>,
     Json(request): Json<CallbackRequest>,
 ) -> Result<impl IntoResponse> {
-    if !is_auth_configured() {
-        return Err(AppError::from(AuthError::AuthNotConfigured));
-    }
     let token = headers
         .get(axum::http::header::COOKIE)
         .and_then(|h| h.to_str().ok())
@@ -303,7 +345,11 @@ async fn complete_google_callback(
     let flow = jsonwebtoken::decode::<OAuthFlowClaims>(&token, &key, &validation)
         .map_err(|_| AppError::BadRequest("Invalid or expired OAuth login flow".into()))?
         .claims;
-    if flow.state != request.state {
+    if flow.state != request.state
+        || flow.issuer != provider.issuer
+        || flow.client_id != provider.client_id
+        || flow.redirect_uri != provider.redirect_uri
+    {
         return Err(AppError::BadRequest("OAuth state mismatch".into()));
     }
     if !db::consume_oauth_flow(&pool, &flow.state).await? {
@@ -316,6 +362,7 @@ async fn complete_google_callback(
     // Check rate limiting
     if is_rate_limited(&pool, client_ip.as_deref()).await? {
         record_login_attempt(
+            provider,
             &pool,
             client_ip.as_deref(),
             None,
@@ -324,40 +371,49 @@ async fn complete_google_callback(
         )
         .await?;
         metrics::record_auth_rate_limit("login");
-        metrics::record_auth_login_attempt("google", false);
+        metrics::record_auth_login_attempt(provider.key(), false);
         return Err(AppError::from(AuthError::RateLimited));
     }
 
     // Exchange code for user info
-    let oauth_user = match exchange_code_for_user(&request.code, &flow.nonce, &flow.verifier).await
-    {
-        Ok(user) => user,
-        Err(e) => {
-            record_login_attempt(
-                &pool,
-                client_ip.as_deref(),
-                None,
-                false,
-                Some(&e.to_string()),
-            )
-            .await?;
-            metrics::record_auth_login_attempt("google", false);
-            // Check suspicious activity even for failed attempts
-            check_suspicious_activity(&pool, client_ip.as_deref(), None, false).await?;
-            return Err(AppError::from(e));
-        }
-    };
+    let oauth_user =
+        match exchange_code_for_user(provider, &request.code, &flow.nonce, &flow.verifier).await {
+            Ok(user) => user,
+            Err(e) => {
+                record_login_attempt(
+                    provider,
+                    &pool,
+                    client_ip.as_deref(),
+                    None,
+                    false,
+                    Some(&e.to_string()),
+                )
+                .await?;
+                metrics::record_auth_login_attempt(provider.key(), false);
+                // Check suspicious activity even for failed attempts
+                check_suspicious_activity(&pool, client_ip.as_deref(), None, false).await?;
+                return Err(AppError::from(e));
+            }
+        };
 
     // Upsert user in database
-    let (user, is_new_user) = db::upsert_user(&pool, &oauth_user).await?;
+    let (user, is_new_user) = db::upsert_identity(&pool, &provider.issuer, &oauth_user).await?;
 
     // Check if this is a new IP for the user
     let is_new_ip =
         !is_new_user && is_new_ip_for_user(&pool, user.id, client_ip.as_deref()).await?;
 
     // Record successful login
-    record_login_attempt(&pool, client_ip.as_deref(), Some(user.id), true, None).await?;
-    metrics::record_auth_login_attempt("google", true);
+    record_login_attempt(
+        provider,
+        &pool,
+        client_ip.as_deref(),
+        Some(user.id),
+        true,
+        None,
+    )
+    .await?;
+    metrics::record_auth_login_attempt(provider.key(), true);
     metrics::inc_auth_active_sessions();
 
     // Check for suspicious activity patterns
@@ -365,7 +421,7 @@ async fn complete_google_callback(
 
     // Track new user registration
     if is_new_user {
-        metrics::record_auth_user_registration("google");
+        metrics::record_auth_user_registration(provider.key());
     }
 
     // Generate tokens
@@ -389,7 +445,8 @@ async fn complete_google_callback(
     info!(
         user_id = %user.id,
         is_new_user = is_new_user,
-        "User authenticated via Google OAuth"
+        provider = provider.key(),
+        "User authenticated via OIDC"
     );
 
     let response = AuthResponse {

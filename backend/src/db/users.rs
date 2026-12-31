@@ -37,81 +37,39 @@ impl User {
     }
 }
 
-/// Create or update a user from OAuth login.
-///
-/// If the user exists (by google_sub), updates their profile info.
-/// Otherwise, creates a new user.
-///
-/// Returns the user and whether they were newly created.
-pub async fn upsert_user(pool: &Arc<PgPool>, oauth_user: &OAuthUser) -> Result<(User, bool)> {
-    // Try to find existing user
-    let existing = get_user_by_google_sub(pool, &oauth_user.google_sub).await?;
+/// Store an identity from Google's trusted issuer.
+pub async fn upsert_user(pool: &Arc<PgPool>, user: &OAuthUser) -> Result<(User, bool)> {
+    upsert_identity(pool, crate::auth::config::GOOGLE_ISSUER, user).await
+}
 
-    if let Some(_user) = existing {
-        // Update existing user
-        let updated: User = sqlx::query_as(
-            r#"
-            UPDATE users
-            SET
-                email = $1,
-                name = COALESCE($2, name),
-                avatar_url = $3,
-                last_login_at = NOW(),
-                updated_at = NOW()
-            WHERE google_sub = $4
-            RETURNING
-                user_id AS id,
-                google_sub,
-                email,
-                name,
-                nickname,
-                avatar_url,
-                roles,
-                created_at,
-                updated_at,
-                last_login_at
-            "#,
-        )
-        .bind(&oauth_user.email)
-        .bind(&oauth_user.name)
-        .bind(&oauth_user.picture)
-        .bind(&oauth_user.google_sub)
-        .fetch_one(&**pool)
-        .await?;
-
-        tracing::info!(user_id = %updated.id, "Existing user logged in");
-        Ok((updated, false))
-    } else {
-        // Create new user
-        let user_id = Uuid::new_v4();
-        let user: User = sqlx::query_as(
-            r#"
-            INSERT INTO users (user_id, google_sub, email, name, avatar_url, last_login_at)
-            VALUES ($1, $2, $3, COALESCE($4, ''), $5, NOW())
-            RETURNING
-                user_id AS id,
-                google_sub,
-                email,
-                name,
-                nickname,
-                avatar_url,
-                roles,
-                created_at,
-                updated_at,
-                last_login_at
-            "#,
-        )
-        .bind(user_id)
-        .bind(&oauth_user.google_sub)
-        .bind(&oauth_user.email)
-        .bind(&oauth_user.name)
-        .bind(&oauth_user.picture)
-        .fetch_one(&**pool)
-        .await?;
-
-        tracing::info!(user_id = %user.id, "New user created");
-        Ok((user, true))
-    }
+/// Atomically update only the verified issuer and subject pair.
+pub async fn upsert_identity(
+    pool: &Arc<PgPool>,
+    issuer: &str,
+    profile: &OAuthUser,
+) -> Result<(User, bool)> {
+    let candidate = Uuid::new_v4();
+    let user: User = sqlx::query_as(
+        r#"
+        INSERT INTO users (user_id, oidc_issuer, google_sub, email, name, avatar_url, last_login_at)
+        VALUES ($1, $2, $3, $4, COALESCE($5, ''), $6, NOW())
+        ON CONFLICT (oidc_issuer, google_sub) DO UPDATE SET
+            email = EXCLUDED.email, name = COALESCE($5, users.name),
+            avatar_url = EXCLUDED.avatar_url, last_login_at = NOW(), updated_at = NOW()
+        RETURNING user_id AS id, google_sub, email, name, nickname, avatar_url,
+                  roles, created_at, updated_at, last_login_at
+        "#,
+    )
+    .bind(candidate)
+    .bind(issuer)
+    .bind(&profile.google_sub)
+    .bind(&profile.email)
+    .bind(&profile.name)
+    .bind(&profile.picture)
+    .fetch_one(&**pool)
+    .await?;
+    let created = candidate == user.id;
+    Ok((user, created))
 }
 
 /// Get a user by their ID.
@@ -156,10 +114,11 @@ pub async fn get_user_by_google_sub(pool: &Arc<PgPool>, google_sub: &str) -> Res
             updated_at,
             last_login_at
         FROM users
-        WHERE google_sub = $1
+        WHERE google_sub = $1 AND oidc_issuer = $2
         "#,
     )
     .bind(google_sub)
+    .bind(crate::auth::config::GOOGLE_ISSUER)
     .fetch_optional(&**pool)
     .await?;
 
