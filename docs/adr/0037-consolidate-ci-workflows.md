@@ -22,3 +22,7 @@ Merge unique steps from `#test.yaml` into `ci.yaml`, then delete `#test.yaml`. T
 - No duplicate runs (previously Rust backend and frontend were tested twice)
 - All checks visible in one workflow
 - Docker build verification now runs on every PR (previously only in separate workflow)
+
+## Уточнение от 28 декабря 2026 года
+
+Сборки образов независимы, поэтому CI выполняет их параллельно. Для совместных проверок Docker получает оба образа amd64 из артефактов текущего запуска. Это позволяет сохранить проверку конкретной пары без права записи в GHCR. Кэш BuildKit ускоряет повторную сборку при публикации. Проверка опубликованных digest перед присвоением версии остаётся обязательной по [ADR 0048](0048-versioned-releases.md).

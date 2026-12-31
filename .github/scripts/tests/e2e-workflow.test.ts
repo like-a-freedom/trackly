@@ -61,8 +61,9 @@ test('frontend CI verifies proxy workflow wiring', async () => {
     const workflow = Bun.YAML.parse(await Bun.file(new URL('../../workflows/ci.yaml', import.meta.url)).text()) as {
         jobs: { frontend: { steps: Array<{ name?: string; run?: string }> } };
     };
-    expect(workflow.jobs.frontend.steps.find(step => step.name === 'Verify E2E build prerequisites')?.run)
-        .toContain('proxy-workflow.test.ts');
+    const command = workflow.jobs.frontend.steps.find(step => step.name === 'Verify CI and release scripts')?.run;
+    expect(command).toBe('bun test ../.github/scripts/tests/*.test.ts');
+    expect(await Bun.file(new URL('proxy-workflow.test.ts', import.meta.url)).exists()).toBe(true);
 });
 
 test('E2E frontend steps produce the build consumed by browser fixtures', async () => {
@@ -72,7 +73,7 @@ test('E2E frontend steps produce the build consumed by browser fixtures', async 
         mkdirSync(join(fixture, 'bin'));
         // Isolate orchestration from package downloads and running app servers.
         // The browser fixture requires the build artifact at test invocation.
-        writeFileSync(join(fixture, 'bin/bun'), '#!/bin/sh\ncase "$*" in\n"install --frozen-lockfile") exit 0;;\n"run build") mkdir -p dist; echo built > dist/index.html;;\n"run test:e2e"*) test -s dist/index.html || { echo "E2E fixture missing dist/index.html" >&2; exit 1; };;\n*) exit 2;;\nesac\n', { mode: 0o755 });
+        writeFileSync(join(fixture, 'bin/bun'), '#!/bin/sh\ncase "$*" in\n"install --frozen-lockfile") exit 0;;\n"run vite build") mkdir -p dist; echo built > dist/index.html;;\n"run test:e2e"*) test -s dist/index.html || { echo "E2E fixture missing dist/index.html" >&2; exit 1; };;\n*) exit 2;;\nesac\n', { mode: 0o755 });
         writeFileSync(join(fixture, 'bin/bunx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
         const steps = workflow.jobs.e2e.steps.filter(step => step['working-directory'] === './frontend' && step.run);
         expect(steps.length).toBeGreaterThan(0);

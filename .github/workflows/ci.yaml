@@ -33,8 +33,6 @@ jobs:
     name: Backend (Rust)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
     defaults:
       run:
         working-directory: ./backend
@@ -43,33 +41,59 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      # Point the cache at `backend` so rust-cache actually finds Cargo.lock and
-      # reuses the compiled dependency tree between runs.
+      # Only this job saves the shared tree, including clippy and release dependencies.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ./backend
+          shared-key: backend
+          cache-bin: false
+      - run: cargo fmt --check
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
       - name: Security audit (cargo-audit)
         run: |
-          cargo install cargo-audit --locked --version 0.23.0
           # RUSTSEC-2023-0071 is an unpatchable timing side-channel in the `rsa`
           # crate, pulled in transitively by jsonwebtoken's `rust_crypto`
           # backend. Trackly signs with HS256. Production RS256 is limited to
           # Google public-key verification. RSA signing only uses test fixtures.
           cargo audit --quiet --ignore RUSTSEC-2023-0071
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
       - name: Check for orphan symbols
         run: |
           bash ../.github/scripts/tests/check-orphans.test.sh
           bash ../.github/scripts/check-orphans.sh
-      - run: cargo test
-      - run: cargo build --release
+      - run: cargo test --locked
+        if: github.event_name != 'push' || github.ref != 'refs/heads/master'
+      - uses: taiki-e/install-action@v2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        with:
+          tool: cargo-llvm-cov
+      - name: Run Rust tests with coverage
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: |
+          rustup component add llvm-tools-preview
+          mkdir -p coverage
+          cargo llvm-cov --locked --lcov --output-path coverage/lcov.info
+          cargo test --locked --doc
+          sed -i "s|^SF:$GITHUB_WORKSPACE/|SF:|" coverage/lcov.info
+          grep -q '^SF:backend/src/' coverage/lcov.info
+      - name: Upload backend coverage
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./backend/coverage/lcov.info
+          flags: backend
+          disable_search: true
+          fail_ci_if_error: true
+      - run: cargo build --locked --release
 
   database:
     name: Database integration (PostGIS)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
+    services: &postgis
       postgres:
         image: postgis/postgis:18-3.6-alpine
         env:
@@ -79,10 +103,10 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
+          --health-cmd "pg_isready -h 127.0.0.1 -U trackly -d trackly_test"
+          --health-interval 2s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 25
     env:
       DATABASE_URL: postgres://trackly:trackly@localhost:5432/trackly_test
     defaults:
@@ -91,15 +115,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - &restore-rust
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: ./backend
-      - name: Install sqlx-cli
-        run: cargo install sqlx-cli --locked --no-default-features --features rustls,postgres
+          shared-key: backend
+          cache-bin: false
+          save-if: false
       - name: Run database migrations
-        run: cargo sqlx migrate run
+        run: cargo run --locked --bin backend -- --migrate
       - name: Run database-backed assertions
-        run: cargo test -- --ignored --test-threads=1
+        run: cargo test --locked -- --ignored --test-threads=1
 
   frontend:
     name: Frontend (Vue)
@@ -112,71 +138,67 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - uses: actions/cache@v6
-        with:
+        with: &bun-cache
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
-      # The WASM bundle (`public/wasm`) and the routing packs (`public/graphs`)
-      # are runtime assets the app fetches from `/wasm` and `/graphs`. Lint,
-      # type checking, the bundle build and the tests do not read them, so they
-      # are produced once — by the `docker` job's image build — instead of being
-      # rebuilt here as well.
+      # The frontend image builds the runtime-only WASM and routing packs.
       - run: bun install --frozen-lockfile
-      - name: Verify E2E build prerequisites
-        run: bun test ../.github/scripts/tests/e2e-workflow.test.ts ../.github/scripts/tests/e2e-fixtures.test.ts ../.github/scripts/tests/proxy-workflow.test.ts ../.github/scripts/tests/release.test.ts
+      - name: Verify CI and release scripts
+        run: bun test ../.github/scripts/tests/*.test.ts
       - run: bun run lint
       - run: bun run build
       - run: bun run check:seo
       - run: bun run test
+        if: github.event_name != 'push' || github.ref != 'refs/heads/master'
+      - name: Run Vue tests with coverage
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: |
+          bun run test --coverage --coverage.reporter=lcov
+          sed -i 's|^SF:src/|SF:frontend/src/|' coverage/lcov.info
+          grep -q '^SF:frontend/src/' coverage/lcov.info
+      - name: Upload frontend coverage
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./frontend/coverage/lcov.info
+          flags: frontend
+          disable_search: true
+          fail_ci_if_error: true
 
   e2e:
     name: E2E Tests
     if: github.event_name == 'pull_request' || github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgis/postgis:18-3.6-alpine
-        env:
-          POSTGRES_USER: trackly
-          POSTGRES_PASSWORD: trackly
-          POSTGRES_DB: trackly_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    services: *postgis
     env:
       DATABASE_URL: postgres://trackly:trackly@localhost:5432/trackly_test
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ./backend
-      - name: Install sqlx-cli
-        run: cargo install sqlx-cli --locked --no-default-features --features rustls,postgres
+      - *restore-rust
+      - uses: actions/cache/restore@v6
+        with: *bun-cache
       - name: Install frontend dependencies
         working-directory: ./frontend
         run: bun install --frozen-lockfile
+      # The required frontend job already runs vue-tsc via prebuild.
       - name: Build frontend browser fixtures
         working-directory: ./frontend
-        run: bun run build
-      - name: Run database migrations
-        working-directory: ./backend
-        run: cargo sqlx migrate run
+        run: bun run vite build
       - name: Install Playwright browsers
         working-directory: ./frontend
-        run: bunx playwright install --with-deps chromium webkit
+        run: bunx playwright install --with-deps --only-shell chromium webkit
       - name: Open the built editor in WebKit
         working-directory: ./frontend
         run: bun run test:e2e --config playwright.design.config.ts --browser webkit --grep "editor loads on first"
       - name: Build backend
         working-directory: ./backend
-        run: cargo build
+        run: cargo build --locked --bin backend
+      # Auto mode applies the embedded SQLx migrations before /health is available.
       - name: Start backend and wait for readiness
         env:
           FEATURE_EDITOR: "true"
@@ -220,7 +242,7 @@ jobs:
           fi
       - name: Upload E2E diagnostics
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-diagnostics
           path: |
@@ -229,8 +251,46 @@ jobs:
             frontend/playwright-report/
           if-no-files-found: ignore
 
+  images:
+    name: Build ${{ matrix.image }} (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, frontend]
+        # Only the backend needs an architecture-specific compilation.
+        arch: ${{ fromJSON(github.event_name == 'release' && !github.event.release.prerelease && '["amd64","arm64"]' || '["amd64"]') }}
+        exclude:
+          - image: frontend
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: ./${{ matrix.image }}
+          platforms: linux/${{ matrix.arch }}
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+          labels: &image-labels |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: trackly-${{ matrix.image }}:smoke
+          outputs: ${{ matrix.arch == 'amd64' && format('type=docker,dest={0}/{1}.tar', runner.temp, matrix.image) || 'type=cacheonly' }}
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'amd64'
+        with:
+          name: smoke-${{ matrix.image }}
+          path: ${{ runner.temp }}/${{ matrix.image }}.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   docker:
     name: Docker images
+    needs: images
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -255,47 +315,52 @@ jobs:
           bash .github/scripts/tests/compose-auth.test.sh
           bash .github/scripts/tests/compose-proxy-trust.test.sh
           bash .github/scripts/tests/proxy-headers.test.sh
-      - uses: docker/setup-buildx-action@v4
-      - name: Build backend image
-        id: backend
-        uses: docker/build-push-action@v7
+      - uses: actions/download-artifact@v8
         with:
-          context: ./backend
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          platforms: linux/amd64
-          load: true
-          tags: trackly-backend:smoke
-      - name: Build frontend image
-        id: frontend
-        uses: docker/build-push-action@v7
-        with:
-          context: ./frontend
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          platforms: linux/amd64
-          load: true
-          tags: trackly-frontend:smoke
+          pattern: smoke-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/images
+      - name: Load the images built for this revision
+        run: |
+          docker load -i "$RUNNER_TEMP/images/backend.tar"
+          docker load -i "$RUNNER_TEMP/images/frontend.tar"
       - name: Exercise both API routes through the mounted Caddyfile
         run: bash .github/scripts/tests/frontend-api.sh trackly-backend:smoke trackly-frontend:smoke
       - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache/restore@v6
+        with: *bun-cache
+      # Historical migration directories require the standalone CLI.
+      - uses: actions/cache@v6
+        id: sqlx
+        with:
+          path: ~/.cargo/bin/sqlx
+          key: sqlx-${{ runner.os }}-${{ runner.arch }}-postgres-rustls-0.9.1
+      - if: steps.sqlx.outputs.cache-hit != 'true'
+        run: cargo install sqlx-cli --version 0.9.1 --bin sqlx --locked --no-default-features --features rustls,postgres
       - name: Prepare upgrade fixtures
+        working-directory: frontend
         run: |
-          cargo install sqlx-cli --locked --no-default-features --features rustls,postgres
-          cd frontend
           bun install --frozen-lockfile
-          bunx playwright install --with-deps chromium
+          bunx playwright install --with-deps --only-shell chromium
       - name: Rehearse a populated upgrade through production Caddy
         run: |
-          bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke
-          PROD_FILE=docker-compose.aarch64.prod.yaml bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke
-          SOURCE_REVISION=74a22a6d6f54a76191e8de4dbb098276c3d0c85b bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke
+          # Each rehearsal owns its Compose project, ports, volume and browser output.
+          upgrade() {
+            bash ops/tests/upgrade.sh trackly-backend:smoke trackly-frontend:smoke > "$RUNNER_TEMP/$1.log" 2>&1 &
+            pids+=("$!")
+          }
+          pids=()
+          upgrade pg18
+          PROD_FILE=docker-compose.aarch64.prod.yaml upgrade pg17
+          SOURCE_REVISION=74a22a6d6f54a76191e8de4dbb098276c3d0c85b upgrade pg18-recent
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          for scenario in pg18 pg17 pg18-recent; do
+            echo "::group::$scenario"
+            cat "$RUNNER_TEMP/$scenario.log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
       - name: Validate the development Compose configuration
         run: docker compose -f docker-compose.dev.yaml config --quiet
 
@@ -343,7 +408,6 @@ jobs:
           fetch-depth: 0
       - name: Require migration and rollback notes
         run: python3 .github/scripts/validate-release.py < "$GITHUB_EVENT_PATH"
-      - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
@@ -355,11 +419,10 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./backend
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: |
+            type=gha,scope=backend-amd64
+            type=gha,scope=backend-arm64
+          labels: *image-labels
           platforms: linux/amd64,linux/arm64
           outputs: type=image,name=${{ env.REGISTRY }}/trackly-backend,push-by-digest=true,name-canonical=true,push=true
       - name: Build frontend image
@@ -367,19 +430,18 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ./frontend
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=frontend-amd64
+          labels: *image-labels
           platforms: linux/amd64,linux/arm64
           outputs: type=image,name=${{ env.REGISTRY }}/trackly-frontend,push-by-digest=true,name-canonical=true,push=true
       - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache/restore@v6
+        with: *bun-cache
       - name: Prepare release browser check
         working-directory: frontend
         run: |
           bun install --frozen-lockfile
-          bunx playwright install --with-deps chromium
+          bunx playwright install --with-deps --only-shell chromium
       - name: Smoke test release digests before assigning version tags
         env:
           RUN_BROWSER: "true"
@@ -391,7 +453,7 @@ jobs:
           python3 .github/scripts/validate-release.py --manifest < "$GITHUB_EVENT_PATH" > trackly-release.json
           BASE_SHA=$(jq -r .upgrade_from trackly-release.json) bash .github/scripts/check-migrations.sh
           bash .github/scripts/tests/frontend-api.sh "$REGISTRY/trackly-backend@$BACKEND" "$REGISTRY/trackly-frontend@$FRONTEND"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-release
           path: trackly-release.json
@@ -410,7 +472,7 @@ jobs:
       REGISTRY: ghcr.io/${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: verified-release
       - uses: docker/setup-buildx-action@v4
