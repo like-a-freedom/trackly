@@ -258,13 +258,13 @@ mod tests {
     async fn custom_exchange_uses_basic_auth_pkce_and_signed_claims_without_google() {
         use crate::auth::{config::Provider, discovery::Metadata};
         let mut server = mockito::Server::new_async().await;
-        let issuer = "https://id.example.org/auth/v1";
+        let issuer = "https://id.example.org/realms/trails";
         let provider = Provider {
             issuer: issuer.into(),
             client_id: "client".into(),
             client_secret: "secret".into(),
             redirect_uri: "https://trackly.test/auth/oidc/callback".into(),
-            name: "Rauthy".into(),
+            name: "Example ID".into(),
         };
         let metadata = Metadata {
             issuer: issuer.into(),

@@ -97,10 +97,10 @@
         Loading graph...
         <span v-if="graphProgress > 0">{{ graphProgress }}%</span>
       </span>
-      <span
+      <ErrorNotice
         v-else-if="graphError"
-        class="toolbar-status error"
-      >Route unavailable</span>
+        class="toolbar-status"
+      >Route unavailable</ErrorNotice>
     </div>
 
     <div class="toolbar-divider" />
@@ -214,6 +214,7 @@
 </template>
 
 <script setup>
+import ErrorNotice from "./ErrorNotice.vue";
 import { computed, ref } from "vue";
 
 const props = defineProps({
@@ -421,9 +422,6 @@ function handleExport(format) {
   margin-inline-start: 6px;
 }
 
-.toolbar-status.error {
-  color: var(--color-danger);
-}
 
 .export-group {
   position: relative;

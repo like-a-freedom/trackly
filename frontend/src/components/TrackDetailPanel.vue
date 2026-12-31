@@ -101,9 +101,7 @@
                 Cancel
               </TrackActionButton>
             </div>
-            <div v-if="nameError" id="track-name-error" role="alert" class="edit-name-error">
-              {{ nameError }}
-            </div>
+            <ErrorNotice v-if="nameError" id="track-name-error" class="edit-name-error">{{ nameError }}</ErrorNotice>
           </div>
 
           <!-- Name Display Mode -->
@@ -288,7 +286,7 @@
                   </svg>
                 <span>Delete track</span>
                 </button>
-              <p v-if="exportError" role="alert" class="m-0 basis-full text-sm text-danger">{{ exportError }}</p>
+              <ErrorNotice v-if="exportError" class="basis-full">{{ exportError }}</ErrorNotice>
             </div>
             <p v-if="privateTrack" class="m-0 basis-full text-sm text-muted" role="status">
               <template v-if="linkCopied">Link copied. The track is still private.</template>
@@ -297,7 +295,7 @@
             <span v-else role="status" class="sr-only">{{ linkCopied ? "Track link copied" : "" }}</span>
           </div>
 
-          <p v-if="shareError" role="alert" class="my-2 text-sm text-danger">{{ shareError }}</p>
+          <ErrorNotice v-if="shareError" class="my-2">{{ shareError }}</ErrorNotice>
         </div>
           <div class="track-overview">
             <div class="overview-stats">
@@ -388,9 +386,7 @@
                     Cancel
                   </TrackActionButton>
                 </div>
-                <div v-if="descriptionError" id="track-description-error" role="alert" class="edit-description-error">
-                  {{ descriptionError }}
-                </div>
+                <ErrorNotice v-if="descriptionError" id="track-description-error" class="edit-description-error">{{ descriptionError }}</ErrorNotice>
               </div>
 
               <!-- Description Display Mode -->
@@ -557,6 +553,7 @@
 </template>
 
 <script setup>
+import ErrorNotice from "./ErrorNotice.vue";
 import TrackActionButton from "./TrackActionButton.vue";
 import { useFeatureFlagsStore } from "../stores/featureFlags";
 const featureFlags = useFeatureFlagsStore();
@@ -2429,18 +2426,7 @@ defineExpose({
   margin-block-end: 0;
 }
 
-.edit-name-error {
-  color: var(--color-danger);
-  font-size: 0.9em;
-  margin-block-start: 8px;
-  padding: 8px 12px;
-  background: color-mix(in oklch, var(--color-danger) 6%, var(--color-surface));
-  border-radius: var(--radius-control);
-  border: 1px solid var(--color-danger);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+.edit-name-error { margin-block-start: 8px; }
 
 /* Track Description */
 .track-description-block {
@@ -2466,6 +2452,7 @@ defineExpose({
 }
 
 .description-edit-block {
+  scroll-margin-block-end: 4px;
   padding: 0;
   margin: 0 0 16px;
 }
@@ -2508,18 +2495,7 @@ defineExpose({
   margin-block-end: 0;
 }
 
-.edit-description-error {
-  color: var(--color-danger);
-  font-size: 0.9em;
-  margin-block-start: 8px;
-  padding: 8px 12px;
-  background: color-mix(in oklch, var(--color-danger) 6%, var(--color-surface));
-  border-radius: var(--radius-control);
-  border: 1px solid var(--color-danger);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+.edit-description-error { margin-block-start: 8px; }
 
 /* Stats Sections */
 :deep(.stats-section) {

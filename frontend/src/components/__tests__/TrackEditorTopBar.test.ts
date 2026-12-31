@@ -4,6 +4,16 @@ import { mount } from '@vue/test-utils';
 import TrackEditorTopBar from '../editor/TrackEditorTopBar.vue';
 
 describe('TrackEditorTopBar', () => {
+    it('shows only the track load failure until the track is available', async () => {
+        const wrapper = mount(TrackEditorTopBar, {
+            props: { loadFailed: true, routingMode: 'auto', graphError: 'Offline' },
+            global: { stubs: { RouterLink: true } },
+        });
+        expect(wrapper.find('[data-testid="top-bar-status"]').exists()).toBe(false);
+        await wrapper.setProps({ loadFailed: false });
+        expect(wrapper.get('[role="alert"]').text()).toContain('Road routing unavailable');
+    });
+
     it('announces save progress and the current revision without requiring focus on Save', async () => {
         const wrapper = mount(TrackEditorTopBar, {
             props: { savedTrackId: 'saved', isDirty: true, canSave: true },

@@ -13,40 +13,16 @@
       <!-- Error state -->
       <div
         v-else-if="error"
-        class="callback-error" :class="{ 'callback-cancelled': isCancelled }" :role="isCancelled ? 'status' : 'alert'"
+        class="callback-error" :role="isCancelled ? 'status' : undefined"
       >
-        <div class="error-icon">
-          <svg
-            width="48"
-            height="48"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <circle
-              cx="12"
-              cy="12"
-              r="10"
-            />
-            <line
-              x1="15"
-              y1="9"
-              x2="9"
-              y2="15"
-            />
-            <line
-              x1="9"
-              y1="9"
-              x2="15"
-              y2="15"
-            />
-          </svg>
-        </div>
-        <h2>{{ isCancelled ? "Sign-in cancelled" : "Sign in failed" }}</h2>
-        <p class="error-message text-balance">
-          {{ error }}
-        </p>
+        <template v-if="isCancelled">
+          <h2>Sign-in cancelled</h2>
+          <p class="error-message text-balance">{{ error }}</p>
+        </template>
+        <ErrorNotice v-else>
+          <h2>Sign in failed</h2>
+          <p class="error-message text-balance">{{ error }}</p>
+        </ErrorNotice>
         <button
           class="btn-primary ui-primary"
           @click="goHome"
@@ -88,6 +64,7 @@
 
 <!-- eslint-disable vue/block-lang -->
 <script setup lang="ts">
+import ErrorNotice from "../components/ErrorNotice.vue";
 import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import { clearOAuthState } from "../auth/oauth-client";
 import { useRouter, useRoute } from "vue-router";
@@ -272,14 +249,6 @@ onMounted(() => {
   to {
     transform: rotate(360deg);
   }
-}
-
-.error-icon {
-  color: var(--color-danger);
-}
-
-.callback-cancelled .error-icon {
-  color: var(--color-muted);
 }
 
 .success-icon {

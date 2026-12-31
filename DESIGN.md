@@ -236,3 +236,7 @@ This is the canonical policy for map filters, track details, charts and editor s
 Implementation: `domain/metricAvailability.ts` checks finite numeric presence; presentation components apply domain validity and omit empty sections. Filter availability persists once observed for the lifetime of the map control.
 
 Research: [NN/g dropdown guidelines](https://www.nngroup.com/articles/drop-down-menus/) warn against disappearing interdependent options and favor spatial consistency. [Carbon empty states](https://www.carbondesignsystem.com/building-blocks/core/patterns/empty-states) distinguishes missing data, user-action results and system failures. Hiding initially irrelevant optional metrics is Trackly's contextual decision, not a universal rule to hide disabled controls.
+
+## Inline errors
+
+Use [ErrorNotice](frontend/src/components/ErrorNotice.vue) for errors near fields, actions and panels. Keep the message in the normal ink color. Use the danger color for the small alert icon. Wrap long names and references within the panel. Add a surface only when the message floats over the map or needs its own diagnostic block. Keep retry actions reachable at 320 px and with the keyboard open. See the [interface contract](docs/specs/interface.md#ошибки).

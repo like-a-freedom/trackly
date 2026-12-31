@@ -43,7 +43,7 @@
     </div>
     <div v-if="expanded && coordinateData.length >= 2" :id="contentId" class="profile-body min-w-0 border-t border-line px-4 pb-3 pt-2">
       <p v-if="elevationLoading" class="my-3 text-sm text-muted" role="status">Updating elevation…</p>
-      <p v-else-if="elevationError" class="my-3 text-sm text-danger" role="alert">{{ elevationError }}</p>
+      <ErrorNotice v-else-if="elevationError" class="my-3">{{ elevationError }}</ErrorNotice>
       <p v-else-if="!hasProfile" class="my-3 text-sm text-muted" role="status">
         Elevation is not available for this route.
       </p>
@@ -172,6 +172,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorNotice from "../ErrorNotice.vue";
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { ChevronDown } from "lucide-vue-next";
 import ElevationChart from "../ElevationChart.vue";

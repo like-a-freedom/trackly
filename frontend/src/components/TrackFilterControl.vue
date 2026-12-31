@@ -28,13 +28,15 @@
       <span v-if="activeCount" class="filter-count">{{ activeCount }}</span>
     </button>
 
-    <div v-if="!isOpen && !mapPanelBusy && tracksError" role="alert" class="map-status ui-surface">
+    <ErrorNotice v-if="!isOpen && !mapPanelBusy && tracksError" class="map-status ui-surface">
       <details>
         <summary class="box-border min-h-11 cursor-pointer py-3">Tracks unavailable</summary>
         <span class="text-xs text-muted">{{ tracksError }}</span>
       </details>
-      <button type="button" class="ui-secondary" aria-label="Retry loading tracks" @click="emit('retry-tracks')">Retry</button>
-    </div>
+      <template #actions>
+        <button type="button" class="ui-secondary" aria-label="Retry loading tracks" @click="emit('retry-tracks')">Retry</button>
+      </template>
+    </ErrorNotice>
     <div v-else-if="!isOpen && !mapPanelBusy && !tracksLoading && !hasTracksInViewport" role="status" class="map-status ui-surface">
       <span>{{ activeCount ? 'No tracks match these filters' : 'No tracks in this area' }}</span>
       <button type="button" class="ui-secondary" @click="activeCount ? resetFilters() : emit('open-upload')">
@@ -170,13 +172,15 @@
           </div>
         </div>
         <!-- Show filters when there are tracks in the area -->
-        <div v-if="tracksError" role="alert" class="text-sm">
+        <ErrorNotice v-if="tracksError">
           <details>
             <summary class="box-border min-h-11 cursor-pointer py-3">Tracks unavailable</summary>
             <span class="break-words text-xs text-muted">{{ tracksError }}</span>
           </details>
-          <button type="button" class="ui-secondary mt-2" data-testid="retry-tracks" @click="emit('retry-tracks')">Retry loading tracks</button>
-        </div>
+          <template #actions>
+            <button type="button" class="ui-secondary mt-2" data-testid="retry-tracks" @click="emit('retry-tracks')">Retry loading tracks</button>
+          </template>
+        </ErrorNotice>
         <template v-if="hasTracksInArea || activeCount">
           <p v-if="!hasTracksInViewport && !tracksLoading && !tracksError" class="m-0 mb-3 text-sm text-muted" role="status">
             {{ activeCount ? 'No tracks match these filters' : 'No tracks in this area' }}
@@ -333,6 +337,7 @@
 </template>
 
 <script setup>
+import ErrorNotice from "./ErrorNotice.vue";
 import { TRACK_CATEGORIES, trackCategoryLabel } from '../domain/trackCategories';
 const supportedCategories = values => (values ?? []).filter(value => TRACK_CATEGORIES.some(option => option.value === value));
 import { formatFilterRange as formatRange } from "../utils/filterRange";

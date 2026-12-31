@@ -205,33 +205,35 @@
                 <Scan :size="18" />
               </button>
             </div>
-            <div
+            <ErrorNotice
               v-if="trackId && editor.loadFailed?.value"
-              class="editor-surface pointer-events-auto mx-3 max-w-sm self-center p-4 text-center text-sm text-ink"
-              role="alert"
+              class="editor-surface pointer-events-auto mx-3 max-w-sm flex-col self-center p-4 text-center text-sm text-ink"
             >
-              <p class="m-0 mb-3 text-pretty" data-testid="top-alert-error">{{ editor.error.value }}</p>
-              <button class="ui-primary" @click="handleLoadTrack(trackId)">Retry loading track</button>
-            </div>
+              <p class="m-0 text-pretty" data-testid="top-alert-error">{{ editor.error.value }}</p>
+              <template #actions>
+                <button class="ui-primary" @click="handleLoadTrack(trackId)">Retry loading track</button>
+              </template>
+            </ErrorNotice>
             <div v-else class="map-notices absolute flex flex-col items-center gap-1 text-center">
               <Toast :message="toastStore.message" :type="toastStore.type" :duration="toastStore.duration" @close="toastStore.message = ''" />
               <div v-if="editor.loading?.value" class="editor-surface px-3 py-2 text-sm" role="status">
                 Loading track…
               </div>
-              <div
+              <ErrorNotice
                 v-if="routeError && !editor.routing.graphError.value"
                 class="editor-surface pointer-events-auto flex flex-wrap items-center justify-center px-3 text-sm"
-                role="alert"
                 data-testid="route-unavailable"
               >
                 {{ routeError }}
-                <button class="editor-control px-2 text-action" @click="handleSwitchToManual">
-                  Draw straight
-                </button>
-                <button class="editor-control" aria-label="Dismiss routing message" @click="routeError = ''">
-                  <X :size="16" />
-                </button>
-              </div>
+                <template #actions>
+                  <button class="editor-control px-2 text-action" @click="handleSwitchToManual">
+                    Draw straight
+                  </button>
+                  <button class="editor-control" aria-label="Dismiss routing message" @click="routeError = ''">
+                    <X :size="16" />
+                  </button>
+                </template>
+              </ErrorNotice>
               <TrackEditorTopAlertStrip
                 :dirty="editor.isDirty.value"
                 :hint="drawingHint"
@@ -268,30 +270,31 @@
         </div>
       </div>
     </section>
-    <div
+    <ErrorNotice
       v-if="showSaveFailure"
-      role="alert"
       class="flex max-h-[36dvh] shrink-0 items-start gap-2 overflow-auto bg-surface px-3 text-sm text-ink"
     >
       <details class="min-w-0 flex-1">
-        <summary class="box-border min-h-11 cursor-pointer py-3 font-medium text-danger">Save incomplete</summary>
+        <summary class="box-border min-h-11 cursor-pointer py-3 font-medium">Save incomplete</summary>
         <p class="m-0 break-words pb-3">{{ editor.error.value }}</p>
         <details v-if="editor.saveDiagnostic?.value" class="pb-2">
           <summary class="min-h-11 cursor-pointer py-3 text-action">Technical details</summary>
           <p class="m-0 break-words">{{ editor.saveDiagnostic.value }}</p>
         </details>
       </details>
-      <button ref="retrySaveButton" class="editor-control shrink-0 px-2 text-action" :disabled="!!saveReason" @click="handleSave">
-        Retry save
-      </button>
-    </div>
+      <template #actions>
+        <button ref="retrySaveButton" class="editor-control shrink-0 px-2 text-action" :disabled="!!saveReason" @click="handleSave">
+          Retry save
+        </button>
+      </template>
+    </ErrorNotice>
     <details v-if="editor.recordedTrack?.value" class="gps-recording shrink-0 bg-blue-50 px-4 text-sm text-ink">
       <summary class="box-border min-h-11 cursor-pointer py-3">GPS recording · route edits save a copy</summary>
       <p class="m-0 pb-3">Editing details keeps the original measurements.</p>
     </details>
-    <p v-if="editor.draftStorageError?.value" class="m-0 bg-amber-50 px-4 py-2 text-sm text-ink" role="alert">
+    <ErrorNotice v-if="editor.draftStorageError?.value" class="bg-surface px-4 py-2">
       {{ editor.draftStorageError.value }}
-    </p>
+    </ErrorNotice>
     <div v-if="editor.draftConflict?.value" class="bg-amber-50 px-4 py-2 text-sm" role="alert">
       {{ editor.hasDraft.value ? "This draft changed in another tab." : "The other tab removed this draft." }}
       Automatic backup is paused.
@@ -308,6 +311,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorNotice from "../components/ErrorNotice.vue";
 import { validateTrackName } from '@/domain/trackMetadata';
 import { editorMapCenter } from "@/utils/mapConstants";
 import type { LatLngTuple, Poi } from "@/types";

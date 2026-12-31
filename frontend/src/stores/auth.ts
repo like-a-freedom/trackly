@@ -49,12 +49,12 @@ export const useAuthStore = defineStore('auth', () => {
         try { await initialization; } finally { initialization = null; }
     }
 
-    async function login(issuer?: string): Promise<void> {
+    async function login(issuer?: string, signal?: AbortSignal): Promise<void> {
         isLoading.value = true;
         error.value = null;
         try {
             await oauthStartLogin({
-                issuer,
+                issuer, signal,
                 onStateSet: () => {
                     const sessionId = getSessionId();
                     if (sessionId) {
@@ -63,7 +63,7 @@ export const useAuthStore = defineStore('auth', () => {
                 }
             });
         } catch (e: unknown) {
-            error.value = e instanceof Error ? e.message : 'Failed to start login';
+            if (!signal?.aborted) error.value = e instanceof Error ? e.message : 'Failed to start login';
             isLoading.value = false;
             throw e;
         }

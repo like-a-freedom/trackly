@@ -27,13 +27,7 @@
       </div>
     </div>
 
-    <div
-      v-if="showContextAlerts && error"
-      class="error-banner"
-      data-testid="error-banner"
-    >
-      <p>{{ error }}</p>
-    </div>
+    <ErrorNotice v-if="showContextAlerts && error" class="p-3" data-testid="error-banner">{{ error }}</ErrorNotice>
 
     <div
       v-if="showContextAlerts && totalPoints < 2"
@@ -68,7 +62,7 @@
           @input="$emit('update:trackName', $event.target.value)"
         >
         <span v-if="!nameError" class="char-count">{{ trackName.length }} / 255</span>
-        <p v-if="nameError" id="track-name-error" class="m-0 text-sm text-danger" role="status">{{ nameError }}</p>
+        <ErrorNotice v-if="nameError" id="track-name-error" role="status">{{ nameError }}</ErrorNotice>
       </div>
 
       <div class="form-group">
@@ -97,6 +91,7 @@
 </template>
 
 <script setup>
+import ErrorNotice from "../ErrorNotice.vue";
 import { computed } from 'vue';
 import { validateTrackName } from '@/domain/trackMetadata';
 import TrackCategoryPicker from "../TrackCategoryPicker.vue";
@@ -140,16 +135,7 @@ const emit = defineEmits([
   gap: 8px;
 }
 
-.error-banner {
-  background: oklch(94.1% 0.0282 355.4);
-  border-block-end: 1px solid oklch(77.2% 0.1024 19.7);
-  padding: 10px 12px;
-  color: var(--color-danger);
-}
 
-.error-banner p {
-  margin: 0;
-}
 
 .info-banner {
   background: oklch(95.3% 0.0207 261.8);

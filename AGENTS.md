@@ -210,5 +210,6 @@ All SQL code must follow these security rules:
 - Ensure code is complete and verified
 
 ## Documentation
+- Keep README.md and internal specifications current with each behavior change. Cover the affected scenarios in backend and frontend tests, including browser regressions. Review the rendered desktop and mobile states for visual consistency, keyboard access, recovery and unnecessary steps.
 - Before changes, read the relevant [specifications](docs/specs/) and [ADRs](docs/adr/). Keep existing user flows and data contracts intact.
 - Update affected specs and [OpenAPI contracts](docs/api/) with verified behavior. Record architectural decisions in ADRs. Keep open work in [BACKLOG.md](BACKLOG.md). Do not commit plans, audit snapshots or generated browser reports.

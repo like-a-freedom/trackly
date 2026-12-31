@@ -165,32 +165,34 @@
       }}</span>
     </div>
   </header>
-  <div
-    v-if="routingMode === 'auto' && graphError"
+  <ErrorNotice
+    v-if="!loadFailed && routingMode === 'auto' && graphError"
     :inert="inert || undefined"
     class="routing-alert flex flex-wrap items-center justify-center gap-x-3 bg-amber-50 px-3 text-sm text-ink"
-    role="alert"
     data-testid="top-bar-status"
   >
     <span>Road routing unavailable. {{ pointError }}</span>
-    <button
-      class="editor-control px-2 text-action"
-      data-testid="top-bar-reload-graph"
-      @click="emit('reloadGraph')"
-    >
-      Retry
-    </button>
-    <button
-      class="editor-control px-2 text-action"
-      data-testid="top-bar-switch-to-manual"
-      @click="emit('switchToManual')"
-    >
-      Draw straight
-    </button>
-  </div>
+    <template #actions>
+      <button
+        class="editor-control px-2 text-action"
+        data-testid="top-bar-reload-graph"
+        @click="emit('reloadGraph')"
+      >
+        Retry
+      </button>
+      <button
+        class="editor-control px-2 text-action"
+        data-testid="top-bar-switch-to-manual"
+        @click="emit('switchToManual')"
+      >
+        Draw straight
+      </button>
+    </template>
+  </ErrorNotice>
 </template>
 
 <script setup lang="ts">
+import ErrorNotice from "../ErrorNotice.vue";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { ArrowLeft, Check, Ellipsis, Keyboard, Pencil, Redo2, SlidersHorizontal, Undo2 } from "lucide-vue-next";
 

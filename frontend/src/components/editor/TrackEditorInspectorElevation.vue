@@ -14,12 +14,12 @@
     >
       Loading profile...
     </div>
-    <div
+    <ErrorNotice
       v-else-if="elevationError"
       class="elevation-status error"
     >
       {{ elevationError }}
-    </div>
+    </ErrorNotice>
     <ElevationChart
       v-else
       :elevation-data="elevationProfile"
@@ -35,6 +35,7 @@
 </template>
 
 <script setup>
+import ErrorNotice from "../ErrorNotice.vue";
 import ElevationChart from "../ElevationChart.vue";
 
 defineProps({
@@ -74,7 +75,5 @@ defineEmits(["chart-point-hover", "chart-point-leave", "chart-point-click"]);
   padding: 6px 0;
 }
 
-.elevation-status.error {
-  color: var(--color-danger);
-}
+
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <div class="auth-button-container">
+  <div class="auth-button-container max-w-full">
     <!-- Authenticated: show user avatar button -->
     <div
       v-if="isAuthenticated"
@@ -39,8 +39,9 @@
     <button
       v-else
       class="login-button map-tool"
-      :class="showLabel ? 'px-4' : 'px-2'"
-      :disabled="isLoading"
+      :class="showLabel ? 'max-w-full h-auto min-h-11 px-4 py-2' : 'px-2'"
+      :disabled="isLoading && !chooseProvider"
+      :aria-disabled="isLoading"
       :aria-busy="isLoading"
       v-tooltip="showLabel ? undefined : label"
       :aria-label="label"
@@ -90,37 +91,49 @@
           d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
         />
       </svg>
-      <span class="whitespace-nowrap">{{ showLabel ? label : 'Sign in' }}</span>
+      <span :class="showLabel ? 'min-w-0 [overflow-wrap:anywhere]' : 'whitespace-nowrap'">{{ showLabel ? label : 'Sign in' }}</span>
     </button>
     <dialog
       v-if="chooseProvider && !isAuthenticated"
       ref="chooser"
       aria-label="Sign in"
-      class="ui-surface m-auto w-[min(21rem,92vw)] p-5 backdrop:bg-black/25"
-      @click.self="chooser?.close()"
+      class="provider-dialog ui-surface m-auto p-0 text-left backdrop:bg-black/25"
+      @click.self="cancelLogin"
+      @cancel="pending?.abort()"
+      @close="failedProvider = ''"
     >
-      <div class="grid gap-3">
-        <h2 class="text-lg font-semibold">Sign in</h2>
-        <button class="ui-secondary min-h-11" @click="handleLogin()">Sign in with Google</button>
-        <button class="ui-secondary min-h-11 break-words" @click="handleLogin(flags.oidc?.issuer)">
+      <div class="grid min-w-0 gap-3 p-5">
+        <div>
+          <h2 class="m-0 text-lg font-semibold">Sign in</h2>
+          <p class="mb-1 mt-1 text-sm leading-5 text-muted">
+            Each provider has a separate account. Choose the one you used to save your tracks.
+          </p>
+        </div>
+        <button class="ui-secondary" :aria-disabled="isLoading" @click="handleLogin()">
+          Sign in with Google
+        </button>
+        <button class="ui-secondary min-w-0 [overflow-wrap:anywhere]" :aria-disabled="isLoading" @click="handleLogin(flags.oidc?.issuer)">
           Sign in with {{ flags.oidc?.name }}
         </button>
-        <button class="min-h-11" @click="chooser?.close()">Cancel</button>
+        <p v-if="isLoading" role="status" class="m-0 text-sm text-muted">Starting sign-in…</p>
+        <ErrorNotice v-else-if="failedProvider">
+          {{ failedProvider }} sign-in failed. Try again or choose another account.
+        </ErrorNotice>
+        <button class="ui-control text-muted" @click="cancelLogin">Cancel</button>
       </div>
     </dialog>
-    <p
-      v-if="(error || loginFailed) && !isAuthenticated"
-      role="alert"
-      class="m-0 text-sm text-danger"
-      :class="showLabel ? 'mt-3' : 'ui-surface absolute bottom-full start-0 mb-2 w-max max-w-[min(20rem,calc(100dvw-2rem))] border-danger p-3'"
+    <ErrorNotice
+      v-if="failedProvider && !chooseProvider && !isAuthenticated"
+      :class="showLabel ? 'mt-3' : 'ui-surface absolute bottom-full start-0 mb-2 w-max max-w-[min(20rem,calc(100dvw-2rem))] p-3'"
     >
       Could not start sign-in. Please try again.
-    </p>
+    </ErrorNotice>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import ErrorNotice from "./ErrorNotice.vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { LogIn } from "lucide-vue-next";
 import { useFeatureFlagsStore } from "../stores/featureFlags";
 import { useRouter } from "vue-router";
@@ -128,25 +141,36 @@ import { useAuth } from "../composables/useAuth";
 
 defineProps<{ showLabel?: boolean }>();
 const router = useRouter();
-const { isAuthenticated, isLoading, user, login, error } = useAuth();
+const { isAuthenticated, isLoading, user, login } = useAuth();
 
 const flags = useFeatureFlagsStore();
 const chooser = ref<HTMLDialogElement>();
 const chooseProvider = computed(() => flags.google && !!flags.oidc);
 const label = computed(() => chooseProvider.value ? "Sign in" : `Sign in with ${flags.oidc?.name ?? "Google"}`);
-const loginFailed = ref(false);
-async function handleLogin(issuer?: string) {
+const failedProvider = ref("");
+let pending: AbortController | undefined;
+function cancelLogin() {
+  pending?.abort();
   chooser.value?.close();
-  loginFailed.value = false;
+}
+onBeforeUnmount(() => pending?.abort());
+
+async function handleLogin(issuer?: string) {
+  if (isLoading.value) return;
+  failedProvider.value = "";
+  pending = new AbortController();
   try {
     // Store current route for redirect after login
     sessionStorage.setItem(
       "auth_return_to",
       router.currentRoute.value.fullPath
     );
-    await login(issuer);
+    await login(issuer, pending.signal);
   } catch {
-    loginFailed.value = true;
+    if (pending.signal.aborted) return;
+    failedProvider.value = issuer ? flags.oidc?.name ?? "SSO" : "Google";
+  } finally {
+    pending = undefined;
   }
 }
 
@@ -156,6 +180,11 @@ function goToAccount() {
 </script>
 
 <style scoped>
+.provider-dialog {
+  box-sizing: border-box;
+  width: min(22rem, 100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+}
 .auth-button-container,
 .user-menu { position: relative; }
 .user-avatar,

@@ -10,11 +10,16 @@ const API_BASE = '';
  *
  * @param opts - Options object with optional onStateSet callback
  */
-export async function startLogin({ issuer, onStateSet }: { issuer?: string; onStateSet?: (state: string) => void } = {}): Promise<void> {
+export async function startLogin({ issuer, signal, onStateSet }: {
+    issuer?: string;
+    signal?: AbortSignal;
+    onStateSet?: (state: string) => void;
+} = {}): Promise<void> {
     const provider = issuer ? 'oidc' : 'google';
-    const response = await fetch(`${API_BASE}/api/auth/${provider}/login`, {credentials:'include'});
+    const response = await fetch(`${API_BASE}/api/auth/${provider}/login`, { credentials: 'include', signal });
     if (!response.ok) throw new Error('Failed to get OAuth configuration');
     const flow: { authorization_url: string; state: string } = await response.json();
+    signal?.throwIfAborted();
     const target = new URL(flow.authorization_url);
     const trusted = issuer
         ? target.protocol === 'https:' && target.origin === new URL(issuer).origin

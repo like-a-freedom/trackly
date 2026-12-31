@@ -1,14 +1,18 @@
 <template>
   <div id="app-container">
-    <div v-if="buildUpdateAvailable" role="alert" class="ui-surface fixed inset-x-3 bottom-3 z-[6000] mx-auto flex max-w-lg flex-wrap items-center gap-3 p-3 text-sm">
+    <ErrorNotice v-if="buildUpdateAvailable" class="ui-surface fixed inset-x-3 bottom-3 z-[6000] mx-auto flex max-w-lg flex-wrap items-center gap-3 p-3 text-sm">
       <span>Part of Trackly couldn’t load. Check your connection and reload when you’re ready.</span>
-      <button type="button" class="ui-primary" @click="reloadCurrentBuild">Reload Trackly</button>
-    </div>
+      <template #actions>
+        <button type="button" class="ui-primary" @click="reloadCurrentBuild">Reload Trackly</button>
+      </template>
+    </ErrorNotice>
     <template v-if="featureFlags.isLoaded">
-      <div v-if="featureFlags.error" role="alert" class="settings-warning ui-surface">
+      <ErrorNotice v-if="featureFlags.error" class="settings-warning ui-surface">
         <span>{{ featureFlags.error }}</span>
-        <button type="button" class="ui-secondary shrink-0" :disabled="featureFlags.isLoading" @click="handleRetrySettings">{{ featureFlags.isLoading ? 'Retrying…' : 'Retry settings' }}</button>
-      </div>
+        <template #actions>
+          <button type="button" class="ui-secondary shrink-0" :disabled="featureFlags.isLoading" @click="handleRetrySettings">{{ featureFlags.isLoading ? 'Retrying…' : 'Retry settings' }}</button>
+        </template>
+      </ErrorNotice>
       <router-view v-slot="{ Component, route }">
         <transition
           name="page"
@@ -38,6 +42,7 @@
 </template>
 
 <script setup>
+import ErrorNotice from "./components/ErrorNotice.vue";
 import { buildUpdateAvailable, reloadCurrentBuild } from './utils/buildRecovery';
 import { computed, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";

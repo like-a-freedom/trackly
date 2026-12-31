@@ -75,6 +75,24 @@ pub(super) async fn discover(
 mod tests {
     use super::*;
     #[test]
+    fn accepts_independent_endpoint_paths_from_discovery() {
+        for issuer in [
+            "https://login.example.org",
+            "https://login.example.org/realms/trails/",
+        ] {
+            let metadata: Metadata = serde_json::from_value(serde_json::json!({
+                "issuer": issuer,
+                "authorization_endpoint": "https://login.example.org/connect/authorize",
+                "token_endpoint": "https://login.example.org/oauth2/token",
+                "jwks_uri": "https://login.example.org/signing-keys.json",
+                "scopes_supported": ["openid", "email", "profile"]
+            }))
+            .unwrap();
+            assert!(metadata.validate(issuer).is_ok());
+        }
+    }
+
+    #[test]
     fn rejects_discovery_issuer_or_endpoint_substitution() {
         let issuer = "https://id.example.org/auth/v1";
         let metadata = || Metadata {

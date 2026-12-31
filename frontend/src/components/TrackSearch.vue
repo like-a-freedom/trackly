@@ -91,7 +91,7 @@
       </div>
 
       <div v-else-if="searchError" class="search-error">
-        <p class="m-0">{{ searchError }}</p>
+        <ErrorNotice role="presentation" :aria-atomic="undefined">{{ searchError }}</ErrorNotice>
         <button type="button" class="ui-control" aria-label="Retry search" @click="handleRetrySearch">Retry</button>
       </div>
       <div
@@ -193,6 +193,7 @@
 </template>
 
 <script setup lang="ts">
+import ErrorNotice from "./ErrorNotice.vue";
 import { ref, computed, watch, nextTick, onBeforeUnmount, toRef } from "vue";
 import { useModalIsolation } from "../composables/useModalIsolation";
 import { storeToRefs } from "pinia";

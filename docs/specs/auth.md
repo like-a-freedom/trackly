@@ -2,7 +2,7 @@
 
 Trackly поддерживает Google и один собственный OIDC-провайдер. Если включены оба, кнопка Sign in открывает выбор. Если включён один, она сразу ведёт на его страницу входа.
 
-**Аккаунты разделены.** Даже при одинаковой почте вход через Rauthy создаёт отдельную учётную запись. Чтобы открыть прежние треки Google, выберите Google. Смена issuer также создаёт отдельное пространство аккаунтов. [ADR 0051](../adr/0051-custom-oidc.md) объясняет это решение.
+**Аккаунты разделены.** Даже при одинаковой почте вход через другого провайдера создаёт отдельную учётную запись. Чтобы открыть прежние треки Google, выберите Google. Смена issuer также создаёт отдельное пространство аккаунтов. [ADR 0051](../adr/0051-custom-oidc.md) объясняет это решение.
 
 ## Настройка
 
@@ -10,12 +10,17 @@ Trackly поддерживает Google и один собственный OIDC-
 
 Для Google задайте `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` и `GOOGLE_REDIRECT_URI`. Зарегистрируйте в Google тот же URL возврата, например `https://tracks.example/auth/google/callback`. Поддерживается и прежний путь `/auth/callback`.
 
-### Rauthy
+### Собственный провайдер OIDC
 
-1. Создайте [конфиденциальный клиент Rauthy](https://sebadob.github.io/rauthy/work/oidc_basics.html). Включите Authorization Code, PKCE S256 и `client_secret_basic`. Разрешите области `openid email profile`. Для ID-токена подходит EdDSA (Ed25519) или RS256. В нём нужны `email` и `email_verified: true`.
-2. Зарегистрируйте точный URL возврата `https://tracks.example/auth/oidc/callback` на домене Trackly. Не используйте для него адрес возврата Google.
-3. Откройте `https://id.example/auth/v1/.well-known/openid-configuration`. Скопируйте поле `issuer` без изменений, включая завершающий слеш, если он есть. Адреса авторизации, обмена кода и JWKS должны использовать HTTPS, тот же хост и порт, без параметров запроса и фрагментов.
-4. В окружении production Compose задайте параметры ниже со своими адресами и идентификатором. Секрет клиента передайте в `OIDC_CLIENT_SECRET` на сервере. Сохраните настройки Google для одновременного входа.
+1. Создайте конфиденциальный клиент. Включите Authorization Code, PKCE S256 и `client_secret_basic`. Разрешите области `openid email profile`. Для ID-токена подходит EdDSA (Ed25519) или RS256. В нём нужны `email` и `email_verified: true`. Провайдеры, которые отдают почту только в UserInfo, не подходят.
+2. Зарегистрируйте точный URL возврата `https://tracks.example/auth/oidc/callback` на домене Trackly. Для Google оставьте прежний адрес.
+3. Скопируйте поле `issuer` из документа Discovery без изменений, включая завершающий слеш, если он есть. Trackly запрашивает `{issuer}/.well-known/openid-configuration` и читает `authorization_endpoint`, `token_endpoint` и `jwks_uri`. Пути могут отличаться. Все три адреса должны использовать HTTPS, тот же хост и порт, без параметров запроса и фрагментов.
+4. Задайте `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` и `OIDC_REDIRECT_URI` в окружении backend. Для кнопки укажите короткое имя в `OIDC_DISPLAY_NAME`. Пустую строку и зарезервированное имя Google сервер заменяет на SSO.
+5. При обновлении выполните [миграцию](releases.md#обновление-с-поддержкой-собственного-oidc). После пересоздания backend проверьте `/api/feature-flags`. При двух провайдерах ожидаются `auth: true`, `google: true` и объект `oidc` с полями `issuer` и `name`. Без `OIDC_DISPLAY_NAME` кнопка показывает SSO. Войдите каждым способом в отдельных профилях браузера. Флаги показывают наличие настроек, доступность провайдера проверяет сам вход.
+
+### Пример для Rauthy
+
+В [настройках клиента Rauthy](https://sebadob.github.io/rauthy/work/oidc_basics.html) проверьте параметры выше. Найдите issuer в `https://id.example/auth/v1/.well-known/openid-configuration`. Подставьте свои адреса и идентификатор. Секрет клиента передайте отдельно через `OIDC_CLIENT_SECRET`.
 
 ```dotenv
 OIDC_ISSUER=https://id.example/auth/v1
@@ -23,8 +28,6 @@ OIDC_CLIENT_ID=trackly
 OIDC_REDIRECT_URI=https://tracks.example/auth/oidc/callback
 OIDC_DISPLAY_NAME=Rauthy
 ```
-
-5. При обновлении выполните [миграцию](releases.md#обновление-с-поддержкой-собственного-oidc). После пересоздания backend проверьте `/api/feature-flags`. При двух провайдерах ожидаются `auth: true`, `google: true` и объект `oidc` с полями `issuer` и `name`. Без `OIDC_DISPLAY_NAME` кнопка показывает SSO. Войдите каждым способом в отдельных профилях браузера. Флаги показывают наличие настроек, доступность провайдера проверяет сам вход.
 
 ## Последовательность
 
@@ -57,4 +60,4 @@ OIDC_DISPLAY_NAME=Rauthy
 
 - [Миграция времени семьи](../../backend/migrations/20261225000000_refresh_family_lifetime.sql) берёт самую раннюю сохранившуюся дату. Если прежние предки уже удалены, точную исходную дату восстановить нельзя. Массового выхода при обновлении нет.
 - Начатый до появления nonce вход придётся повторить. Потребители refresh JSON должны пользоваться cookie. Поле refresh_token из JSON удалено.
-- Основные проверки находятся в [тестах OIDC](../../backend/src/auth/oidc.rs), [привязки входа](../../backend/tests/oauth_binding.rs), [ротации](../../backend/tests/refresh_lifecycle.rs), [клиентских сценариях](../../frontend/e2e/account-surfaces.spec.ts) и [живом аккаунте](../../frontend/e2e/live-account.spec.ts). Проверка реального согласия Google на публичном HTTPS-адресе остаётся отдельной задачей.
+- Основные проверки находятся в [тестах OIDC](../../backend/src/auth/oidc.rs), [привязки входа](../../backend/tests/oauth_binding.rs), [ротации](../../backend/tests/refresh_lifecycle.rs), [клиентских сценариях](../../frontend/e2e/account-surfaces.spec.ts) и [живом аккаунте](../../frontend/e2e/live-account.spec.ts). [Браузерные тесты выбора провайдера](../../frontend/e2e/oidc.spec.ts) используют тестовые ответы. Перед открытием доступа проверьте реальный вход через каждого настроенного провайдера на публичном HTTPS-адресе.

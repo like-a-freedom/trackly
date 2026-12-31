@@ -23,3 +23,16 @@ describe('ErrorNotice', () => {
         expect(wrapper.text()).toContain('Check your connection');
     });
 });
+
+it('renders inline feedback with one announcement, a decorative icon and an optional action', () => {
+    const wrapper = mount(ErrorNotice, {
+        attrs: { id: 'field-error' },
+        slots: { default: 'Check the name', actions: '<button>Retry</button>' },
+    });
+    expect(wrapper.get('#field-error').attributes('role')).toBe('alert');
+    expect(wrapper.attributes('aria-labelledby')).toBeUndefined();
+    expect(wrapper.get('svg').attributes('aria-hidden')).toBe('true');
+    expect(wrapper.text()).toContain('Check the name');
+    expect(wrapper.get('button').text()).toBe('Retry');
+    expect(wrapper.find('details').exists()).toBe(false);
+});

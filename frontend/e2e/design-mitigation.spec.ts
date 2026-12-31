@@ -1319,12 +1319,13 @@ test('editor tells the user exactly one more point is needed after the first cli
  await expect(hint).toBeHidden({timeout:1000});
 });
 
-for (const width of [390,1366]) {
+for (const width of [320,390,1366]) {
  test(`editor uses one road warning when the next point cannot be added at ${width}px`,async({page})=>{
   await page.setViewportSize({width,height:width === 390 ? 844 : 768});
   await page.goto('/tracks/new');
   const retry=page.getByTestId('top-bar-reload-graph');
   await expect(retry).toBeVisible();
+  expect((await page.getByTestId('editor-map-region').boundingBox())!.height).toBeGreaterThan(100);
   const map=page.locator('.leaflet-container');
   await page.getByRole('button',{name:'Zoom in'}).click();
   await map.click({position:{x:120,y:200}});

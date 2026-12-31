@@ -55,7 +55,10 @@ impl Provider {
         Some(Self {
             issuer,
             redirect_uri,
-            name: non_blank_env("OIDC_DISPLAY_NAME").unwrap_or_else(|| "SSO".into()),
+            name: non_blank_env("OIDC_DISPLAY_NAME")
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.eq_ignore_ascii_case("Google"))
+                .unwrap_or_else(|| "SSO".into()),
             client_id: non_blank_env("OIDC_CLIENT_ID")?,
             client_secret: non_blank_env("OIDC_CLIENT_SECRET")?,
         })
@@ -308,6 +311,16 @@ mod provider_tests {
             ],
             || {
                 let config = AuthConfig::try_from_env().unwrap();
+                for (value, label) in [
+                    ("  Rauthy  ", "Rauthy"),
+                    ("google", "SSO"),
+                    ("Google", "SSO"),
+                    (" ", "SSO"),
+                ] {
+                    temp_env::with_var("OIDC_DISPLAY_NAME", Some(value), || {
+                        assert_eq!(Provider::custom().unwrap().name, label)
+                    });
+                }
                 assert!(config.google.is_none());
                 assert_eq!(config.oidc.unwrap().client_id, "trackly");
                 temp_env::with_vars(

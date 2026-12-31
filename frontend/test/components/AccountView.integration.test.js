@@ -257,7 +257,7 @@ describe('AccountView Integration', () => {
             expect(wrapper.find('.account-page').exists()).toBe(true);
 
             // Error state with a retry action should be shown
-            const errorState = wrapper.find('.tracks-empty[role="alert"]');
+            const errorState = wrapper.find('.tracks-load-error[role="alert"]');
             expect(errorState.exists()).toBe(true);
             expect(errorState.text()).toContain('Could not load your tracks. Please retry.');
             expect(errorState.find('button').text()).toContain('Retry loading tracks');
@@ -266,7 +266,7 @@ describe('AccountView Integration', () => {
             await errorState.find('button').trigger('click');
             await flushPromises();
             expect(wrapper.findAll('.track-card').length).toBe(2);
-            expect(wrapper.find('.tracks-empty[role="alert"]').exists()).toBe(false);
+            expect(wrapper.find('.tracks-load-error[role="alert"]').exists()).toBe(false);
         });
 
         it('handles visibility toggle failure gracefully', async () => {
@@ -297,7 +297,7 @@ describe('AccountView Integration', () => {
             expect(errorState.text()).toContain('Could not change visibility. Please retry.');
 
             expect(wrapper.findAll('.track-card')).toHaveLength(1);
-            expect(wrapper.find('.tracks-empty[role="alert"]').exists()).toBe(false);
+            expect(wrapper.find('.tracks-load-error[role="alert"]').exists()).toBe(false);
             expect(errorState.find('button').text()).toBe('Retry visibility change');
 
             // Retry repeats only the failed mutation, preserving the displayed collection.

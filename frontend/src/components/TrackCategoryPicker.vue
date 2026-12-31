@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorNotice from "./ErrorNotice.vue";
 import { computed, ref, useId } from 'vue';
 import { TRACK_CATEGORIES, trackCategoryLabel, validateCategories } from '../domain/trackCategories';
 
@@ -34,7 +35,7 @@ const handleToggle = (value: string) => {
         {{ required ? 'Select at least one category. You can choose more than one.' : 'Optional. Choose activities from the list.' }}
         <span v-if="retained.length" class="block [overflow-wrap:anywhere]">Kept on this track: {{ retained.map(trackCategoryLabel).join(', ') }}</span>
       </p>
-      <p v-if="error" role="alert" class="mbe-0 mbs-2 text-sm text-danger">{{ error }}</p>
+      <ErrorNotice v-if="error" class="mbe-0 mbs-2">{{ error }}</ErrorNotice>
     </template>
   </fieldset>
 </template>

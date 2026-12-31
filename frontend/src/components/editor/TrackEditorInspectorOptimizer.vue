@@ -43,12 +43,12 @@
     >
       Building preview...
     </div>
-    <div
+    <ErrorNotice
       v-else-if="optimizerError"
       class="optimizer-status error"
     >
       {{ optimizerError }}
-    </div>
+    </ErrorNotice>
     <div class="optimizer-actions">
       <button
         class="btn-secondary btn-sm ui-secondary"
@@ -87,6 +87,7 @@
 </template>
 
 <script setup>
+import ErrorNotice from "../ErrorNotice.vue";
 import { computed } from "vue";
 
 const props = defineProps({
@@ -173,9 +174,7 @@ function handleOptimizerRatioInput(event) {
   color: var(--color-muted);
 }
 
-.optimizer-status.error {
-  color: var(--color-danger);
-}
+
 
 .btn-sm {
   padding: 4px 10px;

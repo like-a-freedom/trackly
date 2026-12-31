@@ -1,9 +1,11 @@
 <template>
   <div class="account-page text-ink" :style="{ '--tracks-toolbar-height': `${tracksToolbarHeight}px` }">
-    <div v-if="accountActionError" role="alert" class="mx-4 mbs-4 flex items-center gap-3 rounded border border-danger bg-surface p-3 text-sm text-danger">
+    <ErrorNotice v-if="accountActionError" class="ui-surface mx-4 mbs-4 items-center p-3">
       <span>{{ accountActionError }}</span>
-      <button v-if="failedAccountAction" type="button" class="ui-secondary shrink-0" :disabled="!!accountActionPending" @click="handleRetryAccountAction">Retry</button>
-    </div>
+      <template #actions>
+        <button v-if="failedAccountAction" type="button" class="ui-secondary shrink-0" :disabled="!!accountActionPending" @click="handleRetryAccountAction">Retry</button>
+      </template>
+    </ErrorNotice>
     <p v-if="accountActionPending && accountActionPending !== 'confirm-delete'" role="status" class="mx-4 text-sm text-muted">
       {{ accountActionPending === 'delete' ? 'Deleting account…' : 'Signing out…' }}
     </p>
@@ -201,12 +203,10 @@
                 :disabled="nicknameEdit.saving.value"
                 @keyup.enter="nicknameEdit.save"
               >
-              <p
+              <ErrorNotice
                 v-if="nicknameEdit.error.value"
-                id="nickname-error" role="alert" class="form-error"
-              >
-                {{ nicknameEdit.error.value }}
-              </p>
+                id="nickname-error" class="form-error"
+              >{{ nicknameEdit.error.value }}</ErrorNotice>
               <p v-else id="nickname-hint" class="form-hint">
                 Use 3-30 characters. Latin letters, numbers, underscores and hyphens are allowed.
               </p>
@@ -234,7 +234,7 @@
 
     <!-- Loading state -->
     <div
-      v-if="isLoading"
+      v-if="isLoading && (!isInitialized || user)"
       class="loading-container" role="status"
     >
       <div class="spinner" />
@@ -355,7 +355,7 @@
             <p v-if="trackList.hasMore.value" class="m-0">{{ remainingTracks }} {{ remainingTracks === 1 ? 'track' : 'tracks' }} not loaded yet.</p>
           </div>
           <button v-if="trackList.hasMore.value && search.query.value.trim()" type="button" class="search-more ui-secondary" :disabled="trackList.loading.value" @click="trackList.loadMore">Load more tracks to search</button>
-          <p v-if="bulkOps.error.value" class="bulk-error text-sm text-danger" role="alert">{{ bulkOps.error.value }}</p>
+          <ErrorNotice v-if="bulkOps.error.value" class="bulk-error">{{ bulkOps.error.value }}</ErrorNotice>
         </div>
 
         <p v-if="visibilityStatus || bulkOps.success.value" class="bulk-error text-sm text-muted" role="status">{{ visibilityStatus || bulkOps.success.value }}</p>
@@ -368,10 +368,12 @@
           <span>Loading tracks...</span>
         </div>
 
-        <div v-else-if="trackList.error.value" class="tracks-empty" role="alert">
-          <p>{{ trackList.error.value }}</p>
-          <button class="btn-secondary ui-secondary" @click="loadAccountTracks">Retry loading tracks</button>
-        </div>
+        <ErrorNotice v-else-if="trackList.error.value" class="tracks-load-error flex-col items-center p-4">
+          {{ trackList.error.value }}
+          <template #actions>
+            <button class="btn-secondary ui-secondary" @click="loadAccountTracks">Retry loading tracks</button>
+          </template>
+        </ErrorNotice>
         <div
           v-else-if="trackList.tracks.value.length === 0"
           class="tracks-empty"
@@ -548,10 +550,12 @@
                 </template>
                 <span>{{ track.is_public ? "Public" : "Private" }}</span>
               </button>
-              <div v-if="trackList.visibilityError?.value?.trackId === track.id" class="track-visibility-error" role="alert" tabindex="-1">
+              <ErrorNotice v-if="trackList.visibilityError?.value?.trackId === track.id" class="track-visibility-error flex-col" tabindex="-1">
                 <span>{{ trackList.visibilityError.value.message }}</span>
-                <button class="ui-secondary" :disabled="togglingVisibility === track.id" @click="handleToggleVisibility(track, $event)">Retry visibility change</button>
-              </div>
+                <template #actions>
+                  <button class="ui-secondary" :disabled="togglingVisibility === track.id" @click="handleToggleVisibility(track, $event)">Retry visibility change</button>
+                </template>
+              </ErrorNotice>
             </div>
           </div>
         </div>
@@ -574,6 +578,7 @@
 let accountReturn = null;
 </script>
 <script setup>
+import ErrorNotice from "../components/ErrorNotice.vue";
 import { ref, computed, nextTick, onMounted } from "vue";
 import { useResizeObserver } from "@vueuse/core";
 import { Settings } from "lucide-vue-next";
@@ -596,7 +601,7 @@ defineOptions({
 });
 
 const router = useRouter();
-const { user, isLoading, logout, deleteAccount, initialize } = useAuth();
+const { user, isLoading, isInitialized, logout, deleteAccount, initialize } = useAuth();
 const { confirm } = useConfirm();
 
 // Composables
@@ -1103,11 +1108,7 @@ onMounted(async () => {
   box-sizing: border-box;
 }
 
-.form-error {
-  margin: 8px 0 0 0;
-  font-size: 0.8125rem;
-  color: var(--color-danger);
-}
+.form-error { margin-block-start: 8px; }
 
 .form-hint {
   margin: 8px 0 0 0;
@@ -1401,16 +1402,7 @@ onMounted(async () => {
   transition: background-color 0.15s var(--ease-out, ease-out);
 }
 
-.track-visibility-error {
-  scroll-margin-block: 96px 16px;
-  display: flex;
-  flex-basis: 100%;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: var(--color-danger);
-  font-size: 0.875rem;
-}
+.track-visibility-error { scroll-margin-block: 96px 16px; flex-basis: 100%; }
 
 .mobile-visibility,
 .bulk-label-mobile {

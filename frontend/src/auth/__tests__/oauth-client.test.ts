@@ -174,6 +174,18 @@ describe('oauth-client', () => {
         });
     });
 
+    it('does not redirect when a cancelled login returns valid metadata late', async () => {
+        const controller = new AbortController();
+        vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+            authorization_url: 'https://id.example.org/authorize?state=late', state: 'late',
+        }));
+        const login = startLogin({ issuer: 'https://id.example.org', signal: controller.signal });
+        controller.abort();
+        await expect(login).rejects.toMatchObject({ name: 'AbortError' });
+        expect(sessionStorage.getItem('oauth_state')).toBeNull();
+        expect(window.location.href).toBe('');
+    });
+
     it('pins custom OIDC to the issuer origin and rejects callbacks on the Google path', async () => {
         const issuer = 'https://id.example.org/auth/v1';
         const mock = vi.mocked(fetch);

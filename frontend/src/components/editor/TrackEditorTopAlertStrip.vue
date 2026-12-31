@@ -22,14 +22,11 @@
         Discard draft
       </button>
     </div>
-    <div
+    <ErrorNotice
       v-if="error"
-      class="editor-surface pointer-events-auto px-3 py-2 text-danger"
+      class="editor-surface pointer-events-auto px-3 py-2"
       data-testid="top-alert-error"
-      role="alert"
-    >
-      {{ error }}
-    </div>
+    >{{ error }}</ErrorNotice>
     <div
       v-if="!error && !showDraftBanner && message"
       class="editor-surface px-3 py-2 font-medium"
@@ -41,6 +38,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import ErrorNotice from "../ErrorNotice.vue";
 import { computed } from "vue";
 const props = defineProps<{
   showDraftBanner?: boolean;
